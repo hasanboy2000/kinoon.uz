@@ -1,0 +1,379 @@
+{% from "_brand_logo.html" import kinoon_logo %}
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>KINOON — Admin Panel</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">{{ kinoon_logo() }} <b>Admin Panel</b></div>
+    <nav>
+      <button class="active" data-panel="dashboard">⌂ <span>Boshqaruv paneli</span></button>
+      <button data-panel="movies">▦ <span>Kinolar</span></button>
+      <button data-panel="serials">◫ <span>Seriallar</span></button>
+      <button data-panel="anime">♧ <span>Anime</span></button>
+      <button data-panel="channels">▱ <span>TV kanallar</span></button>
+      <button data-panel="users">● <span>Foydalanuvchilar</span></button>
+      <button data-panel="contacts">✉ <span>Murojaatlar</span></button>
+      <button data-panel="payments">◉ <span>To'lovlar</span></button>
+      <button data-panel="bot">✈ <span>Telegram bot</span></button>
+      <button data-panel="stats">▥ <span>Statistika</span></button>
+      <button data-panel="settings">⚙ <span>Sozlamalar</span></button>
+    </nav>
+    <form method="post" action="/admin/logout"><button class="logout-link" type="submit">↪ Chiqish</button></form>
+  </aside>
+
+  <main class="admin-main">
+    <header class="admin-header">
+      <h1 id="panelTitle">Boshqaruv paneli</h1>
+      <div class="header-tools"><div class="mini-avatar">A</div><div><b>Admin</b><small>Super Admin</small></div></div>
+    </header>
+
+    <section class="admin-panel active" id="dashboard-panel">
+      <div class="panel premiere-admin-panel">
+        <div class="panel-title"><b>Bosh sahifa premyeralarini tanlash</b></div>
+        <p>Tanlangan 1–8 ta kino yoki anime karuselda birinchi ko‘rsatiladi. Keyin qolgan faol kinolar va animelar eng ko‘p ko‘rilganlari bo‘yicha aylanadi.</p>
+        <form id="premiereForm">
+          <select id="premiereContent" name="content_ids" multiple size="8">
+            {% for item in premiere_items %}
+            <option value="{{ item.id }}" {% if item.id in premiere_ids %}selected{% endif %}>{{ item.title }} — {{ item.type }}{% if item.year %} ({{ item.year }}){% endif %}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="red-button">Premyeralarni saqlash</button>
+        </form>
+        <p id="premiereSaveStatus" class="empty-row">Tanlovlar avval ko‘rsatiladi; boshqa kinolar va animelar ko‘rishlar soni bo‘yicha tartiblanadi.</p>
+      </div>
+      <div class="panel">
+        <div class="panel-title">
+          <b>Ochiq katalogni yangilash</b>
+          <button class="red-button" id="importCatalog">⟳ Rasmiy videolarni qo'shish</button>
+        </div>
+        <p id="catalogImportStatus" class="empty-row">Rasmiy va bepul YouTube kanallaridagi to'liq videolar qo'shiladi.</p>
+      </div>
+      <div class="stats">
+        <article><div class="stat-icon movie">▦</div><div><b>Jami kinolar</b><strong>{{ stats.movies }}</strong></div></article>
+        <article><div class="stat-icon anime">♧</div><div><b>Jami anime</b><strong>{{ stats.anime }}</strong></div></article>
+        <article><div class="stat-icon tv">▱</div><div><b>Jami TV</b><strong>{{ stats.tv }}</strong></div></article>
+        <article><div class="stat-icon users">●</div><div><b>Foydalanuvchilar</b><strong>{{ stats.users }}</strong></div></article>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="movies-panel">
+      <div class="panel"><div class="panel-title"><b>Kinolar</b><button class="red-button open-content" data-type="movie">＋ Kino qo'shish</button></div>
+        {% set rows = catalog %}
+        {% include "admin_content_table.html" %}
+      </div>
+      <div class="panel episode-panel"><div class="panel-title"><b>Kino qismlari</b><button class="red-button open-episode" data-type="movie">＋ Keyingi qism</button></div>
+        <table><thead><tr><th>Kino</th><th>Qism</th><th>Nomi</th><th></th></tr></thead><tbody>
+          {% for episode in episodes if episode.content_title in (catalog | map(attribute='title') | list) %}
+          <tr><td>{{ episode.content_title }}</td><td>{{ episode.episode_number }}</td><td>{{ episode.title }}</td><td><button class="episode-delete" data-id="{{ episode.id }}">⊗</button></td></tr>
+          {% else %}<tr><td colspan="4" class="empty-row">Kino qismlari yo'q.</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="serials-panel">
+      <div class="panel"><div class="panel-title"><b>Seriallar</b><button class="red-button open-content" data-type="serial">＋ Serial qo'shish</button></div>
+        {% set rows = serials %}
+        {% include "admin_content_table.html" %}
+      </div>
+      <div class="panel episode-panel">
+        <div class="panel-title"><b>Serial qismlari</b><button class="red-button" id="openEpisode">＋ Keyingi qism</button></div>
+        <table><thead><tr><th>Serial</th><th>Mavsum</th><th>Qism</th><th>Nomi</th><th></th></tr></thead><tbody>
+          {% for episode in episodes %}
+          <tr data-id="{{ episode.id }}"><td>{{ episode.content_title }}</td><td>{{ episode.season }}</td><td>{{ episode.episode_number }}</td><td>{{ episode.title }}</td><td><button class="episode-delete" data-id="{{ episode.id }}">⊗</button></td></tr>
+          {% else %}<tr><td colspan="5" class="empty-row">Keyingi qismlar hali qo'shilmagan.</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="anime-panel">
+      <div class="panel"><div class="panel-title"><b>Anime</b><button class="red-button open-content" data-type="anime">＋ Anime qo'shish</button></div>
+        {% set rows = anime %}
+        {% include "admin_content_table.html" %}
+      </div>
+      <div class="panel episode-panel"><div class="panel-title"><b>Anime qismlari</b><button class="red-button open-episode" data-type="anime">＋ Keyingi qism</button></div>
+        <table><thead><tr><th>Anime</th><th>Mavsum</th><th>Qism</th><th>Nomi</th></tr></thead><tbody>
+          {% for episode in episodes if episode.content_title in (anime | map(attribute='title') | list) %}
+          <tr><td>{{ episode.content_title }}</td><td>{{ episode.season }}</td><td>{{ episode.episode_number }}</td><td>{{ episode.title }}</td></tr>
+          {% else %}<tr><td colspan="4" class="empty-row">Anime qismlari yo'q.</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="channels-panel">
+      <div class="panel"><div class="panel-title"><b>TV kanallar</b><button class="red-button open-content" data-type="tv">＋ Kanal qo'shish</button></div></div>
+      <div class="panel channel-catalog-panel">
+        <div class="panel-title"><b>Kanal katalogi</b><span>Qo'shilgan kanallar foydalanuvchilarga ko'rinadi</span></div>
+        <div class="channel-catalog-controls">
+          <label for="channelCatalogLanguage">Til</label>
+          <select id="channelCatalogLanguage">
+            <option value="uz">O'zbek</option><option value="tr">Turk</option><option value="en">Ingliz</option><option value="ru">Rus</option><option value="ko">Koreys</option><option value="kk">Qozoq</option>
+          </select>
+          <input id="channelCatalogSearch" type="search" placeholder="Kanal nomi yoki guruhini qidiring">
+          <button class="red-button" id="loadChannelCatalog" type="button">Katalogni yuklash</button>
+        </div>
+        <div class="channel-catalog-bulk">
+          <button class="red-button" id="importAllChannelCatalog" type="button">Barcha 6 tildagi kanallarni qo'shish</button>
+          <small>Import qilingan kanallar admin ro'yxatiga va foydalanuvchilar sahifasiga chiqadi.</small>
+        </div>
+        <p class="channel-catalog-status" id="channelCatalogStatus">Tilni tanlab, katalogni yuklang.</p>
+        <div class="channel-catalog-results" id="channelCatalogResults"></div>
+        <button class="red-button channel-catalog-more" id="channelCatalogMore" type="button" hidden>Ko'proq ko'rsatish</button>
+      </div>
+      {% for group in tv_channel_groups %}
+      <div class="panel">
+        <div class="panel-title"><b>{{ group.label }} kanallari</b><span>{{ group.rows|length }} ta</span></div>
+        {% set rows = group.rows %}
+        {% include "admin_content_table.html" %}
+      </div>
+      {% endfor %}
+    </section>
+
+    <section class="admin-panel" id="users-panel">
+      <div class="panel"><div class="panel-title"><b>Foydalanuvchilar</b><span>{{ stats.users }} ta</span></div>
+        <table><thead><tr><th>Hisob</th><th>Tizim</th><th>Holat</th><th>Obuna tugashi</th></tr></thead><tbody>
+          {% for account in accounts %}
+          <tr><td><strong>{{ account.public_id or '-' }}</strong><br><small>{{ account.display_name or account.phone or 'Foydalanuvchi' }}</small></td><td>{{ account.provider or '-' }}</td><td>{{ account.subscription_status }}</td><td>{{ account.subscription_end[:10] if account.subscription_end else '-' }}</td></tr>
+          {% else %}<tr><td colspan="4" class="empty-row">Hali foydalanuvchi yo'q.</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="contacts-panel">
+      <div class="panel">
+        <div class="panel-title"><b>Saytdan kelgan murojaatlar</b><span>{{ contact_requests|length }} ta</span></div>
+        <table>
+          <thead><tr><th>Ism / vaqt</th><th>Aloqa</th><th>Qayerdan</th><th>Hozir yashaydi</th><th>Xabar</th><th></th></tr></thead>
+          <tbody>
+            {% for contact in contact_requests %}
+            <tr>
+              <td>{{ contact.name }}<br><small>{{ contact.created_at[:16].replace('T', ' ') }}</small></td>
+              <td>{% if contact.email %}<a href="mailto:{{ contact.email }}">{{ contact.email }}</a>{% endif %}{% if contact.email and contact.phone %}<br>{% endif %}{% if contact.phone %}<a href="tel:{{ contact.phone }}">{{ contact.phone }}</a>{% endif %}</td>
+              <td>{{ contact.origin or '-' }}</td>
+              <td>{{ contact.location or '-' }}</td>
+              <td>{{ contact.message or '-' }}</td>
+              <td><button class="delete-contact-request" type="button" data-id="{{ contact.id }}">O‘chirish</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="empty-row">Hali murojaat kelmagan.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="empty-row">Murojaatlarni faqat admin ko‘radi. Kerak bo‘lmaganlarini o‘chirib tashlang.</p>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="payments-panel">
+      <div class="panel"><div class="panel-title"><b>To'lovlar</b><span>{{ stats.payments }} ta</span></div>
+        <div class="bot-panel inline-settings">
+          <form id="paymentCardForm">
+            <label>Bir nechta karta (har qatorda: karta raqami | egasi | bank)</label>
+            <textarea name="payment_cards" rows="5" placeholder="8600 0000 0000 0000 | Ism Familiyasi | Uzcard">{% for card in settings.payment_cards or [] %}{{ card.card }} | {{ card.name }} | {{ card.bank }}
+{% endfor %}</textarea>
+            <label>EFT karta</label><input name="eft_card" value="{{ settings.eft_card or '' }}" placeholder="8600 **** **** ****">
+            <label>EFT egasi</label><input name="eft_name" value="{{ settings.eft_name or '' }}">
+            <label>Bank</label><input name="eft_bank" value="{{ settings.eft_bank or '' }}">
+            <label>Payme Merchant</label><input name="payme_merchant" value="{{ settings.payme_merchant or '' }}">
+            <label>Payme Secret</label><input name="payme_secret" type="password" value="" placeholder="{{ 'Saqlangan' if settings.payme_secret else 'Kalit kiriting' }}">
+            <label>Bank webhook maxfiy kaliti</label><input name="payment_webhook_secret" type="password" value="" placeholder="{{ 'Saqlangan' if settings.payment_webhook_secret else 'Yangi maxfiy kalit kiriting' }}">
+            <small>Avtomatik tasdiq uchun bank webhook’i kerak: POST /api/payment/webhook, JSON: order_id (server yaratgan payment ID), amount, provider, provider_transaction_id; header: X-ZENVIO-Webhook-Secret. To‘lov izohida foydalanuvchi ID bo‘lishi shart emas.</small>
+            <button type="submit" class="save-button">Karta va Paymeni saqlash</button>
+          </form>
+          <p id="paymentSaveResult"></p>
+        </div>
+        <p class="payment-approval-help">Buyurtma ID’si serverda foydalanuvchi hisobiga bog‘langan. Tasdiqlangan webhook summa va tranzaksiya ID’sini tekshiradi; Premium yoki balans faqat mos to‘lovdan keyin yangilanadi.</p>
+        <table class="payments-table"><thead><tr><th>ID / Foydalanuvchi</th><th>Tarif</th><th>Summa</th><th>Provayder</th><th>Izoh / ID</th><th>Tranzaksiya ID</th><th>Holat</th></tr></thead><tbody>
+          {% for payment in payments %}
+          <tr><td data-label="Foydalanuvchi"><strong class="payment-user-id">{{ payment.account_public_id or '-' }}</strong><br><small>{{ payment.account_name or 'Foydalanuvchi' }}</small></td><td data-label="Tarif">{{ payment.plan_id }}</td><td data-label="Summa">{{ payment.amount }} so'm</td><td data-label="Provayder">{{ payment.provider or '-' }}</td><td data-label="Izoh / ID"><strong>ID: {{ payment.account_public_id or '-' }}</strong><br>{% if payment.proof and payment.proof.startswith('/static/') %}<a href="{{ payment.proof }}" target="_blank">Screenshot ochish</a>{% elif payment.proof %}<small>{{ payment.proof }}</small>{% else %}<small>-</small>{% endif %}</td><td data-label="Tranzaksiya ID">{{ payment.transaction_id or '-' }}</td><td data-label="Holat">{{ payment.status }}</td></tr>
+          {% else %}<tr><td colspan="7" class="empty-row">To'lovlar hali yo'q.</td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="bot-panel">
+      <div class="panel"><div class="panel-title"><b>Telegram bot</b><strong class="status">● {{ 'Ulangan' if settings.bot_token else 'Token kiritilmagan' }}</strong></div>
+        <form id="botForm" class="bot-panel inline-settings">
+          <label>Bot username</label><input name="bot_username" value="{{ settings.bot_username or '' }}">
+          <label>Bot havolasi</label><input name="telegram_link" value="{{ settings.telegram_link or '' }}">
+          <label>Bot token</label><input name="bot_token" type="password" value="" placeholder="{{ 'Saqlangan' if settings.bot_token else 'Bot tokenni kiriting' }}">
+          <label>Sayt HTTPS domeni</label><input name="telegram_webhook_base_url" type="url" value="{{ settings.telegram_webhook_base_url or '' }}" placeholder="https://kino.example">
+          <small class="telegram-webhook-help">Sayt internetdan ochiladigan HTTPS domenida bo‘lishi kerak; localhost ishlamaydi.</small>
+          <button type="submit" class="save-button">Saqlash</button>
+          <button type="button" class="save-button" id="setupTelegramWebhook">Botni ishga tushirish</button>
+        </form>
+        <p id="saveResult"></p>
+        <p id="telegramWebhookStatus">{{ 'Webhook ulangan' if settings.telegram_webhook_active else 'Webhook hali ulanmagan' }}</p>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="stats-panel">
+      <div class="stats stats-animate">
+        <article><div class="stat-icon users">●</div><div><b>Botga qo'shilganlar</b><strong>{{ stats.users }}</strong></div></article>
+        <article><div class="stat-icon tv">▱</div><div><b>Jami ko'rishlar</b><strong>{{ stats.views }}</strong></div></article>
+        <article><div class="stat-icon movie">▦</div><div><b>Izohlar</b><strong>{{ stats.comments }}</strong></div></article>
+        <article><div class="stat-icon users">◆</div><div><b>Premium foydalanuvchilar</b><strong>{{ stats.paid_users }}</strong></div></article>
+      </div>
+      <div class="analytics-grid">
+        <div class="panel analytics-panel">
+          <div class="panel-title"><b>Eng ko'p ko'rilgan</b><span>TOP 10</span></div>
+          <div class="rank-list">
+            {% for item in analytics.top_views %}
+            <div class="rank-row"><span>{{ loop.index }}</span><b>{{ item.name }}</b><strong>{{ item.total }}</strong></div>
+            {% else %}<p class="empty-row">Ko'rishlar yo'q.</p>{% endfor %}
+          </div>
+        </div>
+        <div class="panel analytics-panel">
+          <div class="panel-title"><b>Kam ko'rilgan</b><span>10 TA</span></div>
+          <div class="rank-list least-list">
+            {% for item in analytics.least_views %}
+            <div class="rank-row"><span>{{ loop.index }}</span><b>{{ item.name }}</b><strong>{{ item.total }}</strong></div>
+            {% else %}<p class="empty-row">Ko'rishlar yo'q.</p>{% endfor %}
+          </div>
+        </div>
+        <div class="panel analytics-panel language-analytics">
+          <div class="panel-title"><b>TV kanallar bo'yicha ko'rishlar</b><span>6 til</span></div>
+          <div class="language-bars">
+            {% set max_language_views = analytics.language_views | map(attribute='total') | max %}
+            {% for item in analytics.language_views %}
+            <div class="language-bar-row">
+              <b>{{ item.label }}</b>
+              <div class="language-bar-track"><span style="--bar-width: {{ ((item.total / max_language_views * 100) if max_language_views else 0) | round(1) }}%"></span></div>
+              <strong>{{ item.total }}</strong>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="panel analytics-panel catalog-language-panel">
+          <div class="panel-title"><b>Kino / Serial / Anime tillar</b><span>Jami kontent</span></div>
+          <div class="catalog-language-grid">
+            {% for item in analytics.catalog_language_stats %}
+            <article>
+              <b>{{ item.label }}</b>
+              <span>Kinolar <strong>{{ item.movie }}</strong></span>
+              <span>Seriallar <strong>{{ item.serial }}</strong></span>
+              <span>Anime <strong>{{ item.anime }}</strong></span>
+            </article>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <div class="panel weekly-chart-panel">
+        <div class="panel-title"><b>Oxirgi 7 kun ko'rishlari</b><span>Kunlik dinamika</span></div>
+        {% set max_daily_views = analytics.daily_views | map(attribute='total') | max %}
+        <div class="weekly-chart">
+          {% for item in analytics.daily_views %}
+          <div class="weekly-bar">
+            <strong>{{ item.total }}</strong>
+            <span style="--chart-height: {{ ((item.total / max_daily_views * 100) if max_daily_views else 8) | round(1) }}%"></span>
+            <small>{{ item.day[5:] }}</small>
+          </div>
+          {% else %}<p class="empty-row">7 kunlik ma'lumot hali yo'q.</p>{% endfor %}
+        </div>
+      </div>
+      <div class="panel comment-panel"><div class="panel-title"><b>Foydalanuvchi izohlari</b></div>
+        {% for comment in comments %}<div class="comment-row"><b>{{ comment.content_title or 'Kontent' }}</b><p>{{ comment.text }}</p><small>{{ comment.created_at[:10] }}</small></div>
+        {% else %}<p class="empty-row">Izohlar yo'q.</p>{% endfor %}
+      </div>
+    </section>
+
+    <section class="admin-panel" id="settings-panel">
+      <div class="panel"><div class="panel-title"><b>Umumiy sozlamalar</b></div>
+        <form id="settingsForm" class="bot-panel inline-settings">
+          <label>7 kunlik sinov (kun)</label><input name="trial_days" type="number" min="0" value="{{ settings.trial_days or 7 }}">
+          <label>Karusel almashish vaqti (soniya)</label><input name="carousel_interval_seconds" type="number" min="10" max="3600" value="{{ settings.carousel_interval_seconds or 10 }}">
+          <label>O'zbek kanallar tekin</label><select name="free_uzbek_channels"><option value="true" {% if settings.free_uzbek_channels is not defined or settings.free_uzbek_channels %}selected{% endif %}>Ha</option><option value="false" {% if settings.free_uzbek_channels is defined and not settings.free_uzbek_channels %}selected{% endif %}>Yo'q</option></select>
+          <button type="submit" class="save-button">Saqlash</button>
+        </form>
+        <p id="settingsSaveResult"></p>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><b>Footer va murojaat sozlamalari</b></div>
+        <form id="footerSettingsForm" class="bot-panel inline-settings">
+          <label>Ijtimoiy tarmoqlar (har qatorda: nomi | URL)</label>
+          <textarea name="social_links" rows="5" maxlength="2000" placeholder="YouTube | https://youtube.com/@kanal&#10;Instagram | https://instagram.com/akkaunt">{{ social_links_text }}</textarea>
+          <label>Murojaat uchun qabul qiluvchi email</label>
+          <input name="contact_email" type="email" maxlength="254" value="{{ settings.contact_email or '' }}" placeholder="email@example.com">
+          <small>Emailga xabar yuborish uchun server muhitida CONTACT_SMTP_HOST, CONTACT_SMTP_USER, CONTACT_SMTP_PASSWORD va CONTACT_EMAIL_FROM sozlang. Maxfiy SMTP parolini admin formaga yoki kodga yozmang. SMTP sozlanmasa, murojaatlar admin panelda saqlanadi.</small>
+          <button type="submit" class="save-button">Footer sozlamalarini saqlash</button>
+        </form>
+        <p id="footerSettingsResult" role="status"></p>
+      </div>
+      <div class="premium-settings-grid">
+        <article class="premium-setting-card trial-setting">
+          <h3>7 kunlik tekin</h3>
+          <label>Sinov kuni</label><input form="settingsForm" name="trial_days" type="number" min="0" value="{{ settings.trial_days or 7 }}">
+          <strong>Tekin</strong>
+        </article>
+        {% for plan in plans if plan.id in ['1month','3month','12month'] %}
+        <article class="premium-setting-card">
+          <h3>{{ plan.name }}</h3>
+          <form id="premium{{ plan.id }}Form" class="premium-plan-form">
+            <label>Tarif nomi</label><input name="premium_{{ plan.id }}_name" value="{{ plan.name }}">
+            <label>Kun</label><input name="premium_{{ plan.id }}_days" type="number" min="1" value="{{ plan.days }}">
+            <label>Narx (so'm)</label><input name="premium_{{ plan.id }}_price" type="text" value="{{ plan.price }}">
+          </form>
+          <button class="save-button save-premium-plan" data-plan-form="premium{{ plan.id }}Form">Saqlash</button>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+  </main>
+
+  <div class="content-modal-backdrop" id="contentModal" hidden>
+    <form class="content-modal" id="contentForm">
+      <h2 id="contentModalTitle">Yangi kontent</h2>
+      <input type="hidden" name="id">
+      <label>Bo'lim</label><select name="type"><option value="movie">Kino</option><option value="serial">Serial</option><option value="anime">Anime</option><option value="tv">TV kanal</option></select>
+      <label>Nomi</label><input name="title" required>
+      <label>Yil</label><input name="year" placeholder="2026">
+      <div id="contentGenreField"><label>Janr</label><input name="genre" placeholder="Fantastika"></div>
+      <label>Qisqacha ma’lumot</label><textarea name="summary" rows="3" maxlength="1000" placeholder="Kontent haqida qisqacha tavsif"></textarea>
+      <div id="contentMovieLanguageField" hidden>
+        <label>Kino tili</label>
+        <select name="movie_language">
+          <option value="">Til belgilanmagan</option>
+          <option value="tr">Turkcha</option>
+          <option value="uz">O‘zbekcha</option>
+          <option value="en">Inglizcha</option>
+          <option value="kk">Qozoqcha</option>
+          <option value="ru">Ruscha</option>
+        </select>
+      </div>
+      <div id="contentTvLanguageField" hidden>
+        <label>Kanal tili</label>
+        <select name="tv_language">
+          <option value="uz">O'zbek</option><option value="tr">Turk</option><option value="en">Ingliz</option><option value="ru">Rus</option><option value="ko">Koreys</option><option value="kk">Qozoq</option>
+        </select>
+        <label>Kanal guruhi</label><input name="tv_group" placeholder="Sport, yangiliklar, ko'ngilochar">
+      </div>
+      <label>Poster URL</label><input name="poster" placeholder="https://.../poster.jpg">
+      <label>Video URL (.mp4, .m3u8 yoki rasmiy YouTube)</label><input name="video_url" placeholder="https://.../video.m3u8 yoki youtube.com/watch?v=...">
+      <label>Sifat</label><select name="quality"><option>4K</option><option>Full HD</option><option>HD</option><option>SD</option></select>
+      <label>Tartib</label><input name="sort_order" type="number" value="0">
+      <label>Holat</label><select name="active"><option value="1">Faol</option><option value="0">Nofaol</option></select>
+      <div class="modal-actions"><button type="button" id="closeContentModal">Bekor qilish</button><button type="submit" class="red-button">Saqlash</button></div>
+    </form>
+  </div>
+
+  <div class="content-modal-backdrop" id="episodeModal" hidden>
+    <form class="content-modal" id="episodeForm">
+      <h2>Serial / anime qismini qo'shish</h2>
+      <input type="hidden" name="id">
+      <label>Kontent</label><select name="content_id" required><option value="">Tanlang</option>{% for item in content if item.type != "tv" %}<option value="{{ item.id }}">{{ item.title }} — {{ item.type }}</option>{% endfor %}</select>
+      <label>Qism nomi</label><input name="title" placeholder="1-qism" required>
+      <label>Mavsum</label><input name="season" type="number" min="1" value="1">
+      <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
+      <label>Video URL</label><input name="video_url" placeholder="https://.../episode.m3u8">
+      <label>Tartib</label><input name="sort_order" type="number" value="0">
+      <div class="modal-actions"><button type="button" id="closeEpisodeModal">Bekor qilish</button><button type="submit" class="red-button">Saqlash</button></div>
+    </form>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+</body>
+</html>

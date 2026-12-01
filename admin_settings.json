@@ -1,0 +1,24 @@
+{
+  "telegram_link": "",
+  "bot_token": "",
+  "bot_username": "",
+  "carousel_interval_seconds": 10,
+  "payme_merchant": "+998770121132",
+  "payme_secret": "HAsanboy1317",
+  "eft_card": "5614983510032535",
+  "eft_name": "Hasanboy Yusufjanov",
+  "eft_bank": "anor bank",
+  "payment_cards": [],
+  "trial_days": 7,
+  "free_uzbek_channels": true,
+  "catalog_import_completed": true,
+  "catalog_import_counts": {
+    "movie": 44,
+    "serial": 5,
+    "anime": 10,
+    "episodes": 37
+  },
+  "featured_content_ids": [],
+  "catalog_import_version": 1,
+  "contact_email": "hasanboyyusufjananov23@gmail.com"
+}

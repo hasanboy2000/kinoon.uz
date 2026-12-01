@@ -1,0 +1,96 @@
+# KINOON
+
+Flask orqali yozilgan KINOON kino va seriallar platformasi.
+
+## Ishga tushirish
+
+Windows PowerShell'da:
+
+```powershell
+cd D:\kino.uz
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
+```
+
+Brauzerda `http://127.0.0.1:5000` manzilini oching.
+
+## Kirish sozlamalari
+
+Google, Apple va Telegram orqali kirish uchun provider hisobidan olingan qiymatlar kerak. Ularni kodga, Git'ga yoki chatga yozmang. Lokal sozlash:
+
+1. `.env.example` faylidan `.env` nusxa oling.
+2. `.env` ichiga provider konsollaridan olingan qiymatlarni kiriting. `.env` Git'ga qo‘shilmaydi.
+3. Serverni to‘xtatib qayta ishga tushiring; `.env` qiymatlari faqat server boshlanganda yuklanadi.
+
+### Google orqali kirish
+
+Google Cloud Console'da loyiha yarating, **Google Auth Platform**'da OAuth consent screen'ni sozlang va **Credentials → Create credentials → OAuth client ID → Web application** ni tanlang.
+
+- Authorized JavaScript origin: `http://localhost:5000`
+- Authorized redirect URI: `http://localhost:5000/auth/google/callback`
+- Olingan Client ID va Client Secret'ni `.env` dagi `GOOGLE_CLIENT_ID` va `GOOGLE_CLIENT_SECRET` ga kiriting.
+- Consent screen **Testing** holatida bo‘lsa, Google hisobingizni va sinovdan o‘tkazadigan odamlarni **Test users** ga qo‘shing.
+
+Saytni `localhost` bilan ochsangiz callback ham `localhost` bo‘lishi kerak; `127.0.0.1` bilan ochsangiz Google Console'da va `.env` da ikkala manzilni ham aynan shunday moslang. Provider callback manzili belgilarigacha bir xil bo‘lishi shart.
+
+### Apple va Telegram orqali kirish
+
+- Apple Sign in uchun Apple Developer a'zoligi, Services ID, Team ID, Key ID va `.p8` private key fayli kerak. Qiymatlarni `.env` dagi `APPLE_*` qatorlariga kiriting. Apple sozlamasida callback URL'ni ham aynan moslang; Apple ko‘pincha ommaviy HTTPS domen talab qiladi.
+- Telegram uchun BotFather'da bot yarating; username va tokenni `TELEGRAM_BOT_USERNAME`, `TELEGRAM_BOT_TOKEN` ga kiriting. BotFather'da sayt domenini biriktiring. Telegram login widget va webhook uchun ommaviy HTTPS domen kerak bo‘lishi mumkin; vaqtinchalik tunnel domeni o‘zgarsa, uni providerda qayta sozlash talab etiladi.
+- ID va parol bilan hisob ochish/kirish provider kalitlarisiz ham ishlaydi.
+
+`FLASK_SECRET_KEY` uchun uzun, taxmin qilib bo‘lmaydigan qiymat kiriting. Maxfiy kalitlarni chatga yubormang.
+
+Deploy qilinganda `FLASK_SECRET_KEY` va Google/Apple `*_REDIRECT_URI` qiymatlarini haqiqiy HTTPS domeningizga moslang.
+
+Apple va Telegram loginlari uchun ommaviy domen hamda provider tomonidagi sozlashlar talab qilinishi mumkin. Faqat localhost’da provider consent jarayonini to‘liq ishlatib bo‘lmaydi.
+
+Telegram yordam botini admin paneldagi **Telegram bot** bo‘limidan sozlang: username, token va ommaviy HTTPS domenini kiriting, saqlang, so‘ng **Botni ishga tushirish** tugmasini bosing. Telegram `https://<domen>/telegram/webhook` manziliga murojaat qiladi; `localhost` ishlamaydi. Foydalanuvchi Profil → Sozlamalar orqali botni bir martalik havola bilan hisobiga bog‘laydi, keyin 7 xonali ID yuborib balans va oxirgi to‘lov holatini tekshiradi.
+
+Foydalanuvchi profili, sevimlilar va ko‘rish tarixi server bazasida saqlanadi va provider tasdiqlagan barqaror hisob identifikatoriga bog‘lanadi. Google Drive yoki iCloud’ga nusxa olinmaydi; browser cookie’si o‘chsa ham o‘sha provider hisobiga qayta kirish ma’lumotlarni tiklaydi. ID/parol bilan yangi hisob yaratish mumkin.
+
+## To‘lovlarni avtomatik tasdiqlash
+
+Bank/provayder serverga `POST /api/payment/webhook` orqali tasdiqlangan tranzaksiyani yuborishi kerak. Izohsiz bog‘lash uchun webhook `order_id` (sayt yaratgan payment ID), `amount`, `provider` va `provider_transaction_id` maydonlarini yuboradi hamda admin sozlamalaridagi `X-ZENVIO-Webhook-Secret` qiymatini header’da jo‘natadi. Buyurtma ID’si serverda foydalanuvchi hisobiga bog‘langan; summa mos kelmasa yoki tranzaksiya takrorlansa hisob yangilanmaydi.
+
+Oddiy karta-kartaga o‘tkazma bankdan webhook va buyurtma ID’sini uzatmasa avtomatik aniqlanmaydi. Anorbank checkout/API hali merchant shartnomasi va texnik hujjatlar asosida sozlanishi kerak; maxfiy kalitlarni kodga yoki chatga yozmang.
+
+Admin panel:
+- `http://127.0.0.1:5000/admin`
+- Login: `admin`
+- Parol: `123456`
+- TV katalogida bitta kanalni qo‘shish yoki olti tildagi kanallarni ommaviy import qilish mumkin. Import va jonli oqimlar uchun internet kerak.
+- Admin paneldan kanal o‘chirilsa, foydalanuvchilar ro‘yxatidan ham o‘chadi.
+
+## Footer va murojaatlar
+
+Footer havolalari alohida ma’lumot panellarini ochadi. Ijtimoiy tarmoqlarni admin panel → **Sozlamalar** bo‘limidagi footer sozlamalarida har qatorda `Platforma | https://havola` shaklida kiriting. Murojaat formasi ism va email yoki telefonni talab qiladi; kelib chiqish joyi, hozirgi yashash joyi va xabar ixtiyoriy. Tug‘ilgan yil so‘ralmaydi.
+
+Murojaatlar SQLite bazasida saqlanadi va admin panel → **Murojaatlar** bo‘limida ko‘rinadi. Keraksiz murojaatni shu yerdan o‘chirish mumkin. Email xabarnomasi uchun SMTP sirlarini kodga yoki admin formasiga yozmang; server jarayoniga muhit o‘zgaruvchilari orqali bering:
+
+- `CONTACT_SMTP_HOST` — SMTP serveri
+- `CONTACT_SMTP_PORT` — odatda `587` (yoki SSL uchun `465`)
+- `CONTACT_SMTP_USER` va `CONTACT_SMTP_PASSWORD` — SMTP hisob ma’lumotlari
+- `CONTACT_EMAIL_FROM` — ixtiyoriy jo‘natuvchi; bo‘sh bo‘lsa SMTP foydalanuvchisi ishlatiladi
+- `CONTACT_SMTP_STARTTLS` — STARTTLS uchun `true` (standart holat)
+- `CONTACT_SMTP_SSL` — SSL ulanishi uchun `true` (465-portda avtomatik yoqiladi)
+
+Qabul qiluvchi email admin panel sozlamasida saqlanadi. SMTP hali sozlanmagan bo‘lsa ham murojaat admin panelga saqlanadi va foydalanuvchiga email yuborilmagani haqida xabar beriladi.
+
+Gmail uchun hisob paroli emas, Google App Password ishlating. PowerShell’da qiymatlarni o‘rnatib, serverni shu oynadan ishga tushiring; maxfiy qiymatni Git’ga yoki chatga yubormang:
+
+```powershell
+$env:CONTACT_SMTP_HOST = "smtp.gmail.com"
+$env:CONTACT_SMTP_PORT = "587"
+$env:CONTACT_SMTP_USER = "your-account@gmail.com"
+$env:CONTACT_SMTP_PASSWORD = "your-app-password"
+$env:CONTACT_EMAIL_FROM = "your-account@gmail.com"
+$env:CONTACT_SMTP_STARTTLS = "true"
+.\.venv\Scripts\python.exe app.py
+```
+
+## Rasmiy bepul video katalogi
+
+Admin paneldagi **Rasmiy videolarni qo‘shish** tugmasi `official_youtube_catalog.json` dagi ochiq YouTube videolarini import qiladi. Video fayllar nusxalanmaydi; tomosha YouTube embed orqali amalga oshadi. Katalog faqat tekshirilgan rasmiy nashriyot kanallaridagi hozircha ommaga ochiq videolardan tuzilgan. Manbalar: [Uzbekkino](https://www.youtube.com/channel/UCoZFpq-IbJ70KUzoorS09wQ), [UzbekFilmsHD](https://www.youtube.com/channel/UCZWkcTIGDg5gHyafm2M4Pig), [Mosfilm](https://www.youtube.com/channel/UCm5U4zqpahzyNXBv5ZT51Jw), [FilmRise Movies](https://www.youtube.com/channel/UC8IHAQMuiJdY6ALuhG7iU8Q), [FilmRise True Crime](https://www.youtube.com/channel/UCU4BHh9Dwfd7-I_xTZ5037Q), [Indie Rights](https://www.youtube.com/channel/UCJuyiB0GT9-q92gC_M3XLpg), [Shout! Studios](https://www.youtube.com/channel/UCpHaAKu74UHvcYCi2g_PvBQ), [Qazaqfilm](https://www.youtube.com/channel/UC3JWIAd7Yuanzzfv0WSB84Q), [BKM](https://www.youtube.com/channel/UCoe0QD045tgbTE6bsbRGU5w), [Masha and the Bear](https://www.youtube.com/channel/UCRv76wLBC73jiP7LX4C3l8Q), [Qazaqstan TV](https://www.youtube.com/channel/UCg7YNHS1ld_LBCupWa1I_AQ), [Daha 17](https://www.youtube.com/channel/UC9qIbva82rrHzSM1kI7Cb6g) va [Crunchyroll](https://www.youtube.com/channel/UC6pGDc4bFGD1_36IKv3FnYg).
+
+Til yoki tur bo‘yicha manbada yetarli rasmiy, bepul va embed qilinadigan video bo‘lmasa, katalogda faqat tasdiqlanganlari qoldiriladi; bo‘sh guruhlar soxta yoki ruxsatsiz havolalar bilan to‘ldirilmaydi. Videoning ochiqligi, mintaqaviy mavjudligi va embed ruxsati keyinchalik platforma tomonidan o‘zgartirilishi mumkin.

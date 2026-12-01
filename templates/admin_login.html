@@ -1,0 +1,23 @@
+{% from "_brand_logo.html" import kinoon_logo %}
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>KINOON — Admin kirish</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+</head>
+<body class="login-page">
+  <form class="login-card" method="post" action="/admin/login">
+    <div class="brand">{{ kinoon_logo() }} <b>Admin Panel</b></div>
+    <h1>Admin panelga kirish</h1>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    <label>Login</label>
+    <input name="username" value="admin" autocomplete="username">
+    <label>Parol</label>
+    <input type="password" name="password" value="123456" autocomplete="current-password">
+    <button type="submit">Kirish</button>
+  </form>
+</body>
+</html>

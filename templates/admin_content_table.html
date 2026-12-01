@@ -1,0 +1,15 @@
+<table>
+  <thead><tr><th>Nomi</th><th>Guruh / Til</th><th>Sifat</th><th>Holat</th><th></th></tr></thead>
+  <tbody>
+  {% for item in rows %}
+  <tr data-id="{{ item.id }}" data-type="{{ item.type }}" data-title="{{ item.title }}" data-year="{{ item.year or '' }}" data-genre="{{ item.genre or '' }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-poster="{{ item.poster or '' }}" data-video="{{ item.video_url or '' }}" data-quality="{{ item.quality }}" data-sort="{{ item.sort_order }}" data-active="{{ item.active }}">
+    <td>{% if item.poster %}<img src="{{ item.poster }}" alt="" loading="lazy" decoding="async">{% else %}<span class="admin-poster-fallback">{{ item.title[:1] }}</span>{% endif %}<b>{{ item.title }}</b></td>
+    <td>{{ item.genre or item.language_label or '-' }}{% if item.type == 'tv' and item.genre and item.language_label %}<br><small>{{ item.language_label }}</small>{% endif %}</td><td>{{ item.quality }}</td>
+    <td><span class="{{ 'status' if item.active else 'inactive' }}">● {{ 'Faol' if item.active else 'Nofaol' }}</span></td>
+    <td><button class="row-edit" data-id="{{ item.id }}">✎</button> <button class="row-delete" data-id="{{ item.id }}">⊗</button></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="empty-row">Kontent hali qo'shilmagan.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
