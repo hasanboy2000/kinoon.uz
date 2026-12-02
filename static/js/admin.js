@@ -19,6 +19,7 @@ document.querySelectorAll('[data-panel]').forEach(button => {
     button.classList.add('active')
     document.getElementById(`${button.dataset.panel}-panel`).classList.add('active')
     document.getElementById('panelTitle').textContent = panelTitles[button.dataset.panel]
+    if (button.dataset.panel === 'channels') loadManagedChannels()
   })
 })
 
@@ -358,8 +359,24 @@ async function loadChannelCatalog() {
 }
 
 async function addCatalogChannel(channel, button) {
+  const originalText = button.textContent
   button.disabled = true
+  button.textContent = 'Ulanish tekshirilmoqda...'
   try {
+    const checkResponse = await fetch('/admin/channels/check', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url: channel.url})
+    })
+    const check = await checkResponse.json()
+    if (!checkResponse.ok || !check.ok) {
+      throw new Error(check.error || 'Kanal manbasini tekshirib bo‘lmadi.')
+    }
+    if (!check.available) {
+      throw new Error(`${check.message} Ishlaydigan manbani tanlang.`)
+    }
+
+    button.textContent = 'Qo‘shilmoqda...'
     const response = await fetch('/admin/channels/add', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -377,8 +394,10 @@ async function addCatalogChannel(channel, button) {
     channel.existing = true
     renderChannelCatalog()
     channelCatalogStatus.textContent = `${channel.name} qo‘shildi va foydalanuvchilarga ko‘rinadi.`
+    loadManagedChannels()
   } catch (error) {
     button.disabled = false
+    button.textContent = originalText
     channelCatalogStatus.textContent = error.message || "Kanalni qo'shib bo'lmadi."
   }
 }
@@ -413,6 +432,166 @@ channelCatalogLanguage?.addEventListener('change', () => {
 channelCatalogMore?.addEventListener('click', () => {
   channelCatalogVisibleCount += 50
   renderChannelCatalog()
+})
+
+const managedChannelLanguage = document.getElementById('managedChannelLanguage')
+const managedChannelSearch = document.getElementById('managedChannelSearch')
+const managedChannelStatus = document.getElementById('managedChannelStatus')
+const managedChannelTable = document.getElementById('managedChannelTable')
+const managedChannelCount = document.getElementById('managedChannelCount')
+const managedChannelPage = document.getElementById('managedChannelPage')
+const managedChannelPrev = document.getElementById('managedChannelPrev')
+const managedChannelNext = document.getElementById('managedChannelNext')
+let managedChannelCurrentPage = 1
+let managedChannelPages = 1
+let managedChannelRequest = 0
+let managedChannelSearchTimer
+
+function managedChannelActionButton(label, className, handler) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = className
+  button.textContent = label
+  button.addEventListener('click', event => handler(button, event))
+  return button
+}
+
+function renderManagedChannelTable(channels) {
+  const table = document.createElement('table')
+  table.innerHTML = '<thead><tr><th>Kanal / manba</th><th>Til / guruh</th><th>Holat</th><th>Amallar</th></tr></thead>'
+  const body = document.createElement('tbody')
+  channels.forEach(channel => {
+    const row = document.createElement('tr')
+    const nameCell = document.createElement('td')
+    const name = document.createElement('b')
+    name.textContent = channel.title
+    const source = document.createElement('small')
+    source.className = 'managed-channel-source'
+    try {
+      source.textContent = new URL(channel.video_url).hostname
+    } catch (_) {
+      source.textContent = 'Manba URL noto‘g‘ri'
+    }
+    nameCell.append(name, source)
+
+    const groupCell = document.createElement('td')
+    groupCell.textContent = `${channel.language_label || channel.language || '—'}${channel.genre ? ` · ${channel.genre}` : ''}`
+
+    const statusCell = document.createElement('td')
+    const status = document.createElement('span')
+    status.className = channel.active ? 'status' : 'inactive'
+    status.textContent = channel.active ? '● Faol' : '● Nofaol'
+    statusCell.appendChild(status)
+
+    const actionsCell = document.createElement('td')
+    const actions = document.createElement('div')
+    actions.className = 'managed-channel-actions'
+    actions.append(
+      managedChannelActionButton('Ulanishni tekshirish', 'channel-check-button', async button => {
+        button.disabled = true
+        status.className = 'channel-check-status'
+        status.textContent = 'Tekshirilmoqda...'
+        try {
+          const response = await fetch('/admin/channels/check', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({url: channel.video_url})
+          })
+          const result = await response.json()
+          if (!response.ok || !result.ok) throw new Error(result.error || 'Manbani tekshirib bo‘lmadi.')
+          status.className = `channel-check-status ${result.available ? 'available' : 'unavailable'}`
+          status.textContent = result.available ? `● Ulandi · HTTP ${result.status}` : `● ${result.message}`
+        } catch (error) {
+          status.className = 'channel-check-status unavailable'
+          status.textContent = `● ${error.message}`
+        } finally {
+          button.disabled = false
+        }
+      }),
+      managedChannelActionButton('✎', 'row-edit', () => openContent({
+        ...channel,
+        video: channel.video_url
+      })),
+      managedChannelActionButton('⊗', 'row-delete', async button => {
+        if (!window.confirm(`"${channel.title}" kanalini o‘chirsinmi?`)) return
+        button.disabled = true
+        try {
+          const response = await fetch('/admin/content/delete', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id: channel.id})
+          })
+          const result = await response.json()
+          if (!response.ok || !result.ok) throw new Error(result.error || 'Kanalni o‘chirib bo‘lmadi.')
+          loadManagedChannels()
+        } catch (error) {
+          button.disabled = false
+          managedChannelStatus.textContent = error.message
+        }
+      })
+    )
+    actionsCell.appendChild(actions)
+    row.append(nameCell, groupCell, statusCell, actionsCell)
+    body.appendChild(row)
+  })
+  table.appendChild(body)
+  managedChannelTable.replaceChildren(table)
+}
+
+async function loadManagedChannels() {
+  if (!managedChannelTable) return
+  const requestId = ++managedChannelRequest
+  managedChannelStatus.textContent = 'Kanallar yuklanmoqda...'
+  const params = new URLSearchParams({
+    lang: managedChannelLanguage.value,
+    q: managedChannelSearch.value.trim(),
+    page: String(managedChannelCurrentPage)
+  })
+  try {
+    const response = await fetch(`/admin/channels/managed?${params}`)
+    const data = await response.json()
+    if (requestId !== managedChannelRequest) return
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Kanallar ro‘yxatini yuklab bo‘lmadi.')
+    renderManagedChannelTable(data.channels)
+    managedChannelCurrentPage = data.page
+    managedChannelPages = data.pages
+    managedChannelCount.textContent = `${data.total} ta kanal`
+    managedChannelPage.textContent = `${data.page} / ${data.pages}`
+    managedChannelPrev.disabled = data.page <= 1
+    managedChannelNext.disabled = data.page >= data.pages
+    managedChannelStatus.textContent = data.total
+      ? `${data.total} ta kanal topildi.`
+      : 'Bu qidiruv bo‘yicha kanal topilmadi.'
+  } catch (error) {
+    if (requestId === managedChannelRequest) {
+      managedChannelStatus.textContent = error.message || 'Kanallar ro‘yxatini yuklab bo‘lmadi.'
+      managedChannelTable.replaceChildren()
+    }
+  }
+}
+
+managedChannelLanguage?.addEventListener('change', () => {
+  managedChannelCurrentPage = 1
+  loadManagedChannels()
+})
+managedChannelSearch?.addEventListener('input', () => {
+  window.clearTimeout(managedChannelSearchTimer)
+  managedChannelSearchTimer = window.setTimeout(() => {
+    managedChannelCurrentPage = 1
+    loadManagedChannels()
+  }, 250)
+})
+managedChannelPrev?.addEventListener('click', () => {
+  if (managedChannelCurrentPage > 1) {
+    managedChannelCurrentPage -= 1
+    loadManagedChannels()
+  }
+})
+managedChannelNext?.addEventListener('click', () => {
+  if (managedChannelCurrentPage < managedChannelPages) {
+    managedChannelCurrentPage += 1
+    loadManagedChannels()
+  }
 })
 
 const episodeModal = document.getElementById('episodeModal')

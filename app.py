@@ -24,13 +24,37 @@ from datetime import datetime, timedelta
 
 import jwt
 from dotenv import load_dotenv
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
+APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
+IS_PRODUCTION = APP_ENV == "production"
+FLASK_SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "")
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin" if not IS_PRODUCTION else "")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "123456" if not IS_PRODUCTION else "")
+
+if IS_PRODUCTION:
+    missing_settings = [
+        name for name, value in (
+            ("FLASK_SECRET_KEY", FLASK_SECRET_KEY),
+            ("ADMIN_USERNAME", ADMIN_USERNAME),
+            ("ADMIN_PASSWORD", ADMIN_PASSWORD),
+        )
+        if not value.strip()
+    ]
+    if missing_settings:
+        raise RuntimeError(
+            "Production configuration is missing: " + ", ".join(missing_settings)
+        )
+    if len(FLASK_SECRET_KEY) < 32 or FLASK_SECRET_KEY.lower().startswith("replace-with"):
+        raise RuntimeError(
+            "Production FLASK_SECRET_KEY must be a non-placeholder value of at least 32 characters."
+        )
+
 app = Flask(__name__)
-app.secret_key = os.environ.get("FLASK_SECRET_KEY") or "local-development-secret-change-before-deploy"
+app.secret_key = FLASK_SECRET_KEY or "local-development-secret-change-before-deploy"
 SETTINGS_FILE = Path(__file__).resolve().parent / "admin_settings.json"
 OFFICIAL_CATALOG_FILE = Path(__file__).resolve().parent / "official_youtube_catalog.json"
 if not SETTINGS_FILE.exists():
@@ -547,6 +571,32 @@ def create_apple_client_secret():
     )
 
 
+@app.get("/google2454a9a8a8be55ce.html")
+def google_site_verification_file():
+    return send_from_directory(app.static_folder, "google2454a9a8a8be55ce.html")
+
+
+@app.get("/robots.txt")
+def robots():
+    return Response(
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Sitemap: https://kinoon.uz/sitemap.xml\n",
+        mimetype="text/plain",
+    )
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    return Response(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<url><loc>https://kinoon.uz/</loc></url>"
+        "</urlset>",
+        mimetype="application/xml",
+    )
+
+
 @app.get("/")
 def home():
     settings = get_settings()
@@ -619,6 +669,7 @@ def home():
         serials=serials,
         search_items=movies + serials + anime,
         social_links=configured_social_links(settings),
+        google_site_verification=os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip(),
     )
 
 
@@ -628,7 +679,9 @@ def admin():
         return render_template("admin_login.html")
     settings = get_settings()
     with get_db() as db:
-        content = [dict(row) for row in db.execute("SELECT * FROM content ORDER BY type,sort_order,title").fetchall()]
+        content = [dict(row) for row in db.execute(
+            "SELECT * FROM content WHERE type!='tv' ORDER BY type,sort_order,title"
+        ).fetchall()]
         premiere_ids = settings.get("featured_content_ids", [])
         plans = [dict(row) for row in db.execute("SELECT * FROM plans ORDER BY days").fetchall()]
         payments = [dict(row) for row in db.execute(
@@ -718,22 +771,6 @@ def admin():
             "least_views": least_views,
             "catalog_language_stats": catalog_language_stats,
         }
-    tv_channels = [item for item in content if item["type"] == "tv"]
-    for item in tv_channels:
-        item["language_label"] = CHANNEL_LANGUAGE_LABELS[
-            channel_language_code(item.get("language") or item.get("genre"))
-        ]
-    tv_channel_groups = [
-        {
-            "code": code,
-            "label": label,
-            "rows": [
-                item for item in tv_channels
-                if channel_language_code(item.get("language") or item.get("genre")) == code
-            ],
-        }
-        for code, label in CHANNEL_LANGUAGE_LABELS.items()
-    ]
     return render_template(
         "admin.html",
         settings=settings,
@@ -747,7 +784,6 @@ def admin():
         ),
         premiere_ids=premiere_ids,
         content=content,
-        tv_channel_groups=tv_channel_groups,
         plans=plans,
         payments=payments,
         accounts=accounts,
@@ -766,7 +802,14 @@ def admin():
 @app.post("/admin/login")
 def admin_login():
     data = request.form
-    if data.get("username") == "admin" and data.get("password") == "123456":
+    username = data.get("username", "").encode("utf-8")
+    password = data.get("password", "").encode("utf-8")
+    if (
+        ADMIN_USERNAME
+        and ADMIN_PASSWORD
+        and hmac.compare_digest(username, ADMIN_USERNAME.encode("utf-8"))
+        and hmac.compare_digest(password, ADMIN_PASSWORD.encode("utf-8"))
+    ):
         session["admin_authenticated"] = True
         return redirect(url_for("admin"))
     return render_template("admin_login.html", error="Login yoki parol noto'g'ri")
@@ -2514,13 +2557,17 @@ def payment_approve():
 
 CHANNEL_CACHE = {}
 CHANNEL_CACHE_TTL_SECONDS = 300
-
-
+CHANNEL_CATALOG_CACHE = {}
+CHANNEL_CATALOG_CACHE_TTL_SECONDS = 900
 def load_channel_catalog(language):
+    cached = CHANNEL_CATALOG_CACHE.get(language)
+    if cached and time.monotonic() - cached["time"] < CHANNEL_CATALOG_CACHE_TTL_SECONDS:
+        return [dict(channel) for channel in cached["channels"]]
+
     language_file = CHANNEL_LANGUAGE_FILES[language]
     with urlopen(
         f"https://iptv-org.github.io/iptv/languages/{language_file}.m3u",
-        timeout=20,
+        timeout=8,
     ) as response:
         playlist = response.read().decode("utf-8", errors="replace")
 
@@ -2566,6 +2613,10 @@ def load_channel_catalog(language):
         if key not in seen:
             seen.add(key)
             unique.append(channel)
+    CHANNEL_CATALOG_CACHE[language] = {
+        "time": time.monotonic(),
+        "channels": [dict(channel) for channel in unique],
+    }
     return unique
 
 
@@ -2704,6 +2755,49 @@ def admin_channel_add():
     return jsonify({"ok": True, "id": channel_id})
 
 
+@app.get("/admin/channels/managed")
+def admin_managed_channels():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    language = str(request.args.get("lang", "all")).strip().lower()
+    if language != "all" and language not in CHANNEL_LANGUAGE_FILES:
+        return jsonify({"ok": False, "error": "Noto'g'ri kanal tili"}), 400
+    try:
+        page = max(1, int(request.args.get("page", "1")))
+    except ValueError:
+        return jsonify({"ok": False, "error": "Sahifa raqami noto'g'ri"}), 400
+    query = str(request.args.get("q", "")).strip().casefold()[:100]
+    page_size = 50
+
+    with get_db() as db:
+        rows = [dict(row) for row in db.execute(
+            "SELECT * FROM content WHERE type='tv' ORDER BY title"
+        ).fetchall()]
+
+    channels = []
+    for row in rows:
+        code = channel_language_code(row.get("language") or row.get("genre"))
+        searchable = f"{row.get('title', '')} {row.get('genre', '')} {row.get('video_url', '')}".casefold()
+        if language != "all" and code != language:
+            continue
+        if query and query not in searchable:
+            continue
+        row["language_label"] = CHANNEL_LANGUAGE_LABELS[code]
+        channels.append(row)
+
+    total = len(channels)
+    pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, pages)
+    start = (page - 1) * page_size
+    return jsonify({
+        "ok": True,
+        "channels": channels[start:start + page_size],
+        "page": page,
+        "pages": pages,
+        "total": total,
+    })
+
+
 @app.get("/api/channels")
 def channels():
     language = str(request.args.get("lang", "all")).strip().lower()
@@ -2767,6 +2861,89 @@ def safe_remote_url(raw_url):
     return raw_url
 
 
+CHANNEL_PROXY_TIMEOUT_SECONDS = 8
+
+
+def inspect_channel_source(raw_url):
+    remote_url = safe_remote_url(raw_url)
+    if not remote_url:
+        return {
+            "available": False,
+            "status": 0,
+            "message": "Kanal havolasi noto'g'ri yoki ruxsat etilmagan.",
+        }
+
+    parsed = urlparse(remote_url)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+        "Accept": "*/*",
+        "Range": "bytes=0-4095",
+        "Referer": f"{parsed.scheme}://{parsed.netloc}/",
+    }
+    try:
+        with urlopen(
+            Request(remote_url, headers=headers),
+            timeout=CHANNEL_PROXY_TIMEOUT_SECONDS,
+        ) as upstream:
+            status = upstream.getcode() or 200
+            prefix = upstream.read(4096)
+            content_type = (upstream.headers.get("Content-Type") or "").lower()
+            is_hls = ".m3u8" in parsed.path.lower() or "mpegurl" in content_type
+            if not prefix:
+                return {
+                    "available": False,
+                    "status": status,
+                    "message": "Kanal manbasi bo'sh javob qaytardi.",
+                }
+            if is_hls and not prefix.lstrip().startswith(b"#EXTM3U"):
+                return {
+                    "available": False,
+                    "status": status,
+                    "message": "Kanal manbasi yaroqli HLS ro'yxatini qaytarmadi.",
+                }
+            return {
+                "available": 200 <= status < 300,
+                "status": status,
+                "message": "Kanal manbasi javob berdi." if 200 <= status < 300
+                else f"Kanal manbasi HTTP {status} qaytardi.",
+            }
+    except HTTPError as error:
+        return {
+            "available": False,
+            "status": error.code,
+            "message": f"Kanal manbasi HTTP {error.code} qaytardi.",
+        }
+    except (TimeoutError, socket.timeout):
+        return {
+            "available": False,
+            "status": 0,
+            "message": f"Kanal manbasiga {CHANNEL_PROXY_TIMEOUT_SECONDS} soniyada ulanib bo'lmadi.",
+        }
+    except URLError as error:
+        if isinstance(error.reason, (TimeoutError, socket.timeout)):
+            message = f"Kanal manbasiga {CHANNEL_PROXY_TIMEOUT_SECONDS} soniyada ulanib bo'lmadi."
+        else:
+            message = "Kanal manbasi bilan aloqa o'rnatilmadi."
+        return {"available": False, "status": 0, "message": message}
+    except OSError:
+        return {
+            "available": False,
+            "status": 0,
+            "message": "Kanal manbasi bilan aloqa o'rnatilmadi.",
+        }
+
+
+@app.post("/admin/channels/check")
+def admin_channel_check():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    data = request.get_json(silent=True) or {}
+    source_url = str(data.get("url", "")).strip()
+    if not source_url:
+        return jsonify({"ok": False, "error": "Kanal havolasi majburiy"}), 400
+    return jsonify({"ok": True, **inspect_channel_source(source_url)})
+
+
 @app.get("/api/channel_proxy")
 def channel_proxy():
     remote_url = safe_remote_url(str(request.args.get("url", "")).strip())
@@ -2783,7 +2960,10 @@ def channel_proxy():
 
     upstream = None
     try:
-        upstream = urlopen(Request(remote_url, headers=headers), timeout=20)
+        upstream = urlopen(
+            Request(remote_url, headers=headers),
+            timeout=CHANNEL_PROXY_TIMEOUT_SECONDS,
+        )
         status = upstream.getcode() or 200
         content_type = (upstream.headers.get("Content-Type") or "application/octet-stream").split(";")[0].strip()
         response_headers = {}
@@ -2798,7 +2978,9 @@ def channel_proxy():
             or "mpegurl" in content_type
             or prefix.lstrip().startswith(b"#EXTM3U")
         )
+
         if is_manifest:
+            manifest_base_url = upstream.geturl()
             body = prefix + upstream.read()
             text = body.decode("utf-8", errors="replace")
             proxy_base = f"{request.host_url.rstrip('/')}/api/channel_proxy?url="
@@ -2806,12 +2988,12 @@ def channel_proxy():
             for line in text.splitlines():
                 stripped = line.strip()
                 if stripped and not stripped.startswith("#"):
-                    absolute = urljoin(remote_url, stripped)
+                    absolute = urljoin(manifest_base_url, stripped)
                     rewritten.append(f"{proxy_base}{quote(absolute, safe='')}")
                 elif stripped.startswith("#") and 'URI="' in stripped:
                     rewritten.append(re.sub(
                         r'URI="([^"]+)"',
-                        lambda match: f'URI="{proxy_base}{quote(urljoin(remote_url, match.group(1)), safe="")}"',
+                        lambda match: f'URI="{proxy_base}{quote(urljoin(manifest_base_url, match.group(1)), safe="")}"',
                         line,
                     ))
                 else:
@@ -2851,10 +3033,49 @@ def channel_proxy():
             "error": "Kanal manbasi so‘rovni rad etdi.",
             "source_status": error.code,
         }), 502
-    except Exception as error:
+    except (TimeoutError, socket.timeout):
         if upstream is not None:
             upstream.close()
-        return jsonify({"ok": False, "error": f"Kanal oqimini yuklab bo'lmadi: {error}"}), 502
+        app.logger.warning("Channel source timed out")
+        return jsonify({
+            "ok": False,
+            "error": "Kanal manbasiga ulanish vaqti tugadi.",
+            "error_code": "timeout",
+        }), 504
+    except URLError as error:
+        if upstream is not None:
+            upstream.close()
+        if isinstance(error.reason, (TimeoutError, socket.timeout)):
+            app.logger.warning("Channel source timed out")
+            return jsonify({
+                "ok": False,
+                "error": "Kanal manbasiga ulanish vaqti tugadi.",
+                "error_code": "timeout",
+            }), 504
+        app.logger.warning("Channel source connection failed")
+        return jsonify({
+            "ok": False,
+            "error": "Kanal manbasi bilan aloqa o'rnatilmadi.",
+            "error_code": "upstream_unavailable",
+        }), 502
+    except OSError:
+        if upstream is not None:
+            upstream.close()
+        app.logger.warning("Channel source connection failed")
+        return jsonify({
+            "ok": False,
+            "error": "Kanal manbasi bilan aloqa o'rnatilmadi.",
+            "error_code": "upstream_unavailable",
+        }), 502
+    except Exception:
+        if upstream is not None:
+            upstream.close()
+        app.logger.exception("Unexpected channel proxy failure")
+        return jsonify({
+            "ok": False,
+            "error": "Kanal oqimini yuklab bo'lmadi.",
+            "error_code": "proxy_error",
+        }), 502
 
 
 if __name__ == "__main__":

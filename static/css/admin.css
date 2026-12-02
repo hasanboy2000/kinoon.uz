@@ -153,6 +153,28 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 @media(max-width:900px){
   .panel .payments-table{display:block;width:100%;min-width:0!important;overflow:visible!important}
   .panel .payments-table thead{display:none!important}
+}
+
+.managed-channel-controls{display:flex;gap:8px;padding:12px}
+.managed-channel-controls select,.managed-channel-controls input{height:36px;border:1px solid #303641;border-radius:5px;background:#090c11;color:#edf0f5;padding:0 10px}
+.managed-channel-controls select{min-width:150px}
+.managed-channel-controls input{flex:1;min-width:120px}
+.managed-channel-table{overflow-x:auto}
+.managed-channel-table table{min-width:760px}
+.managed-channel-table td{padding:6px 10px}
+.managed-channel-table td:first-child{display:table-cell}
+.managed-channel-source{display:block;max-width:250px;overflow:hidden;color:#8f9aa8;text-overflow:ellipsis;white-space:nowrap}
+.managed-channel-actions{display:flex;gap:5px;align-items:center}
+.managed-channel-actions button{white-space:nowrap}
+.channel-check-status.available{color:#52dc78}
+.channel-check-status.unavailable{color:#ff858d}
+.managed-channel-pagination{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px}
+.managed-channel-pagination .red-button{padding:0 12px}
+.managed-channel-pagination span{color:#aab0ba;font-size:12px}
+@media(max-width:600px){
+  .managed-channel-controls{flex-direction:column;padding:8px}
+  .managed-channel-controls select,.managed-channel-controls input{width:100%;height:42px}
+  .managed-channel-source{max-width:180px}
   .panel .payments-table tbody{display:grid!important;grid-template-columns:1fr;width:100%!important;min-width:0!important;gap:8px}
   .panel .payments-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:8px;border:1px solid #242a35;border-radius:6px;background:#10141a}
   .panel .payments-table td{display:block;min-width:0!important;height:auto;white-space:normal!important;overflow-wrap:anywhere;border:0;padding:5px 4px;font-size:11px}

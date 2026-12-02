@@ -137,6 +137,44 @@ class AuthenticationTests(unittest.TestCase):
         zenvio.DB_FILE = self.original_db_file
         self.temp_dir.cleanup()
 
+    def test_search_console_sitemap_and_robots_are_available(self):
+        robots = self.client.get("/robots.txt")
+        sitemap = self.client.get("/sitemap.xml")
+
+        self.assertEqual(robots.status_code, 200)
+        self.assertIn("Sitemap: https://kinoon.uz/sitemap.xml", robots.get_data(as_text=True))
+        self.assertEqual(sitemap.status_code, 200)
+        self.assertIn("<loc>https://kinoon.uz/</loc>", sitemap.get_data(as_text=True))
+
+    def test_google_site_verification_file_is_served_at_root(self):
+        response = self.client.get("/google2454a9a8a8be55ce.html")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_data(as_text=True).strip(),
+            "google-site-verification: google2454a9a8a8be55ce.html",
+        )
+        response.close()
+
+    def test_homepage_includes_configured_search_console_verification(self):
+        settings = {
+            "featured_content_ids": [],
+            "telegram_link": "",
+            "bot_username": "",
+            "bot_token": "",
+            "carousel_interval_seconds": 20,
+        }
+        with patch.object(zenvio, "get_settings", return_value=settings), patch.dict(
+            os.environ, {"GOOGLE_SITE_VERIFICATION": "test-verification-token"}
+        ):
+            response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            '<meta name="google-site-verification" content="test-verification-token">',
+            response.get_data(as_text=True),
+        )
+
     def create_payment_account(self):
         registration = self.client.post(
             "/api/auth/account/register",
@@ -317,6 +355,77 @@ class AuthenticationTests(unittest.TestCase):
         ):
             self.assertEqual(self.client.get(poster_url).status_code, 404)
 
+    def test_admin_channel_list_is_paginated_and_not_rendered_in_full(self):
+        with zenvio.get_db() as db:
+            for index in range(55):
+                db.execute(
+                    """INSERT INTO content
+                       (id,type,title,language,video_url,active,sort_order)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (
+                        f"tv-{index}", "tv", f"Test channel {index:02d}", "uz",
+                        f"https://stream.example/{index}.m3u8", 1, index,
+                    ),
+                )
+            db.execute("""
+                CREATE TABLE comments (
+                    id TEXT PRIMARY KEY,
+                    content_id TEXT,
+                    text TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        page = self.client.get("/admin")
+        first_page = self.client.get("/admin/channels/managed?lang=uz&page=1")
+        second_page = self.client.get("/admin/channels/managed?lang=uz&page=2")
+
+        self.assertEqual(page.status_code, 200)
+        self.assertLess(len(page.data), 500_000)
+        self.assertNotIn(b"Test channel 00", page.data)
+        self.assertEqual(first_page.get_json()["total"], 55)
+        self.assertEqual(len(first_page.get_json()["channels"]), 50)
+        self.assertEqual(first_page.get_json()["pages"], 2)
+        self.assertEqual(len(second_page.get_json()["channels"]), 5)
+
+    def test_admin_channel_check_requires_admin_and_checks_hls_playlist(self):
+        url = "https://stream.example/live/index.m3u8"
+        self.assertEqual(
+            self.client.post("/admin/channels/check", json={"url": url}).status_code,
+            403,
+        )
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        upstream = io.BytesIO(b"#EXTM3U\n#EXTINF:6,\nsegment.ts\n")
+        upstream.headers = {"Content-Type": "application/vnd.apple.mpegurl"}
+        upstream.getcode = lambda: 200
+        with patch.object(zenvio, "safe_remote_url", return_value=url):
+            with patch.object(zenvio, "urlopen", return_value=upstream) as open_source:
+                response = self.client.post("/admin/channels/check", json={"url": url})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["available"])
+        self.assertEqual(response.get_json()["status"], 200)
+        self.assertEqual(
+            open_source.call_args.kwargs["timeout"],
+            zenvio.CHANNEL_PROXY_TIMEOUT_SECONDS,
+        )
+        self.assertTrue(upstream.closed)
+
+    def test_channel_proxy_returns_a_fast_timeout_error(self):
+        source_url = "https://stream.example/live/index.m3u8"
+        with patch.object(zenvio, "safe_remote_url", return_value=source_url):
+            with patch.object(zenvio, "urlopen", side_effect=TimeoutError):
+                response = self.client.get(
+                    f"/api/channel_proxy?url={quote(source_url, safe='')}"
+                )
+
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.get_json()["error_code"], "timeout")
+
     def test_channel_proxy_streams_binary_segments_and_closes_upstream(self):
         class FakeUpstream(io.BytesIO):
             def __init__(self, body):
@@ -339,7 +448,7 @@ class AuthenticationTests(unittest.TestCase):
         body = b"x" * 100_000
         upstream = FakeUpstream(body)
         with patch.object(zenvio, "safe_remote_url", return_value="https://cdn.example/live.ts"):
-            with patch.object(zenvio, "urlopen", return_value=upstream):
+            with patch.object(zenvio, "urlopen", return_value=upstream) as open_source:
                 response = self.client.get(
                     "/api/channel_proxy?url=https%3A%2F%2Fcdn.example%2Flive.ts"
                 )
@@ -350,6 +459,10 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(upstream.read_sizes[0], 16)
         self.assertTrue(all(size == 64 * 1024 for size in upstream.read_sizes[1:]))
         self.assertTrue(upstream.closed)
+        self.assertEqual(
+            open_source.call_args.kwargs["timeout"],
+            zenvio.CHANNEL_PROXY_TIMEOUT_SECONDS,
+        )
 
     def test_channel_proxy_rewrites_hls_manifest_urls(self):
         class FakeUpstream(io.BytesIO):
@@ -359,6 +472,9 @@ class AuthenticationTests(unittest.TestCase):
 
             def getcode(self):
                 return 200
+
+            def geturl(self):
+                return "https://cdn.example/actual/live/index.m3u8"
 
         with patch.object(zenvio, "safe_remote_url", return_value="https://cdn.example/live/index.m3u8"):
             with patch.object(zenvio, "urlopen", return_value=FakeUpstream()):
@@ -370,12 +486,21 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn(b"#EXTM3U", response.data)
         self.assertIn(b"/api/channel_proxy?url=", response.data)
         self.assertIn(b"segment.ts", response.data)
+        proxy_uri = next(
+            line for line in response.get_data(as_text=True).splitlines()
+            if "/api/channel_proxy?url=" in line
+        )
+        self.assertEqual(
+            parse_qs(urlparse(proxy_uri).query)["url"][0],
+            "https://cdn.example/actual/live/segment.ts",
+        )
 
     def test_channel_proxy_preserves_percent_encoded_source_url(self):
         source_url = "https://cdn.example/live%2Fsegment.m3u8?token=a%2Bb%3D"
         upstream = io.BytesIO(b"#EXTM3U\n")
         upstream.headers = {"Content-Type": "application/vnd.apple.mpegurl"}
         upstream.getcode = lambda: 200
+        upstream.geturl = lambda: source_url
         with patch.object(zenvio, "safe_remote_url", return_value=source_url) as validate_url:
             with patch.object(zenvio, "urlopen", return_value=upstream):
                 response = self.client.get(

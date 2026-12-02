@@ -1520,8 +1520,23 @@ function openChannelPlayer(channel) {
       capLevelToPlayerSize: false
     })
     const channelHls = hlsInstance
+    let playbackStarted = false
     configureHlsQuality(channelHls)
-    channelHls.on(Hls.Events.MANIFEST_PARSED, () => {
+    channelHls.on(Hls.Events.LEVEL_LOADED, (event, data) => {
+      if (hlsInstance !== channelHls) return
+      if (!data.details.live) {
+        channelHls.destroy()
+        hlsInstance = null
+        video.pause()
+        video.removeAttribute('src')
+        video.load()
+        const message = document.getElementById('playerMessage')
+        message.textContent = 'Bu manba jonli efir emas — qisqa reklama yoki yozib olingan video. Rasmiy jonli efir manbasi kerak.'
+        message.hidden = false
+        return
+      }
+      if (playbackStarted) return
+      playbackStarted = true
       video.play().catch(() => {
         const message = document.getElementById('playerMessage')
         message.textContent = 'Kanalni boshlash uchun pleerdagi ▶ tugmasini bosing.'
@@ -1545,8 +1560,11 @@ function openChannelPlayer(channel) {
         return
       }
       let sourceStatus = 0
+      let sourceError = ''
       try {
-        sourceStatus = Number(JSON.parse(data.response?.text || '{}').source_status)
+        const responseData = JSON.parse(data.response?.text || '{}')
+        sourceStatus = Number(responseData.source_status)
+        sourceError = responseData.error_code || ''
       } catch (error) {
         sourceStatus = 0
       }
@@ -1554,6 +1572,8 @@ function openChannelPlayer(channel) {
         ? 'Kanal manbasi ulanishni rad etdi (HTTP 403). Ishlaydigan, ruxsatli kanal URL manbasi kerak.'
         : sourceStatus === 404
           ? 'Kanal manbasida bu oqim topilmadi (HTTP 404). URLni yangilang.'
+          : sourceError === 'timeout'
+            ? 'Kanal manbasiga ulanish vaqti tugadi. Admin panelda boshqa ishlaydigan manbani tanlang.'
           : navigator.onLine
             ? 'Kanal manbasiga ulanib bo‘lmadi. Internet aloqasini yoki kanal manbasini tekshiring.'
             : 'Internet aloqasida muammo bor. Ulanishni tekshirib qayta urinib ko‘ring.'

@@ -9,7 +9,7 @@ Windows PowerShell'da:
 ```powershell
 cd D:\kino.uz
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe app.py
+npm start
 ```
 
 Brauzerda `http://127.0.0.1:5000` manzilini oching.
@@ -45,6 +45,23 @@ Deploy qilinganda `FLASK_SECRET_KEY` va Google/Apple `*_REDIRECT_URI` qiymatlari
 
 Apple va Telegram loginlari uchun ommaviy domen hamda provider tomonidagi sozlashlar talab qilinishi mumkin. Faqat localhost’da provider consent jarayonini to‘liq ishlatib bo‘lmaydi.
 
+### cPanel/Plesk hostingiga joylash
+
+1. Loyihani serverdagi ilova papkasiga joylang va Python ilovasini shu papkaga bog‘lang.
+2. Startup fayli sifatida `passenger_wsgi.py`, WSGI callable sifatida `application` ni tanlang. Bu fayl production rejimini yoqadi; maxfiy sozlamalar bo‘lmasa ilova ishga tushmaydi.
+3. Hosting panelining Python ilova sozlamasida `requirements.txt` dagi bog‘liqliklarni o‘rnating.
+4. Paneldagi environment variables/settings bo‘limida `FLASK_SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` ni kiriting. `FLASK_SECRET_KEY` uchun kamida 32 belgili tasodifiy qiymat, admin uchun kuchli alohida login va parol ishlating. Bu qiymatlarni Git'ga yoki chatga yubormang.
+5. Domenni ilovaga biriktiring, HTTPS sertifikatini yoqing va ilovani paneldan qayta ishga tushiring.
+6. SQLite va ilova yaratadigan JSON fayllari saqlanadigan ilova papkasi Python jarayoni uchun yozishga ruxsatli va doimiy diskda bo‘lishini tekshiring.
+
+Passenger/WSGI orqali deploy qilinganda `npm start` kerak emas: hosting `passenger_wsgi.py` orqali Flask ilovasini ochadi. `npm start` faqat Node.js wrapperi orqali lokal ishga tushirish uchun.
+
+## Google Search Console
+
+Google Search Console'da `https://kinoon.uz/` uchun **URL-prefix** property yarating va **HTML tag** tasdiqlash usulini tanlang. Google ko‘rsatgan meta tagdagi `content` qiymatini server muhitidagi `GOOGLE_SITE_VERIFICATION` ga kiriting, ilovani qayta ishga tushiring va Search Console'da **Verify** tugmasini bosing. Meta tag bosh sahifaning HTML `<head>` qismida ko‘rinadi.
+
+Tasdiqlangandan so‘ng Search Console'dagi **Sitemaps** bo‘limiga `https://kinoon.uz/sitemap.xml` manzilini yuboring. `https://kinoon.uz/robots.txt` sitemap manzilini ham e'lon qiladi.
+
 Telegram yordam botini admin paneldagi **Telegram bot** bo‘limidan sozlang: username, token va ommaviy HTTPS domenini kiriting, saqlang, so‘ng **Botni ishga tushirish** tugmasini bosing. Telegram `https://<domen>/telegram/webhook` manziliga murojaat qiladi; `localhost` ishlamaydi. Foydalanuvchi Profil → Sozlamalar orqali botni bir martalik havola bilan hisobiga bog‘laydi, keyin 7 xonali ID yuborib balans va oxirgi to‘lov holatini tekshiradi.
 
 Foydalanuvchi profili, sevimlilar va ko‘rish tarixi server bazasida saqlanadi va provider tasdiqlagan barqaror hisob identifikatoriga bog‘lanadi. Google Drive yoki iCloud’ga nusxa olinmaydi; browser cookie’si o‘chsa ham o‘sha provider hisobiga qayta kirish ma’lumotlarni tiklaydi. ID/parol bilan yangi hisob yaratish mumkin.
@@ -57,8 +74,7 @@ Oddiy karta-kartaga o‘tkazma bankdan webhook va buyurtma ID’sini uzatmasa av
 
 Admin panel:
 - `http://127.0.0.1:5000/admin`
-- Login: `admin`
-- Parol: `123456`
+- Login va parol `ADMIN_USERNAME` hamda `ADMIN_PASSWORD` environment variables orqali belgilanadi. Production hostingda ularni majburiy sozlang.
 - TV katalogida bitta kanalni qo‘shish yoki olti tildagi kanallarni ommaviy import qilish mumkin. Import va jonli oqimlar uchun internet kerak.
 - Admin paneldan kanal o‘chirilsa, foydalanuvchilar ro‘yxatidan ham o‘chadi.
 

@@ -107,6 +107,25 @@
 
     <section class="admin-panel" id="channels-panel">
       <div class="panel"><div class="panel-title"><b>TV kanallar</b><button class="red-button open-content" data-type="tv">＋ Kanal qo'shish</button></div></div>
+      <div class="panel managed-channels-panel">
+        <div class="panel-title"><b>Saytdagi kanallar</b><span id="managedChannelCount">Yuklanmadi</span></div>
+        <div class="managed-channel-controls">
+          <select id="managedChannelLanguage" aria-label="Kanal tili">
+            <option value="all">Barcha tillar</option>
+            <option value="uz">O'zbek</option><option value="tr">Turk</option>
+            <option value="en">Ingliz</option><option value="ru">Rus</option>
+            <option value="ko">Koreys</option><option value="kk">Qozoq</option>
+          </select>
+          <input id="managedChannelSearch" type="search" placeholder="Kanal nomi yoki manbasini qidiring">
+        </div>
+        <p id="managedChannelStatus" class="channel-catalog-status" role="status">Kanallar panelni ochganda yuklanadi.</p>
+        <div id="managedChannelTable" class="managed-channel-table"></div>
+        <div class="managed-channel-pagination">
+          <button class="red-button" id="managedChannelPrev" type="button" disabled>← Oldingi</button>
+          <span id="managedChannelPage">1 / 1</span>
+          <button class="red-button" id="managedChannelNext" type="button" disabled>Keyingi →</button>
+        </div>
+      </div>
       <div class="panel channel-catalog-panel">
         <div class="panel-title"><b>Kanal katalogi</b><span>Qo'shilgan kanallar foydalanuvchilarga ko'rinadi</span></div>
         <div class="channel-catalog-controls">
@@ -125,13 +144,6 @@
         <div class="channel-catalog-results" id="channelCatalogResults"></div>
         <button class="red-button channel-catalog-more" id="channelCatalogMore" type="button" hidden>Ko'proq ko'rsatish</button>
       </div>
-      {% for group in tv_channel_groups %}
-      <div class="panel">
-        <div class="panel-title"><b>{{ group.label }} kanallari</b><span>{{ group.rows|length }} ta</span></div>
-        {% set rows = group.rows %}
-        {% include "admin_content_table.html" %}
-      </div>
-      {% endfor %}
     </section>
 
     <section class="admin-panel" id="users-panel">
