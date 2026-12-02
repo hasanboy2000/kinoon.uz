@@ -54,7 +54,9 @@ Apple va Telegram loginlari uchun ommaviy domen hamda provider tomonidagi sozlas
 - Apple: `APPLE_SERVICE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_REDIRECT_URI=https://kinoon.uz/auth/apple/callback`. Apple Developer sozlamalarida ham shu callback URL’ni kiriting. `.p8` kalitining matnini Railway Variables’da `APPLE_PRIVATE_KEY` sifatida saqlash mumkin; uni repoga qo‘shmang.
 - Telegram: `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_TOKEN`; BotFather’da `kinoon.uz` domenini botga bog‘lang.
 
-Asosiy domen sifatida `https://kinoon.uz` tanlangan; Railway domenidan foydalanilsa, provider konsolidagi ruxsat etilgan origin va callback’larni ham aynan o‘sha domenga almashtirish kerak. Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
+Asosiy domen sifatida `https://kinoon.uz` tanlangan. Skrinshotdagi joriy Railway manzili esa `https://kinoonuz.up.railway.app`; shu manzilda kirishni sinasangiz, Google origin/callback’larini `https://kinoonuz.up.railway.app` va `https://kinoonuz.up.railway.app/auth/google/callback` ga, Apple callback’ini `https://kinoonuz.up.railway.app/auth/apple/callback` ga, BotFather domenini `kinoonuz.up.railway.app` ga sozlang. `GOOGLE_REDIRECT_URI` va `APPLE_REDIRECT_URI` ham aynan sinov qilinayotgan domen bilan bir xil bo‘lishi kerak. `kinoon.uz` da sinasangiz esa yuqoridagi `kinoon.uz` qiymatlarini qo‘llang. Bitta login urinishida sayt, callback va provider sozlamalarida bir xil domenni ishlating.
+
+Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
 
 ### cPanel/Plesk hostingiga joylash
 
