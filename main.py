@@ -551,11 +551,15 @@ def oauth_callback_uri(provider):
 
 
 def create_apple_client_secret():
+    private_key = os.environ.get("APPLE_PRIVATE_KEY", "").replace("\\n", "\n")
     private_key_path = os.environ.get("APPLE_PRIVATE_KEY_PATH")
     required = ("APPLE_SERVICE_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID")
-    if not all(os.environ.get(key) for key in required) or not private_key_path:
+    if not all(os.environ.get(key) for key in required):
         return None
-    private_key = Path(private_key_path).read_text(encoding="utf-8")
+    if not private_key and private_key_path:
+        private_key = Path(private_key_path).read_text(encoding="utf-8")
+    if not private_key:
+        return None
     now = int(time.time())
     return jwt.encode(
         {

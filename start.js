@@ -12,7 +12,7 @@ const python = fs.existsSync(venvPython)
   ? venvPython
   : process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
-const server = spawn(python, ["app.py"], {
+const server = spawn(python, ["main.py"], {
   cwd: __dirname,
   stdio: "inherit",
   env: process.env

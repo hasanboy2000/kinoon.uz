@@ -45,7 +45,20 @@ Deploy qilinganda `FLASK_SECRET_KEY` va Google/Apple `*_REDIRECT_URI` qiymatlari
 
 Apple va Telegram loginlari uchun ommaviy domen hamda provider tomonidagi sozlashlar talab qilinishi mumkin. Faqat localhost’da provider consent jarayonini to‘liq ishlatib bo‘lmaydi.
 
+### Railway deploy va ijtimoiy kirish
+
+`nixpacks.toml` Railway’da `main.py` modulidagi Flask ilovasini Gunicorn bilan ishga tushiradi va production rejimini yoqadi. Railway → loyiha → service → **Variables** bo‘limida quyidagilarni sozlang; qiymatlarni Git’ga yoki chatga kiritmang:
+
+- Majburiy: `FLASK_SECRET_KEY` (kamida 32 belgili tasodifiy qiymat), `ADMIN_USERNAME`, `ADMIN_PASSWORD`.
+- Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=https://kinoon.uz/auth/google/callback`. Google OAuth’da Authorized JavaScript origin sifatida `https://kinoon.uz`, redirect URI sifatida `https://kinoon.uz/auth/google/callback` ni qo‘shing.
+- Apple: `APPLE_SERVICE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_REDIRECT_URI=https://kinoon.uz/auth/apple/callback`. Apple Developer sozlamalarida ham shu callback URL’ni kiriting. `.p8` kalitining matnini Railway Variables’da `APPLE_PRIVATE_KEY` sifatida saqlash mumkin; uni repoga qo‘shmang.
+- Telegram: `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_TOKEN`; BotFather’da `kinoon.uz` domenini botga bog‘lang.
+
+Asosiy domen sifatida `https://kinoon.uz` tanlangan; Railway domenidan foydalanilsa, provider konsolidagi ruxsat etilgan origin va callback’larni ham aynan o‘sha domenga almashtirish kerak. Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
+
 ### cPanel/Plesk hostingiga joylash
+
+Bu qadamlar faqat cPanel/Plesk hisobida **Python App/Passenger** mavjud bo‘lsa ishlaydi. Agar cPanel’da bu bo‘lim bo‘lmasa, u tarif Flask ilovasini ishga tushira olmaydi.
 
 1. Loyihani serverdagi ilova papkasiga joylang va Python ilovasini shu papkaga bog‘lang.
 2. Startup fayli sifatida `passenger_wsgi.py`, WSGI callable sifatida `application` ni tanlang. Bu fayl production rejimini yoqadi; maxfiy sozlamalar bo‘lmasa ilova ishga tushmaydi.
@@ -102,7 +115,7 @@ $env:CONTACT_SMTP_USER = "your-account@gmail.com"
 $env:CONTACT_SMTP_PASSWORD = "your-app-password"
 $env:CONTACT_EMAIL_FROM = "your-account@gmail.com"
 $env:CONTACT_SMTP_STARTTLS = "true"
-.\.venv\Scripts\python.exe app.py
+.\.venv\Scripts\python.exe main.py
 ```
 
 ## Rasmiy bepul video katalogi

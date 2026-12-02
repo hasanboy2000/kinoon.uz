@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, quote, urlparse
 
-import app as zenvio
+import main as zenvio
 
 
 class AuthenticationTests(unittest.TestCase):
@@ -817,6 +817,22 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(
             query["redirect_uri"],
             ["http://127.0.0.1:5000/auth/google/callback"],
+        )
+
+    def test_apple_client_secret_accepts_private_key_from_environment(self):
+        private_key = "private-key-line-1\\nprivate-key-line-2"
+        with patch.dict(os.environ, {
+            "APPLE_SERVICE_ID": "test-service-id",
+            "APPLE_TEAM_ID": "test-team-id",
+            "APPLE_KEY_ID": "test-key-id",
+            "APPLE_PRIVATE_KEY": private_key,
+        }), patch.object(zenvio.jwt, "encode", return_value="client-secret") as encode:
+            result = zenvio.create_apple_client_secret()
+
+        self.assertEqual(result, "client-secret")
+        self.assertEqual(
+            encode.call_args.args[1],
+            "private-key-line-1\nprivate-key-line-2",
         )
 
     def test_movie_language_is_saved_for_homepage_shelves(self):
