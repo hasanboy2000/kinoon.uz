@@ -1,0 +1,115 @@
+[
+  {
+    "region": "AQSh va Hollywood",
+    "names": [
+      "Leonardo DiCaprio", "Brad Pitt", "Angelina Jolie", "Tom Cruise", "Jason Statham",
+      "Johnny Depp", "Robert Downey Jr.", "Chris Evans", "Chris Hemsworth", "Scarlett Johansson",
+      "Jennifer Lawrence", "Morgan Freeman", "Will Smith", "Denzel Washington", "Keanu Reeves",
+      "Sandra Bullock", "Julia Roberts", "Anne Hathaway", "Natalie Portman", "Emma Watson",
+      "Emma Stone", "Ryan Reynolds", "Ryan Gosling", "Hugh Jackman", "Christian Bale",
+      "Matt Damon", "Ben Affleck", "Mark Wahlberg", "Vin Diesel", "Dwayne Johnson",
+      "Tom Holland", "Zendaya", "Timothée Chalamet", "Margot Robbie", "Gal Gadot",
+      "Jennifer Aniston", "Cameron Diaz", "Nicole Kidman", "Charlize Theron", "Meryl Streep",
+      "Robert De Niro", "Al Pacino", "Samuel L. Jackson", "Harrison Ford", "Bruce Willis",
+      "Arnold Schwarzenegger", "Sylvester Stallone", "Jake Gyllenhaal", "Edward Norton", "Joaquin Phoenix",
+      "Benedict Cumberbatch", "Tom Hardy", "Henry Cavill", "Jason Momoa", "Christian Slater",
+      "Jim Carrey", "Adam Sandler", "Eddie Murphy", "Kevin Hart", "Mila Kunis"
+    ]
+  },
+  {
+    "region": "Turkiya",
+    "names": [
+      "Burak Özçivit", "Kıvanç Tatlıtuğ", "Can Yaman", "Engin Akyürek", "Kerem Bürsin",
+      "Çağatay Ulusoy", "Aras Bulut İynemli", "Halit Ergenç", "Tuba Büyüküstün", "Hande Erçel",
+      "Demet Özdemir", "Fahriye Evcen", "Beren Saat", "Serenay Sarıkaya", "Esra Bilgiç",
+      "Neslihan Atagül", "Meryem Uzerli", "Afra Saraçoğlu", "Pınar Deniz", "Özge Yağız",
+      "İbrahim Çelikkol", "Barış Arduç", "Engin Altan Düzyatan", "Murat Yıldırım", "Tolgahan Sayışman",
+      "Birkan Sokullu", "Alp Navruz", "Ebru Şahin", "Elçin Sangu", "Hazal Kaya",
+      "Cansu Dere", "Demet Evgar", "Vahide Perçin", "Şevval Sam", "Sıla Türkoğlu"
+    ]
+  },
+  {
+    "region": "Janubiy Koreya",
+    "names": [
+      "Lee Min-ho", "Song Kang", "Hyun Bin", "Park Seo-joon", "Kim Soo-hyun",
+      "Ji Chang-wook", "Lee Jong-suk", "Gong Yoo", "Lee Dong-wook", "Park Bo-gum",
+      "Song Hye-kyo", "Kim Ji-won", "Bae Suzy", "Jun Ji-hyun", "Park Min-young",
+      "Han So-hee", "Kim Go-eun", "Kim Tae-ri", "IU", "Song Joong-ki",
+      "Lee Joon-gi", "Nam Joo-hyuk", "Cha Eun-woo", "Kim Woo-bin", "Lee Seung-gi",
+      "Park Shin-hye", "Kim Yoo-jung", "Kim So-hyun", "Shin Min-a", "Jung So-min",
+      "Seo Ye-ji", "Lee Sung-kyung", "Kim Hye-yoon", "Rowoon", "Wi Ha-joon"
+    ]
+  },
+  {
+    "region": "Hindiston",
+    "names": [
+      "Shah Rukh Khan", "Salman Khan", "Aamir Khan", "Akshay Kumar", "Hrithik Roshan",
+      "Ajay Devgn", "Ranbir Kapoor", "Ranveer Singh", "Allu Arjun", "Prabhas",
+      "Amitabh Bachchan", "Deepika Padukone", "Priyanka Chopra", "Aishwarya Rai", "Katrina Kaif",
+      "Alia Bhatt", "Kareena Kapoor", "Kajol", "Kiara Advani", "Shraddha Kapoor",
+      "Varun Dhawan", "Tiger Shroff", "Shahid Kapoor", "Saif Ali Khan", "Anil Kapoor",
+      "Rani Mukerji", "Madhuri Dixit", "Anushka Sharma", "Kriti Sanon", "Sara Ali Khan",
+      "Nayanthara", "Ram Charan", "Jr NTR", "Mahesh Babu", "Vijay",
+      "Suriya", "Dhanush", "Rashmika Mandanna", "Samantha Ruth Prabhu", "Tamannaah Bhatia",
+      "Pooja Hegde", "Kajal Aggarwal", "Yash", "Rishab Shetty", "Fahadh Faasil"
+    ]
+  },
+  {
+    "region": "Xitoy va Gonkong",
+    "names": [
+      "Jackie Chan", "Jet Li", "Donnie Yen", "Chow Yun-fat", "Tony Leung",
+      "Andy Lau", "Stephen Chow", "Bruce Lee", "Louis Koo", "Wu Jing",
+      "Fan Bingbing", "Zhang Ziyi", "Liu Yifei", "Yang Mi", "Zhao Liying",
+      "Dilraba Dilmurat", "Bai Lu", "Yang Yang", "Xiao Zhan", "Wang Yibo",
+      "Deng Lun", "Gong Li", "Tang Wei", "Zhang Ruoyun", "Xu Kai"
+    ]
+  },
+  {
+    "region": "Yaponiya",
+    "names": [
+      "Takeru Satoh", "Ken Watanabe", "Hiroyuki Sanada", "Kento Yamazaki", "Haruma Miura",
+      "Masaki Suda", "Ryoma Takeuchi", "Takuya Kimura", "Jun Matsumoto", "Shun Oguri",
+      "Haruka Ayase", "Suzu Hirose", "Tao Tsuchiya", "Kasumi Arimura", "Nana Komatsu",
+      "Satomi Ishihara", "Yui Aragaki", "Kiko Mizuhara"
+    ]
+  },
+  {
+    "region": "Fransiya va Yevropa",
+    "names": [
+      "Jean Reno", "Vincent Cassel", "Omar Sy", "Alain Delon", "Gérard Depardieu",
+      "Marion Cotillard", "Léa Seydoux", "Eva Green", "Audrey Tautou", "Isabelle Huppert",
+      "Daniel Craig", "Rowan Atkinson", "Jude Law", "Colin Firth", "Idris Elba",
+      "Cillian Murphy", "Keira Knightley", "Emily Blunt", "Florence Pugh", "Kate Winslet",
+      "Tilda Swinton", "Antonio Banderas", "Javier Bardem", "Penélope Cruz", "Úrsula Corberó",
+      "Mario Casas", "Álvaro Morte", "Mads Mikkelsen", "Nikolaj Coster-Waldau", "Alicia Vikander",
+      "Noomi Rapace"
+    ]
+  },
+  {
+    "region": "Rossiya",
+    "names": [
+      "Danila Kozlovsky", "Alexander Petrov", "Konstantin Khabensky", "Sergey Bezrukov", "Daniil Strakhov",
+      "Pavel Priluchny", "Yuri Borisov", "Alexander Yatsenko", "Vladimir Mashkov", "Nikita Kologrivyy",
+      "Svetlana Khodchenkova", "Yuliya Peresild", "Anna Chipovskaya", "Marina Aleksandrova", "Elizaveta Boyarskaya",
+      "Paulina Andreeva", "Oksana Akinshina", "Irina Starshenbaum", "Chulpan Khamatova", "Yuliya Snigir"
+    ]
+  },
+  {
+    "region": "O‘zbekiston",
+    "names": [
+      "Ulug‘bek Qodirov", "Alisher Uzoqov", "Adiz Rajabov", "Yigitali Mamajonov", "Murod Rajabov",
+      "Jahongir Poziljonov", "Shukurullo Isroilov", "Behzod Muhammadkarimov", "Ravshan Sobirov", "Sardor Rahimxon",
+      "Asal Shodiyeva", "Shahzoda Matchonova", "Rayhon Gʻaniyeva", "Munisa Rizayeva", "Yulduz Rajabova",
+      "Sitora Farmonova", "Zarina Nizomiddinova", "Dilnoza Kubayeva", "Feruza Normatova", "Nigora Karimbaeva"
+    ]
+  },
+  {
+    "region": "Arab davlatlari va Eron",
+    "names": [
+      "Adel Imam", "Omar Sharif", "Ahmed Helmy", "Mohamed Ramadan", "Karim Abdel Aziz",
+      "Youssef El Sherif", "Hend Sabry", "Mona Zaki", "Yasmine Sabri", "Saba Mubarak",
+      "Shahab Hosseini", "Navid Mohammadzadeh", "Payman Maadi", "Taraneh Alidoosti", "Leila Hatami",
+      "Golshifteh Farahani", "Niki Karimi", "Parinaz Izadyar", "Hamed Behdad", "Elnaz Shakerdoost"
+    ]
+  }
+]

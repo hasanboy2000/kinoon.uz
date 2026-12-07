@@ -16,7 +16,7 @@ Brauzerda `http://127.0.0.1:5000` manzilini oching.
 
 ## Kirish sozlamalari
 
-Google, Apple va Telegram orqali kirish uchun provider hisobidan olingan qiymatlar kerak. Ularni kodga, Git'ga yoki chatga yozmang. Lokal sozlash:
+Google va Apple orqali kirish uchun provider hisobidan olingan qiymatlar kerak. Ularni kodga, Git'ga yoki chatga yozmang. Lokal sozlash:
 
 1. `.env.example` faylidan `.env` nusxa oling.
 2. `.env` ichiga provider konsollaridan olingan qiymatlarni kiriting. `.env` Git'ga qo‘shilmaydi.
@@ -26,24 +26,23 @@ Google, Apple va Telegram orqali kirish uchun provider hisobidan olingan qiymatl
 
 Google Cloud Console'da loyiha yarating, **Google Auth Platform**'da OAuth consent screen'ni sozlang va **Credentials → Create credentials → OAuth client ID → Web application** ni tanlang.
 
-- Authorized JavaScript origin: `http://localhost:5000`
-- Authorized redirect URI: `http://localhost:5000/auth/google/callback`
+- Authorized JavaScript origin: `http://127.0.0.1:5000`
+- Authorized redirect URI: `http://127.0.0.1:5000/auth/google/callback`
 - Olingan Client ID va Client Secret'ni `.env` dagi `GOOGLE_CLIENT_ID` va `GOOGLE_CLIENT_SECRET` ga kiriting.
 - Consent screen **Testing** holatida bo‘lsa, Google hisobingizni va sinovdan o‘tkazadigan odamlarni **Test users** ga qo‘shing.
 
-Saytni `localhost` bilan ochsangiz callback ham `localhost` bo‘lishi kerak; `127.0.0.1` bilan ochsangiz Google Console'da va `.env` da ikkala manzilni ham aynan shunday moslang. Provider callback manzili belgilarigacha bir xil bo‘lishi shart.
+Lokal saytni `127.0.0.1` bilan oching. Sayt manzili, Google Console’dagi JavaScript origin va redirect URI, hamda `.env` dagi `GOOGLE_REDIRECT_URI` bir xil hostdan foydalanishi shart. `localhost` va `127.0.0.1` ni aralashtirmang; OAuth callback manzili belgilarigacha aynan mos bo‘lsin.
 
-### Apple va Telegram orqali kirish
+### Apple orqali kirish
 
 - Apple Sign in uchun Apple Developer a'zoligi, Services ID, Team ID, Key ID va `.p8` private key fayli kerak. Qiymatlarni `.env` dagi `APPLE_*` qatorlariga kiriting. Apple sozlamasida callback URL'ni ham aynan moslang; Apple ko‘pincha ommaviy HTTPS domen talab qiladi.
-- Telegram uchun BotFather'da bot yarating; username va tokenni `TELEGRAM_BOT_USERNAME`, `TELEGRAM_BOT_TOKEN` ga kiriting. BotFather'da sayt domenini biriktiring. Telegram login widget va webhook uchun ommaviy HTTPS domen kerak bo‘lishi mumkin; vaqtinchalik tunnel domeni o‘zgarsa, uni providerda qayta sozlash talab etiladi.
 - ID va parol bilan hisob ochish/kirish provider kalitlarisiz ham ishlaydi.
 
 `FLASK_SECRET_KEY` uchun uzun, taxmin qilib bo‘lmaydigan qiymat kiriting. Maxfiy kalitlarni chatga yubormang.
 
 Deploy qilinganda `FLASK_SECRET_KEY` va Google/Apple `*_REDIRECT_URI` qiymatlarini haqiqiy HTTPS domeningizga moslang.
 
-Apple va Telegram loginlari uchun ommaviy domen hamda provider tomonidagi sozlashlar talab qilinishi mumkin. Faqat localhost’da provider consent jarayonini to‘liq ishlatib bo‘lmaydi.
+Apple login uchun ommaviy domen hamda Apple Developer sozlamalari talab qilinishi mumkin. Faqat localhost’da Apple consent jarayonini to‘liq ishlatib bo‘lmaydi.
 
 ### Railway deploy va ijtimoiy kirish
 
@@ -52,7 +51,7 @@ Apple va Telegram loginlari uchun ommaviy domen hamda provider tomonidagi sozlas
 - Majburiy: `FLASK_SECRET_KEY` (kamida 32 belgili tasodifiy qiymat), `ADMIN_USERNAME`, `ADMIN_PASSWORD`.
 - Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=https://kinoon.uz/auth/google/callback`. Google OAuth’da Authorized JavaScript origin sifatida `https://kinoon.uz`, redirect URI sifatida `https://kinoon.uz/auth/google/callback` ni qo‘shing.
 - Apple: `APPLE_SERVICE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_REDIRECT_URI=https://kinoon.uz/auth/apple/callback`. Apple Developer sozlamalarida ham shu callback URL’ni kiriting. `.p8` kalitining matnini Railway Variables’da `APPLE_PRIVATE_KEY` sifatida saqlash mumkin; uni repoga qo‘shmang.
-- Telegram: `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_TOKEN`; BotFather’da `kinoon.uz` domenini botga bog‘lang.
+- Telegram bot funksiyalari (kirish usuli emas): `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_TOKEN`; BotFather’da `kinoon.uz` domenini botga bog‘lang.
 
 Asosiy domen sifatida `https://kinoon.uz` tanlangan. Skrinshotdagi joriy Railway manzili esa `https://kinoonuz.up.railway.app`; shu manzilda kirishni sinasangiz, Google origin/callback’larini `https://kinoonuz.up.railway.app` va `https://kinoonuz.up.railway.app/auth/google/callback` ga, Apple callback’ini `https://kinoonuz.up.railway.app/auth/apple/callback` ga, BotFather domenini `kinoonuz.up.railway.app` ga sozlang. `GOOGLE_REDIRECT_URI` va `APPLE_REDIRECT_URI` ham aynan sinov qilinayotgan domen bilan bir xil bo‘lishi kerak. `kinoon.uz` da sinasangiz esa yuqoridagi `kinoon.uz` qiymatlarini qo‘llang. Bitta login urinishida sayt, callback va provider sozlamalarida bir xil domenni ishlating.
 

@@ -168,6 +168,13 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 .managed-channel-actions button{white-space:nowrap}
 .channel-check-status.available{color:#52dc78}
 .channel-check-status.unavailable{color:#ff858d}
+
+.content-detail-fields{margin:12px 0;padding:10px;border:1px solid #303641;border-radius:6px;background:#0d1117}
+.content-detail-fields summary{color:#c6d0dc;font-size:12px;font-weight:700;cursor:pointer}
+.content-detail-fields[open] summary{margin-bottom:10px}
+.content-modal textarea{width:100%;min-height:84px;resize:vertical;border:1px solid #303641;border-radius:5px;background:#090c11;color:white;padding:9px}
+.content-detail-fields small{display:block;margin-top:8px;color:#8f9aa8;font-size:10px;line-height:1.5}
+.content-detail-fields #contentScreenshotCount.over-limit{color:#ff858d}
 .managed-channel-pagination{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px}
 .managed-channel-pagination .red-button{padding:0 12px}
 .managed-channel-pagination span{color:#aab0ba;font-size:12px}
@@ -266,3 +273,17 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 #contacts-panel td small{color:#8f96a2}
 #footerSettingsForm textarea{width:100%;resize:vertical;border:1px solid #29313d;border-radius:5px;background:#0d1117;color:#e8edf3;padding:10px;font:inherit}
 #footerSettingsForm small{color:#98a1ad;line-height:1.55}
+.short-admin-panel>p{margin:10px 12px;color:#969daa;font-size:11px;line-height:1.5}
+.short-admin-panel form{display:grid;grid-template-columns:170px minmax(0,1fr);align-items:center;gap:8px;padding:12px}
+.short-admin-panel label{color:#aeb4bf;font-size:11px}
+.short-admin-panel input,.short-admin-panel select{width:100%;height:38px;border:1px solid #303641;border-radius:5px;background:#090c11;color:#edf0f5;padding:0 9px}
+.short-admin-panel form button{grid-column:2;height:38px;padding:0 14px}
+.short-admin-panel #shortSaveStatus{grid-column:1/-1;margin:0 12px 10px}
+.short-list-panel{margin-top:10px}
+.short-delete{min-height:30px;border:1px solid #63313a;border-radius:5px;background:#231317;color:#ff9da7;padding:0 9px;font-size:10px}
+@media(max-width:600px){
+  .short-admin-panel form{grid-template-columns:1fr;padding:10px}
+  .short-admin-panel form button,.short-admin-panel #shortSaveStatus{grid-column:1}
+  .short-admin-panel form button{width:100%;height:42px}
+  .short-list-panel table{min-width:460px}
+}

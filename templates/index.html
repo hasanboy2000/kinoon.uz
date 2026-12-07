@@ -2,11 +2,13 @@
 {% set visible_items = items[:limit] if limit else items %}
 <div class="poster-row">
   {% for item in visible_items %}
-  <button class="poster" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}" data-language-tags="{{ item.language or item.genre }}">
+  <button class="poster video-card" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-poster="{{ item.poster or '' }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}" data-catalog-code="{{ item.catalog_code }}" data-language-tags="{{ item.language or item.genre }}" data-min-age="{{ item.min_age or 0 }}" data-original-title="{{ item.original_title or '' }}" data-russian-title="{{ item.russian_title or '' }}" data-country="{{ item.country or '' }}" data-release-date="{{ item.release_date or '' }}" data-world-premiere="{{ item.world_premiere or '' }}" data-duration="{{ item.duration or '' }}" data-director="{{ item.director or '' }}" data-writer="{{ item.writer or '' }}" data-producer="{{ item.producer or '' }}" data-operator="{{ item.operator or '' }}" data-editor="{{ item.editor or '' }}" data-cast="{{ item.cast or '' }}" data-screenshots="{{ item.screenshots or '' }}" data-backdrop="{{ item.backdrop or '' }}" data-download-url="{{ item.download_url or '' }}" data-telegram-download-url="{{ item.telegram_download_url or '' }}" data-google-play-url="{{ item.google_play_url or '' }}" data-app-store-url="{{ item.app_store_url or '' }}" data-kp-rating="{{ item.kp_rating or '' }}" data-imdb-rating="{{ item.imdb_rating or '' }}">
     <div class="poster-image">
       {% if item.poster %}<img src="{{ item.poster }}" alt="{{ item.title }}" loading="lazy">{% else %}<div class="poster-placeholder">{{ item.title[:1] }}</div>{% endif %}
       <div class="poster-shade"></div>
       {% if item.quality %}<span class="quality">{{ item.quality }}</span>{% endif %}
+      {% if item.catalog_code %}<span class="catalog-code">KOD {{ item.catalog_code }}</span>{% endif %}
+      {% if item.min_age and item.min_age > 0 %}<span class="age-rating">{{ item.min_age }}+</span>{% endif %}
     </div>
     <div class="poster-meta">
       <strong>{{ item.title }}</strong>
@@ -28,8 +30,8 @@
     <p class="anime-featured-label">Siz uchun tanlangan · {{ label }}</p>
     <h2>{{ item.title }}</h2>
     <p class="anime-featured-summary">{{ item.summary or ((item.genre or label) ~ ' · Til: ' ~ {'uz': 'O‘zbekcha', 'ru': 'Ruscha', 'en': 'Inglizcha', 'kk': 'Qozoqcha', 'tr': 'Turkcha'}.get(item.language, item.language or 'Belgilanmagan') ~ '. Tomosha qilish uchun videoni oching.') }}</p>
-    <p class="anime-featured-meta">{{ item.year }}{% if item.year and item.genre %} · {% endif %}{{ item.genre }}{% if item.language %} · {{ {'uz': 'O‘zbekcha', 'ru': 'Ruscha', 'en': 'Inglizcha', 'kk': 'Qozoqcha', 'tr': 'Turkcha'}.get(item.language, item.language) }}{% endif %}</p>
-    <button class="anime-featured-play" type="button" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}">▶ Tomosha qilish</button>
+    <p class="anime-featured-meta">{{ item.year }}{% if item.year and item.genre %} · {% endif %}{{ item.genre }}{% if item.language %} · {{ {'uz': 'O‘zbekcha', 'ru': 'Ruscha', 'en': 'Inglizcha', 'kk': 'Qozoqcha', 'tr': 'Turkcha'}.get(item.language, item.language) }}{% endif %}{% if item.catalog_code %} · KOD {{ item.catalog_code }}{% endif %}</p>
+    <button class="anime-featured-play" type="button" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-poster="{{ item.poster or '' }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}" data-catalog-code="{{ item.catalog_code }}" data-min-age="{{ item.min_age or 0 }}" data-original-title="{{ item.original_title or '' }}" data-russian-title="{{ item.russian_title or '' }}" data-country="{{ item.country or '' }}" data-release-date="{{ item.release_date or '' }}" data-world-premiere="{{ item.world_premiere or '' }}" data-duration="{{ item.duration or '' }}" data-director="{{ item.director or '' }}" data-writer="{{ item.writer or '' }}" data-producer="{{ item.producer or '' }}" data-operator="{{ item.operator or '' }}" data-editor="{{ item.editor or '' }}" data-cast="{{ item.cast or '' }}" data-screenshots="{{ item.screenshots or '' }}" data-backdrop="{{ item.backdrop or '' }}" data-download-url="{{ item.download_url or '' }}" data-telegram-download-url="{{ item.telegram_download_url or '' }}" data-google-play-url="{{ item.google_play_url or '' }}" data-app-store-url="{{ item.app_store_url or '' }}" data-kp-rating="{{ item.kp_rating or '' }}" data-imdb-rating="{{ item.imdb_rating or '' }}">▶ Tomosha qilish</button>
   </div>
 </section>
 {% endmacro %}
@@ -66,14 +68,41 @@
     <button class="intro-skip" id="skipIntro" type="button">O‘tkazib yuborish <span aria-hidden="true">→</span></button>
   </section>
   <div class="app">
+    <aside class="desktop-sidebar" aria-label="Asosiy navigatsiya">
+      <nav class="desktop-sidebar-nav">
+        <button class="active" type="button" data-section="home"><span aria-hidden="true">⌂</span>Bosh Sahifa</button>
+        <button type="button" data-sidebar-account="favorites"><span aria-hidden="true">♡</span>Sevimlilar</button>
+        <details class="desktop-sidebar-group" open>
+          <summary><span aria-hidden="true">☷</span>Bo‘limlar <b aria-hidden="true">⌄</b></summary>
+          <div class="desktop-sidebar-options">
+            <button type="button" data-section="catalog"><span aria-hidden="true">▤</span>Tarjima kinolar</button>
+            <button type="button" data-section="catalog"><span aria-hidden="true">◎</span>Hind kinolari</button>
+            <button type="button" data-section="catalog" data-language="en"><span aria-hidden="true">◎</span>Ingliz kinolari</button>
+            <button type="button" data-section="serials" data-language="uz"><span aria-hidden="true">▣</span>O‘zbek seriali</button>
+            <button type="button" data-section="serials" data-language="tr"><span aria-hidden="true">▣</span>Turk seriali</button>
+            <button type="button" data-section="serials" data-language="kk"><span aria-hidden="true">▣</span>Qozoq seriali</button>
+            <button type="button" data-section="serials" data-language="ru"><span aria-hidden="true">▣</span>Rus seriali</button>
+            <button type="button" data-section="serials"><span aria-hidden="true">▣</span>Seriallar</button>
+            <button type="button" data-section="anime"><span aria-hidden="true">▧</span>Animelar</button>
+            <button type="button" data-sidebar-action="shorts"><span aria-hidden="true">★</span>Treylerlar</button>
+          </div>
+        </details>
+        <button type="button" data-section="tv"><span aria-hidden="true">▣</span>Onlayn TV</button>
+        <button type="button" data-mobile-menu-premieres><span aria-hidden="true">▦</span>Premyeralar</button>
+        <button type="button" data-open-all-collection><span aria-hidden="true">◉</span>Kolleksiyalar <span class="desktop-sidebar-caret">⌄</span></button>
+      </nav>
+      <button class="desktop-sidebar-theme" id="desktopThemeToggle" type="button" aria-pressed="false"><span aria-hidden="true">☼</span>Kunduzgi ko‘rinish</button>
+    </aside>
     <header>
-      <div class="brand">{{ kinoon_logo() }}</div>
+      <a class="brand brand-home" href="#home" aria-label="KINOON bosh sahifasi">{{ kinoon_logo() }}</a>
+      <button class="mobile-menu-toggle" id="mobileMenuToggle" type="button" aria-label="Menyuni ochish" aria-expanded="false" aria-controls="mobileMenu" aria-haspopup="dialog">☰</button>
       <nav>
         <button class="active" data-section="home">Bosh sahifa</button>
         <button data-section="catalog">Kino</button>
         <button data-section="serials">Seriallar</button>
         <button data-section="anime">Anime</button>
         <button data-section="tv">TV</button>
+        <button type="button" class="ai-nav-button" data-open-ai>KINOON AI</button>
       </nav>
       <div class="header-actions">
         <form class="search-box" id="searchForm" role="search">
@@ -91,7 +120,47 @@
       </div>
     </header>
 
-    <aside class="profile-panel" id="profilePanel" {% if not authenticated %}hidden{% endif %}>
+    <aside class="mobile-menu" id="mobileMenu" hidden>
+      <section class="mobile-menu-panel" role="dialog" aria-modal="true" aria-labelledby="mobileMenuTitle">
+        <div class="mobile-menu-heading">
+          <strong id="mobileMenuTitle">KINOON katalogi</strong>
+          <button id="closeMobileMenu" type="button" aria-label="Menyuni yopish">×</button>
+        </div>
+        <div class="mobile-menu-content">
+          <div class="mobile-menu-categories">
+            <details class="mobile-menu-group">
+              <summary>Kinolar<span aria-hidden="true">⌄</span></summary>
+              <div class="mobile-menu-options" id="mobileMenuMovieOptions"></div>
+            </details>
+            <button class="mobile-menu-row" type="button" data-mobile-menu-section="serials">Seriallar</button>
+            <button class="mobile-menu-row" type="button" data-mobile-menu-section="anime">Anime</button>
+            <button class="mobile-menu-row" type="button" data-mobile-menu-section="tv">Jonli TV</button>
+            <details class="mobile-menu-group">
+              <summary>Janr<span aria-hidden="true">⌄</span></summary>
+              <div class="mobile-menu-options" id="mobileMenuGenreOptions"></div>
+            </details>
+            <details class="mobile-menu-group">
+              <summary>Yil<span aria-hidden="true">⌄</span></summary>
+              <div class="mobile-menu-options" id="mobileMenuYearOptions"></div>
+            </details>
+            <details class="mobile-menu-group">
+              <summary>Mamlakat / til<span aria-hidden="true">⌄</span></summary>
+              <div class="mobile-menu-options" id="mobileMenuCountryOptions"></div>
+            </details>
+            <button class="mobile-menu-row" type="button" data-mobile-menu-newest>Kino yangiliklari</button>
+          </div>
+          <div class="mobile-menu-links" aria-label="KINOON bo‘limlari">
+            <button type="button" data-mobile-menu-featured><span aria-hidden="true">♟</span>Eksklyuziv filmlar</button>
+            <button type="button" data-mobile-menu-premieres><span aria-hidden="true">▣</span>Premyeralar</button>
+            <button type="button" data-open-all-collection><span aria-hidden="true">▦</span>Kolleksiyalar</button>
+            <button type="button" data-mobile-menu-account="favorites"><span aria-hidden="true">♡</span>Sevimlilar</button>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <button class="profile-backdrop" id="profileBackdrop" type="button" aria-label="Profil menyusini yopish" hidden></button>
+    <aside class="profile-panel" id="profilePanel" role="dialog" aria-label="Profil menyusi" {% if not authenticated %}hidden{% endif %}>
       <button class="close-profile" id="closeProfile">×</button>
       <div class="profile-head">
         <div class="profile-avatar">H</div>
@@ -101,14 +170,16 @@
       <button id="openFavorites">☆ Sevimlilar</button>
       <button id="openHistory">◷ Ko'rishlar tarixi</button>
       <button id="openAccountSettings">⚙ Sozlamalar</button>
+      <button type="button" data-open-ai>✦ KINOON AI tavsiyalari</button>
       <button class="logout" id="logoutButton">Chiqish</button>
     </aside>
 
     <main>
       <section class="content-section home-shelf public-view" data-view="home">
         {% if homepage_media %}
+        <div class="section-heading premiere-heading"><h2>Premyeralar</h2><span>KINOON tanlovi</span></div>
         <div class="premiere-carousel" id="premiereCarousel" data-carousel-interval="{{ carousel_interval }}">
-          <div class="premiere-slide" id="premiereSlide"></div>
+          <div class="premiere-track" id="premiereTrack" aria-live="off"></div>
           <button class="premiere-arrow premiere-prev" id="premierePrev" type="button" aria-label="Oldingi video">‹</button>
           <button class="premiere-arrow premiere-next" id="premiereNext" type="button" aria-label="Keyingi video">›</button>
           <div class="premiere-dots" id="premiereDots"></div>
@@ -118,13 +189,80 @@
         <div class="content-panel empty-promo">Reklama karuselida ko‘rsatish uchun admin paneldan kino, serial yoki anime qo‘shing.</div>
         {% endif %}
 
+        <section class="home-shelf content-panel home-collections">
+          <div class="section-heading"><div><h2>Kolleksiyalar</h2><p>Kayfiyatingizga mos to‘plamni tanlang</p></div><button type="button" data-open-all-collection>Barchasi →</button></div>
+          <div id="homeCollections" class="collection-grid"></div>
+        </section>
+
+        <section class="home-shelf content-panel top-ten-section" id="topTenSection">
+          <div class="section-heading"><div><h2>Eng ko‘p ko‘rilganlar</h2><p>So‘nggi 30 kun natijalari</p></div></div>
+          <div class="top-ten-controls">
+            <div class="ranking-tabs" role="tablist" aria-label="Ko‘rishlar davri">
+              <button type="button" class="active" data-ranking-period="month">Oy</button>
+              <button type="button" data-ranking-period="week">Hafta</button>
+              <button type="button" data-ranking-period="today">Bugun</button>
+            </div>
+            <div class="ranking-tabs" role="tablist" aria-label="Kontent turi">
+              <button type="button" class="active" data-ranking-type="all">Barchasi</button>
+              <button type="button" data-ranking-type="movie">Kino</button>
+              <button type="button" data-ranking-type="serial">Serial</button>
+              <button type="button" data-ranking-type="anime">Anime</button>
+            </div>
+          </div>
+          <div id="topTenList" class="top-ten-list"></div>
+        </section>
+
+        <section class="home-shelf content-panel explore-section" id="exploreSection">
+          <div class="section-heading explore-heading">
+            <div><h2>Kino va seriallar</h2><p>Anime aralashtirilmagan tavsiyalar</p></div>
+            <button type="button" class="ai-open-button" data-open-ai>✦ KINOON AI</button>
+          </div>
+          <div class="explore-tabs" role="tablist" aria-label="Video saralash">
+            <button type="button" class="active" data-explore-mode="random">Tasodifiy</button>
+            <button type="button" data-explore-mode="new">Yangi</button>
+            <button type="button" data-explore-mode="liked">Ko‘p layk olganlar</button>
+          </div>
+          <div class="explore-rail" id="exploreRail"></div>
+        </section>
+
+        <section class="home-shelf content-panel kinoon-news-section">
+          <div class="section-heading"><div><h2>KINOON yangiliklari</h2><p>Yaqinda katalogga qo‘shilgan videolar</p></div></div>
+          <div id="kinoonNews" class="kinoon-news-grid"></div>
+        </section>
+
+        {% if social_links %}
+        <section class="home-shelf content-panel home-social-section">
+          <div class="section-heading"><div><h2>Biz bilan bog‘laning</h2><p>Rasmiy sahifalarimiz va yangiliklar</p></div></div>
+          <div class="home-social-grid">
+            {% for social in social_links %}
+            {% set social_name = social.name|lower %}
+            <a class="home-social-link" href="{{ social.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ social.name }} sahifasini ochish">
+              <span class="home-social-icon" aria-hidden="true">
+                {% if 'telegram' in social_name %}➤{% elif 'youtube' in social_name %}▶{% elif 'tiktok' in social_name %}♫{% elif 'instagram' in social_name %}◎{% else %}{{ social.name[:1]|upper }}{% endif %}
+              </span>
+              <strong>{{ social.name }}</strong>
+              <span class="home-social-arrow" aria-hidden="true">↗</span>
+            </a>
+            {% endfor %}
+          </div>
+        </section>
+        {% endif %}
+
+        <section class="home-shelf content-panel random-movies-section" id="randomMoviesSection">
+          <div class="section-heading"><div><h2>Tasodifiy filmlar</h2><p>Katalogdan tasodifiy tanlov</p></div><span id="randomMovieCounter"></span></div>
+          <div class="random-movie-carousel">
+            <div class="random-movie-slide" id="randomMovieSlide"></div>
+            <nav class="random-movie-dots" id="randomMovieDots" aria-label="Tasodifiy filmlar"></nav>
+          </div>
+        </section>
+
         <section class="home-shelf content-panel">
           <div class="section-heading"><h2>Seriallar · {{ serials|length }} ta</h2><button data-section="serials">Barchasi ({{ serials|length }}) →</button></div>
           {{ poster_grid(serials, 'serial', 'Hozircha serial qo‘shilmagan.', 6) }}
         </section>
 
         <section class="home-shelf content-panel">
-          <div class="section-heading"><h2>Kinolar — tillar bo‘yicha · {{ catalog|length }} ta</h2><button data-section="catalog">Barcha kinolar ({{ catalog|length }}) →</button></div>
+          <div class="section-heading"><div><h2>Tarjima kinolar · tillar bo‘yicha</h2><p>O‘zbek, rus, ingliz, qozoq va turk tillarida</p></div><button data-section="catalog">Barcha kinolar ({{ catalog|length }}) →</button></div>
           {% for language in movie_language_sections %}
           <section class="language-shelf">
               <div class="section-heading"><h3>{{ language.label }} · {{ language["items"]|length }} ta</h3><button data-section="catalog" data-language="{{ language.code }}">Barchasi ({{ language["items"]|length }}) →</button></div>
@@ -142,9 +280,31 @@
           <div class="section-heading"><h2>Jonli TV</h2><button data-section="tv">Barcha kanallar →</button></div>
           <div class="channel-grid home-channel-grid" id="homeChannelGrid"><p class="loading-channels">Kanallar yuklanmoqda...</p></div>
         </section>
+
+        <section class="home-shelf content-panel topic-filter-section">
+          <div class="section-heading"><div><h2>Mavzular bo‘yicha saralash</h2><p>Janrni tanlab, mos videolarni ko‘ring</p></div></div>
+          <div id="topicFilters" class="topic-filter-list"></div>
+        </section>
       </section>
 
       <section class="content-section public-view search-results" data-view="search" id="searchResults" aria-live="polite">
+        <div class="search-panel-mobile-header">
+          <form id="searchPanelForm" role="search">
+            <label class="sr-only" for="searchPanelInput">Kino nomi yoki kodi</label>
+            <span aria-hidden="true">⌕</span>
+            <input id="searchPanelInput" type="search" placeholder="Kino nomi yoki kodi" autocomplete="off">
+          </form>
+          <button type="button" id="closeSearchPanel" aria-label="Qidiruvni yopish">×</button>
+        </div>
+        <div class="search-discovery">
+          <div class="search-sticky-heading">
+            <div><p>KINOON KATALOGI</p><h2>Kino qidirish</h2></div>
+            <span>Nom, janr, til yoki kod</span>
+          </div>
+          <div class="popular-searches"><strong>Top qidiruvlar</strong><div id="popularSearches"></div></div>
+          <div class="section-heading"><h3>Sizga qiziq bo‘lishi mumkin</h3></div>
+          <div class="poster-row search-suggestions" id="searchSuggestions"></div>
+        </div>
         <div class="section-heading">
           <h2>Qidiruv natijalari</h2>
           <span id="searchCount"></span>
@@ -153,42 +313,96 @@
         <p class="search-empty" id="searchEmpty" hidden>Bu so‘rov bo‘yicha kino, serial yoki anime topilmadi.</p>
       </section>
 
-      <section class="content-section public-view" data-view="catalog" id="catalog">
-        <div class="section-heading">
-          <h2>Kinolar — tillar bo‘yicha</h2>
+      <section class="content-section public-view actors-view" data-view="actors" id="actors" aria-labelledby="actorsTitle">
+        <div class="actors-intro">
+          <div>
+            <p class="actors-eyebrow">KINOON · AKTYORLAR OLAMI</p>
+            <h1 id="actorsTitle">Mashhur aktyorlar</h1>
+            <p>Turli mamlakatlardan aktyor va aktrisalar. Ismni qidiring yoki mintaqani tanlang.</p>
+          </div>
+          <strong id="actorsTotal" aria-live="polite">Ro‘yxat yuklanmoqda…</strong>
         </div>
-        {% for language in movie_language_sections %}
-        <section class="content-panel language-shelf" id="movies-{{ language.code }}">
-          <div class="section-heading"><h3>{{ language.label }}</h3><span>{{ language["items"]|length }} ta kino</span></div>
-          {% if language["items"] %}{{ content_feature(language["items"][0], 'movie', language.label) }}{% endif %}
-          {{ poster_grid(language["items"], 'movie', 'Bu tilda hali kino qo‘shilmagan.') }}
+        <div class="actors-toolbar">
+          <label class="actors-search">
+            <span aria-hidden="true">⌕</span>
+            <span class="sr-only">Aktyor qidirish</span>
+            <input id="actorsSearch" type="search" placeholder="Aktyor ismini qidiring..." autocomplete="off">
+          </label>
+          <span id="actorsResultCount" aria-live="polite"></span>
+        </div>
+        <div class="actors-regions" id="actorsRegions" role="group" aria-label="Mintaqa bo‘yicha saralash"></div>
+        <p class="actors-status" id="actorsStatus" role="status">Aktyorlar ro‘yxati yuklanmoqda…</p>
+        <div class="actors-grid" id="actorsGrid" aria-live="polite"></div>
+      </section>
+
+      <div class="actors-modal-backdrop" id="actorDetailsModal" hidden>
+        <section class="actors-modal" role="dialog" aria-modal="true" aria-labelledby="actorDetailsName">
+          <button class="actors-modal-close" id="closeActorDetails" type="button" aria-label="Yopish">×</button>
+          <div class="actors-modal-photo">
+            <div class="actor-image-placeholder" id="actorDetailsPlaceholder" aria-hidden="true"></div>
+            <img id="actorDetailsImage" alt="" hidden>
+          </div>
+          <div class="actors-modal-copy">
+            <p class="actors-eyebrow" id="actorDetailsRegion"></p>
+            <h2 id="actorDetailsName"></h2>
+            <p class="actor-bio-status" id="actorBioStatus" role="status">Tarjimai hol yuklanmoqda…</p>
+            <p class="actor-bio" id="actorBiography"></p>
+            <p class="actor-bio-attribution" id="actorBioAttribution"></p>
+            <div class="actor-photo-credit" id="actorPhotoCredit"></div>
+          </div>
         </section>
-        {% endfor %}
-        {% if uncategorized_movies %}
-        <section class="content-panel language-shelf">
-          <div class="section-heading"><h3>Tili belgilanmagan</h3><span>{{ uncategorized_movies|length }} ta kino</span></div>
-          {{ content_feature(uncategorized_movies[0], 'movie', 'Kino') }}
-          {{ poster_grid(uncategorized_movies, 'movie', '') }}
-        </section>
-        {% endif %}
+      </div>
+
+      <section class="content-section public-view" data-view="catalog" id="catalog">
+        <div class="catalog-toolbar">
+          <div class="catalog-toolbar-heading">
+            <h2 data-catalog-title="catalog">Barcha kinolar</h2>
+            <span data-catalog-count="catalog">{{ catalog|length }} ta</span>
+          </div>
+          <div class="catalog-sort-panel">
+            <h2 class="catalog-collection-title">Yangi kinolar va premyeralar <span id="catalogHeaderYear"></span></h2>
+            <div class="catalog-sort-heading">
+              <span class="catalog-sort-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="18" r="1.5"/></svg> SARALASH</span>
+              <span>Faol: <strong data-active-sort-label>Ko‘rishlar ↓</strong></span>
+            </div>
+            <div class="catalog-sort-buttons" data-catalog-section="catalog" data-sort-mode="views" role="group" aria-label="Kinolarni saralash"></div>
+          </div>
+        </div>
+        <div class="poster-row catalog-browse-grid" id="catalogBrowseGrid"></div>
       </section>
 
       <section class="content-section public-view" data-view="serials" id="serials">
-        <div class="section-heading"><h2>Seriallar</h2><span>{{ serials|length }} ta</span></div>
-        {% if serials %}{{ content_feature(serials[0], 'serial', 'Serial') }}{% endif %}
-        <section class="content-panel">
-          {{ poster_grid(serials, 'serial', 'Hozircha serial qo‘shilmagan.') }}
-        </section>
+        <div class="catalog-toolbar">
+          <div class="catalog-toolbar-heading">
+            <h2 data-catalog-title="serials">Seriallar</h2>
+            <span data-catalog-count="serials">{{ serials|length }} ta</span>
+          </div>
+          <div class="catalog-sort-panel">
+            <div class="catalog-sort-heading">
+              <span class="catalog-sort-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="18" r="1.5"/></svg> SARALASH</span>
+              <span>Faol: <strong data-active-sort-label>Ko‘rishlar ↓</strong></span>
+            </div>
+            <div class="catalog-sort-buttons" data-catalog-section="serials" data-sort-mode="views" role="group" aria-label="Seriallarni saralash"></div>
+          </div>
+        </div>
+        <div class="poster-row catalog-browse-grid" id="serialBrowseGrid"></div>
       </section>
 
       <section class="content-section public-view anime-section" data-view="anime" id="anime">
-        <div class="section-heading"><h2>Anime</h2><span>{{ anime|length }} ta</span></div>
-        {% if anime %}
-        {{ content_feature(anime[0], 'anime', 'Anime') }}
-        {% endif %}
-        <section class="content-panel">
-          {{ poster_grid(anime, 'anime', 'Hozircha anime qo‘shilmagan.') }}
-        </section>
+        <div class="catalog-toolbar">
+          <div class="catalog-toolbar-heading">
+            <h2 data-catalog-title="anime">Animelar</h2>
+            <span data-catalog-count="anime">{{ anime|length }} ta</span>
+          </div>
+          <div class="catalog-sort-panel">
+            <div class="catalog-sort-heading">
+              <span class="catalog-sort-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="18" r="1.5"/></svg> SARALASH</span>
+              <span>Faol: <strong data-active-sort-label>Ko‘rishlar ↓</strong></span>
+            </div>
+            <div class="catalog-sort-buttons" data-catalog-section="anime" data-sort-mode="views" role="group" aria-label="Animelarni saralash"></div>
+          </div>
+        </div>
+        <div class="poster-row catalog-browse-grid" id="animeBrowseGrid"></div>
       </section>
 
       <section class="content-section tv-section public-view" data-view="tv" id="tv">
@@ -210,65 +424,115 @@
       </section>
     </main>
 
-    <footer class="site-footer">
+    <footer class="site-footer" data-telegram-url="{{ telegram_link }}" data-contact-email="{{ contact_email }}">
       <div class="footer-main">
-        <section class="footer-brand">
-          <div class="brand">{{ kinoon_logo() }}</div>
-          <p>KINOON — kino va seriallar olamiga xush kelibsiz.</p>
-          <small>© KINOON · <span id="footerYear"></span></small>
+        <a class="footer-logo brand brand-home" href="#home" aria-label="KINOON bosh sahifasi">{{ kinoon_logo() }}</a>
+        <p class="footer-tagline">O‘zbek tilidagi kino va seriallar uchun onlayn kino teatr.</p>
+        <nav class="footer-shortcuts" aria-label="Footer ma’lumotlari">
+          <button type="button" data-footer-panel="ads">Reklama</button>
+          <button type="button" data-footer-panel="dmca">DMCA</button>
+          <button type="button" data-footer-panel="terms">Sayt qoidalari</button>
+          <button type="button" data-footer-panel="contact">Qayta aloqa</button>
+          <button type="button" data-footer-panel="age">Yosh toifasi</button>
+        </nav>
+        <section class="footer-connect">
+          <h2>BIZ BILAN BOG‘LANING</h2>
           <div class="footer-socials" aria-label="Ijtimoiy tarmoqlar">
             {% for social in social_links %}
-            <a href="{{ social.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ social.name }}">
-              <span aria-hidden="true">{{ social.name[:1]|upper }}</span>{{ social.name }}
+            {% set social_name = social.name|lower %}
+            <a class="footer-social-link" href="{{ social.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ social.name }}">
+              <span aria-hidden="true">{% if 'telegram' in social_name %}➤{% elif 'youtube' in social_name %}▶{% elif 'tiktok' in social_name %}♫{% elif 'instagram' in social_name %}◎{% else %}{{ social.name[:1]|upper }}{% endif %}</span>
+              <strong>{{ social.name }}</strong>
             </a>
             {% else %}
-            <p>Ijtimoiy tarmoq havolalarini admin paneldan qo‘shing.</p>
+            <p>Ijtimoiy tarmoq havolalarini admin paneldan kiriting.</p>
             {% endfor %}
+            <button type="button" class="footer-age-badge" data-footer-panel="age" aria-label="Yosh bo‘yicha kontent filtri">16+</button>
           </div>
-        </section>
-        <section class="footer-group">
-          <h2>Ko‘rib chiqish</h2>
-          <button type="button" data-footer-panel="movies">Kinolar</button>
-          <button type="button" data-footer-panel="serials">Seriallar</button>
-          <button type="button" data-footer-panel="anime">Anime</button>
-          <button type="button" data-footer-panel="tv">Jonli TV</button>
-          <button type="button" data-footer-panel="premieres">Premyeralar</button>
-        </section>
-        <section class="footer-group">
-          <h2>Yordam va ma’lumot</h2>
-          <button type="button" data-footer-panel="about">KINOON haqida</button>
-          <button type="button" data-footer-panel="help">Yordam markazi</button>
-          <button type="button" data-footer-panel="faq-playback">Videoni ko‘rish</button>
-          <button type="button" data-footer-panel="faq-catalog">Kontent va tillar</button>
-          <button type="button" data-footer-panel="contact">Biz bilan bog‘lanish</button>
-        </section>
-        <section class="footer-group">
-          <h2>Hisob</h2>
-          <button type="button" data-footer-panel="account">Kirish / Profil</button>
-          <button type="button" data-footer-panel="favorites">Sevimlilar</button>
-          <button type="button" data-footer-panel="history">Ko‘rishlar tarixi</button>
-          <button type="button" data-footer-panel="privacy">Maxfiylik</button>
-          <button type="button" data-footer-panel="terms">Foydalanish shartlari</button>
         </section>
       </div>
       <div class="footer-legal">
-        <button type="button" data-footer-panel="terms">Foydalanish shartlari</button>
-        <button type="button" data-footer-panel="privacy">Maxfiylik siyosati</button>
-        <button type="button" data-footer-panel="cookies">Cookie sozlamalari</button>
-        <button type="button" data-footer-panel="ads">Reklama afzalliklari</button>
+        <small>© KINOON · 2019 – <span id="footerYear"></span></small>
+        <p>Kontent manbalari tegishli huquq egalariga tegishli. Saytdagi video manbalari tanishish uchun taqdim etiladi.</p>
+        <div>
+          <button type="button" data-footer-panel="terms">Sayt qoidalari</button>
+          <button type="button" data-footer-panel="privacy">Maxfiylik</button>
+          <button type="button" data-footer-panel="contact">Aloqa</button>
+        </div>
       </div>
     </footer>
 
     <nav class="bottom-nav">
-      <button class="active" data-section="home"><span>⌂</span>Bosh sahifa</button>
-      <button data-section="catalog"><span>▱</span>Kino</button>
-      <button data-section="serials"><span>◫</span>Serial</button>
-      <button data-section="anime"><span>♧</span>Anime</button>
-      <button data-section="tv"><span>▱</span>TV</button>
+      <button class="active" data-section="home"><span aria-hidden="true">⌂</span>Bosh</button>
+      <button data-section="catalog"><span aria-hidden="true">▦</span>Kinolar</button>
+      <button type="button" data-bottom-action="search"><span aria-hidden="true">⌕</span>Qidiruv</button>
+      <button type="button" data-bottom-action="shorts"><span aria-hidden="true">▶</span>Shorts</button>
+      <button type="button" data-bottom-action="profile"><span aria-hidden="true">♙</span>Profil</button>
     </nav>
   </div>
 
+  <div class="collection-modal-backdrop" id="collectionModal" hidden>
+    <section class="collection-panel" role="dialog" aria-modal="true" aria-labelledby="collectionPanelTitle">
+      <nav class="collection-breadcrumb" aria-label="Sahifa yo‘li">
+        <button type="button" id="closeCollectionPanel">← Orqaga</button>
+        <button type="button" data-collection-nav="home">Bosh sahifa</button>
+        <span aria-hidden="true">›</span>
+        <button type="button" data-collection-nav="collections">Kolleksiyalar</button>
+        <span aria-hidden="true">›</span>
+        <span id="collectionBreadcrumbTitle"></span>
+        <button type="button" id="dismissCollectionPanel" aria-label="Yopish">×</button>
+      </nav>
+      <header class="collection-detail-heading">
+        <h1 id="collectionPanelTitle"></h1>
+        <p class="collection-panel-description" id="collectionPanelDescription"></p>
+        <span class="collection-panel-count" id="collectionPanelCount"></span>
+      </header>
+      <div class="collection-panel-grid" id="collectionPanelGrid"></div>
+      <nav class="recommendation-pagination collection-panel-pagination" id="collectionPanelPagination" aria-label="Kolleksiya sahifalari"></nav>
+    </section>
+  </div>
+
+  <div class="shorts-backdrop" id="shortsModal" hidden>
+    <section class="shorts-panel" role="dialog" aria-modal="true" aria-label="KINOON Shorts">
+      <button class="shorts-close" id="closeShorts" type="button" aria-label="Shorts oynasini yopish">×</button>
+      <div class="shorts-stage">
+        <iframe id="shortsFrame" title="Shorts video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen hidden></iframe>
+        <video id="shortsVideo" playsinline controls preload="metadata" hidden></video>
+        <div class="shorts-timer"><span id="shortsTimer">00:00</span><span class="shorts-progress"><i id="shortsProgress"></i></span></div>
+        <div class="shorts-empty" id="shortsEmpty" hidden>Hozircha Shorts yo‘q. Admin paneldan video qismi va vaqtini qo‘shing.</div>
+        <p class="shorts-message" id="shortsMessage" role="status" hidden></p>
+        <div class="shorts-copy">
+          <span id="shortsType">KINOON SHORTS</span><h2 id="shortsTitle"></h2>
+          <p id="shortsSummary"></p>
+          <div class="shorts-actions"><button type="button" id="shortsOpenVideo">To‘liq videoni ko‘r</button><button type="button" id="shortsNext">Keyingi short ↓</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="kinoon-ai-backdrop" id="kinoonAiModal" hidden>
+    <section class="kinoon-ai-panel" role="dialog" aria-modal="true" aria-labelledby="kinoonAiTitle">
+      <header class="kinoon-ai-header">
+        <div><span>✦ KINOON AI</span><h2 id="kinoonAiTitle">Sizga mos kino topamiz</h2></div>
+        <button type="button" id="closeKinoonAi" aria-label="Yopish">×</button>
+      </header>
+      <p class="kinoon-ai-intro">Kino nomini, janrini yoki katalog kodini yozing. KINOON AI saytdagi kino va seriallardan izlaydi, anime so‘ralsa anime ham tavsiya qiladi.</p>
+      <form class="kinoon-ai-form" id="kinoonAiForm">
+        <label class="sr-only" for="kinoonAiQuery">Kino nomi, janri yoki kodi</label>
+        <input id="kinoonAiQuery" type="search" placeholder="Masalan: komediya yoki 12345" autocomplete="off">
+        <button type="submit">Topish</button>
+      </form>
+      <p class="kinoon-ai-message" id="kinoonAiMessage" aria-live="polite">Katalogdan nom yoki kod bilan qidiring, yoki “maslahat” deb yozing.</p>
+      <div class="kinoon-ai-results" id="kinoonAiResults"></div>
+    </section>
+  </div>
+
   <script id="searchData" type="application/json">{{ search_items|tojson }}</script>
+  <script id="rankingData" type="application/json">{{ search_items|tojson }}</script>
+  <script id="newestData" type="application/json">{{ newest_items|tojson }}</script>
+  <script id="recommendationData" type="application/json">{{ recommendation_items|tojson }}</script>
+  <script id="exploreData" type="application/json">{{ explore_items|tojson }}</script>
+  <script id="mostLikedData" type="application/json">{{ most_liked_items|tojson }}</script>
 
   <div class="footer-panel-backdrop" id="footerPanel" hidden>
     <section class="footer-panel" role="dialog" aria-modal="true" aria-labelledby="footerPanelTitle">
@@ -281,7 +545,12 @@
     <div class="footer-panel-heading">
       <span>ALOQA</span>
       <h2 id="footerPanelTitle">Biz bilan bog‘lanish</h2>
-      <p>Murojaatingiz admin panelda saqlanadi. Email xabari SMTP sozlangan bo‘lsa yuboriladi.</p>
+      <p>Telegram yoki email orqali bog‘laning, yoki murojaat formasini yuboring.</p>
+    </div>
+    <div class="footer-contact-channels">
+      {% if telegram_link %}<a href="{{ telegram_link }}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">➤</span> Telegram orqali yozish</a>{% endif %}
+      {% if contact_email %}<a href="mailto:{{ contact_email }}"><span aria-hidden="true">✉</span> {{ contact_email }}</a>{% endif %}
+      {% if not telegram_link and not contact_email %}<p>Aloqa manzillarini admin paneldagi Footer sozlamalaridan kiriting.</p>{% endif %}
     </div>
     <form class="footer-contact-form" id="footerContactForm">
       <label for="contactName">Ismingiz</label>
@@ -304,6 +573,23 @@
       <label class="footer-contact-trap" aria-hidden="true">Veb-sayt<input name="website" tabindex="-1" autocomplete="off"></label>
       <button class="footer-contact-submit" type="submit">Murojaatni yuborish</button>
       <p class="footer-contact-status" id="footerContactStatus" role="status" aria-live="polite"></p>
+    </form>
+  </template>
+
+  <template id="footerAgeTemplate">
+    <div class="footer-panel-heading">
+      <span>KONTENT FILTRI</span>
+      <h2 id="footerPanelTitle">Yosh toifasi</h2>
+      <p>Yoshingizni kiriting. Kontent admin panelda belgilangan minimal yoshga qarab ko‘rsatiladi. Hali belgilanmagan kontent umumiy (0+) hisoblanadi.</p>
+    </div>
+    <form class="footer-age-form" id="footerAgeForm">
+      <label for="viewerAgeInput">Yoshingiz</label>
+      <div class="footer-age-controls">
+        <input id="viewerAgeInput" name="age" type="number" min="0" max="120" inputmode="numeric" required>
+        <button class="footer-contact-submit" type="submit">Saqlash</button>
+      </div>
+      <button class="footer-age-clear" type="button" id="clearViewerAge">Yosh filtrini o‘chirish</button>
+      <p class="footer-age-status" id="footerAgeStatus" role="status" aria-live="polite"></p>
     </form>
   </template>
 
@@ -341,34 +627,14 @@
   <div class="auth-backdrop" id="authModal" data-auth-error="{{ auth_error }}" hidden>
     <div class="auth-card">
       <button class="auth-close" id="closeAuthModal" type="button" aria-label="Yopish">×</button>
-      <div class="brand">{{ kinoon_logo() }}</div>
+      <a class="brand brand-home" href="#home" aria-label="KINOON bosh sahifasi">{{ kinoon_logo() }}</a>
       <div id="authChoose">
         <h2>Xush kelibsiz</h2>
         <p class="auth-subtitle">Bepul ro‘yxatdan o‘tib, ko‘rishlar tarixi va sevimlilaringizni saqlang.</p>
         <button class="auth-button" data-auth="google"><b class="google-g">G</b> Google orqali kirish</button>
-        <button class="auth-button" data-auth="icloud"><b class="apple-b">●</b> Apple / iCloud orqali kirish</button>
-        <button class="auth-button" id="telegramChoice"><b class="telegram-b">✈</b> Telegram orqali tasdiqlash</button>
         <button class="auth-button" id="idLoginChoice"><b class="google-g">#</b> ID va parol bilan kirish</button>
         <button class="auth-primary" id="registerFromWelcome" type="button">Ro‘yxatdan o‘tish</button>
-        {% if telegram_link %}
-        <a class="bot-link" href="{{ telegram_link }}" target="_blank" rel="noopener">Telegram botni ochish ↗</a>
-        {% endif %}
         <small>Davom etish orqali foydalanish shartlariga rozilik bildirasiz.</small>
-      </div>
-      <div id="telegramStep" hidden>
-        <button class="back" data-back="choose">← Orqaga</button>
-        <h2>Telegram orqali kirish</h2>
-        <p class="auth-subtitle">Telegram hisobingizni tanlang va KINOON’ga kirishga ruxsat bering.</p>
-        {% if telegram_bot_username %}
-        <script async src="https://telegram.org/js/telegram-widget.js?22"
-                data-telegram-login="{{ telegram_bot_username }}"
-                data-size="large"
-                data-lang="uz"
-                data-request-access="write"
-                data-onauth="onTelegramAuth(user)"></script>
-        {% else %}
-        <p class="auth-warning">Telegram bot login sozlanmagan. Bot username va tokenni serverda sozlang.</p>
-        {% endif %}
       </div>
       <div id="idLoginStep" hidden>
         <button class="back" data-back="choose">← Orqaga</button>
@@ -401,23 +667,82 @@
 
   <div class="player-backdrop" id="playerModal" hidden>
     <div class="player-modal">
-      <button class="close-player" id="closePlayer">×</button>
       <button class="expand-player" id="expandPlayer" aria-label="To'liq ekran">⛶</button>
       <div class="player-topbar">
-        <strong id="playerTitle">Film</strong>
+        <button class="close-player player-back-button" id="closePlayer" aria-label="Pleyerdan chiqish">‹ Orqaga</button>
+        <a class="brand brand-home player-brand" href="#home" aria-label="KINOON bosh sahifasi">{{ kinoon_logo() }}</a>
+        <form class="player-search-box" id="playerSearchForm" role="search">
+          <label class="sr-only" for="playerCatalogSearch">Kino, serial yoki anime qidirish</label>
+          <span aria-hidden="true">⌕</span>
+          <input id="playerCatalogSearch" type="search" placeholder="Kino qidirish..." autocomplete="off">
+          <button type="submit" aria-label="Qidirish">⌕</button>
+        </form>
+        <strong id="playerTitle" class="sr-only">Film</strong>
         <select id="qualitySelect" hidden aria-label="Video sifatini tanlang"></select>
-        <select id="episodeSelect" hidden aria-label="Qismni tanlang"></select>
       </div>
       <video id="videoPlayer" controls playsinline preload="metadata"></video>
       <div id="videoEmbedHost" class="video-embed-host" hidden></div>
-      <p id="playerMessage" class="player-message" role="status" hidden></p>
-      <div class="mobile-player-controls" id="mobilePlayerControls" hidden>
-        <button id="playerMute" type="button" aria-label="Ovozni o‘chirish">🔊</button>
-        <label for="playerVolume">Ovoz</label>
-        <input id="playerVolume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Ovoz balandligi">
-        <button id="mobileExpandPlayer" type="button" aria-label="To‘liq ekran">⛶ Katta ekran</button>
+      <button id="videoTapZone" class="video-tap-zone" type="button" aria-label="Pauza yoki davom ettirish" hidden>
+        <span id="videoTapIcon">Ⅱ</span>
+      </button>
+      <div id="videoTouchControls" class="video-touch-controls" hidden>
+        <button id="videoTouchPlay" type="button" aria-label="Pauza yoki davom ettirish">Ⅱ</button>
+        <button id="videoTouchMute" type="button" aria-label="Ovozni o‘chirish">🔊</button>
+        <button id="videoTouchFullscreen" type="button" aria-label="To‘liq ekran">⛶</button>
       </div>
+      <p id="playerMessage" class="player-message" role="status" hidden></p>
+      <section class="watch-telegram-banner" id="watchTelegramBanner" hidden>
+        <div class="watch-telegram-copy">
+          <span aria-hidden="true">➤</span>
+          <div>
+            <strong>Telegram orqali yuklab olish</strong>
+            <small>Kontentni yuklab olish uchun havolaga o‘ting.</small>
+          </div>
+        </div>
+        <a id="watchTelegramLink" target="_blank" rel="noopener noreferrer">Telegramga ulash</a>
+      </section>
+      <div class="watch-info" id="watchInfo">
+        <div>
+          <h2 id="watchVideoTitle"></h2>
+          <p class="watch-meta" id="watchVideoMeta"></p>
+          <p id="watchVideoSummary"></p>
+        </div>
+        <div class="watch-reactions" aria-label="Video bahosi">
+          <button type="button" id="watchGood" data-reaction="good">👍 <span>0</span></button>
+          <button type="button" id="watchBad" data-reaction="bad">👎 <span>0</span></button>
+        </div>
+      </div>
+      <section class="watch-content-details" id="watchContentDetails" hidden>
+        <dl class="watch-metadata" id="watchMetadata"></dl>
+        <section class="watch-stills-section" id="watchStillsSection" hidden>
+          <h3>Skrinshotlar</h3>
+          <div class="watch-stills" id="watchStills"></div>
+        </section>
+      </section>
+      <aside class="watch-sidebar" id="watchSidebar">
+        <h3 id="watchEpisodeTitle">Qismlar</h3>
+        <p class="watch-current-episode" id="watchCurrentEpisode" hidden></p>
+        <button id="watchNextEpisode" class="watch-next-episode" type="button" hidden>Keyingi qism →</button>
+        <div id="watchEpisodes" class="watch-episode-list"></div>
+        <p class="watch-episodes-message" id="watchEpisodesMessage" role="status"></p>
+      </aside>
+      <section class="watch-similar-section" id="watchSimilarSection">
+        <div class="watch-similar-heading">
+          <div class="watch-similar-heading-copy">
+            <small>SIZGA MOS TANLOV</small>
+            <h3 id="watchRelatedTitle">O‘xshash kinolar</h3>
+          </div>
+          <span>Janr, til va metadata asosida</span>
+        </div>
+        <div class="watch-similar-carousel">
+          <button class="watch-similar-arrow watch-similar-prev" id="watchSimilarPrev" type="button" aria-label="Oldingi o‘xshash kinolar">‹</button>
+          <div id="watchRecommendations" class="watch-recommendations watch-similar-grid"></div>
+          <button class="watch-similar-arrow watch-similar-next" id="watchSimilarNext" type="button" aria-label="Keyingi o‘xshash kinolar">›</button>
+        </div>
+        <nav class="watch-similar-dots" id="watchSimilarDots" aria-label="O‘xshash kinolar sahifalari"></nav>
+      </section>
       <div class="player-comments">
+        <h3>Izohlar</h3>
         <form id="commentForm"><input id="commentText" placeholder="Izoh qoldiring" maxlength="500"><button type="submit">Yuborish</button></form>
         <div id="commentList"></div>
       </div>
@@ -428,43 +753,104 @@
     <main class="detail-panel">
       <header class="detail-header">
         <button class="detail-back" id="closeDetail" aria-label="Orqaga">← Orqaga</button>
-        <div class="brand">{{ kinoon_logo() }}</div>
+        <a class="brand brand-home" href="#home" aria-label="KINOON bosh sahifasi">{{ kinoon_logo() }}</a>
       </header>
 
       <div class="detail-content">
         <section class="detail-main">
-          <div class="detail-video-wrap">
-            <img id="detailPoster" alt="">
-            <div class="detail-video-shade"></div>
-            <button class="detail-play" id="detailPlay">▶ <span>Tomosha qilish</span></button>
-          </div>
+          <section class="detail-hero">
+            <div class="detail-hero-backdrop" id="detailHeroBackdrop" hidden>
+              <img id="detailBackdrop" alt="">
+            </div>
+            <div class="detail-hero-content">
+              <div class="detail-video-wrap">
+                <img id="detailPoster" alt="">
+                <div class="detail-video-shade"></div>
+              </div>
+              <div class="detail-copy">
+                <p class="detail-tags" id="detailTags"></p>
+                <h1 id="detailTitle"></h1>
+                <p class="detail-episode-count" id="detailEpisodeCount"></p>
+                <p class="detail-summary" id="detailSummary"></p>
+                <div class="detail-rating" aria-label="Foydalanuvchilar yulduz reytingi">
+                  <div id="detailRatingStars" class="detail-rating-stars">
+                    {% for value in range(1, 6) %}<button type="button" data-star-rating="{{ value }}" aria-label="{{ value }} yulduz">★</button>{% endfor %}
+                  </div>
+                  <span id="detailRatingSummary">Hali baholanmagan</span>
+                </div>
+                <div class="detail-hero-actions">
+                  <button class="detail-play" id="detailPlay" type="button">▶ <span>Tomosha qilish</span></button>
+                  <button class="detail-download-action" id="detailDownloadAction" type="button" hidden>↓ <span>Yuklab olish</span></button>
+                  <div class="detail-actions">
+                    <button class="detail-like" aria-label="Sevimlilar">☆</button>
+                    <button class="detail-share" id="shareContent" aria-label="Kino havolasini ulashish">↗</button>
+                    <button class="detail-reaction good" id="detailGood" type="button" aria-label="Zor video">👍 <span>0</span></button>
+                    <button class="detail-reaction bad" id="detailBad" type="button" aria-label="Yomon video">👎 <span>0</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
           <p id="detailPlaybackMessage" class="detail-playback-message" role="status" hidden></p>
-          <div class="detail-info">
+          <dl class="detail-metadata" id="detailMetadata"></dl>
+          <section class="detail-people-section" id="detailPeopleSection" hidden>
+            <h2>Ijodkorlar va aktyorlar</h2>
+            <div class="detail-people" id="detailPeople"></div>
+          </section>
+          <section class="detail-episodes-section">
+            <h2>Qismlar</h2>
+            <div class="episode-seasons" id="episodeSeasons" hidden></div>
+            <div class="episode-list" id="episodeList">
+              <p>Qismlar mavjud emas</p>
+            </div>
+          </section>
+          <section class="detail-app-section" id="detailAppSection" hidden>
+            <div class="detail-app-copy">
+              <span class="detail-app-icon" aria-hidden="true">▣</span>
+              <p>Yangi qismlarni ilovamizda qulay tomosha qiling. Ilovani Google Play yoki App Store’dan yuklab oling.</p>
+            </div>
+            <div class="detail-app-links" id="detailAppLinks"></div>
+          </section>
+          <section class="detail-inline-section" id="detailInlineSection">
+            <h2>Tomosha qilish</h2>
+            <div class="detail-inline-stage" id="detailInlineStage">
+              <video id="detailInlineVideo" controls playsinline preload="metadata" hidden></video>
+              <div id="detailInlineEmbed" class="detail-inline-embed" hidden></div>
+              <button id="detailInlineStart" class="detail-inline-start" type="button">
+                <img id="detailInlinePoster" alt="" hidden>
+                <span class="detail-inline-play-icon" aria-hidden="true">▶</span>
+                <b>Tomosha qilish</b>
+              </button>
+              <p id="detailInlineMessage" class="detail-inline-message" role="status" hidden></p>
+            </div>
+          </section>
+          <section class="detail-download-section" id="detailDownloadSection" hidden>
             <div>
-              <p class="detail-tags" id="detailTags"></p>
-              <h1 id="detailTitle"></h1>
-              <p class="detail-summary" id="detailSummary"></p>
+              <h2>Yuklab olish</h2>
+              <p>Videoni bevosita yoki Telegram bot orqali yuklab oling.</p>
             </div>
-            <div class="detail-actions">
-              <button class="detail-like" aria-label="Sevimlilar">☆</button>
-              <button class="detail-share" id="shareContent" aria-label="Kino havolasini ulashish">↗</button>
-            </div>
-          </div>
+            <div class="detail-download-links" id="detailDownloadLinks"></div>
+          </section>
+          <section class="detail-stills-section" id="detailStillsSection" hidden>
+            <h2>Skrinshotlar</h2>
+            <div class="detail-stills" id="detailStills"></div>
+          </section>
         </section>
-
-        <aside class="detail-side">
-          <h2>Qismlar</h2>
-          <div class="episode-list" id="episodeList">
-            <p>Qismlar mavjud emas</p>
-          </div>
-        </aside>
       </div>
 
       <section class="detail-related">
         <div class="section-heading">
-          <h2 id="relatedTitle">Boshqa videolar</h2>
+          <h2 id="relatedTitle">O‘xshash kinolar</h2>
         </div>
-        <div class="detail-related-grid" id="relatedGrid"></div>
+        <div class="detail-related-grid detail-related-rail" id="relatedGrid"></div>
+      </section>
+      <section class="detail-comments-section">
+        <h2>Fikrlar</h2>
+        <form id="detailCommentForm" class="detail-comment-form">
+          <input id="detailCommentText" placeholder="Film haqida fikringizni yozing" maxlength="500" required>
+          <button type="submit">Yuborish</button>
+        </form>
+        <div id="detailCommentList" class="detail-comment-list"></div>
       </section>
     </main>
   </div>

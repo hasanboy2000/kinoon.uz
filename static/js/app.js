@@ -1,4 +1,34 @@
 const authModal = document.getElementById('authModal')
+let viewerAge = null
+try {
+  const storedViewerAge = window.sessionStorage.getItem('kinoon-viewer-age')
+  if (storedViewerAge !== null && /^\d+$/.test(storedViewerAge)) {
+    const parsedViewerAge = Number(storedViewerAge)
+    if (parsedViewerAge <= 120) viewerAge = parsedViewerAge
+  }
+} catch (error) {
+  console.error('Yosh filtrini saqlangan qiymatdan o‘qib bo‘lmadi.', error)
+}
+
+function isContentAllowedForAge(minAge) {
+  return viewerAge === null || (Number(minAge) || 0) <= viewerAge
+}
+
+function filterContentByViewerAge(items) {
+  return items.filter(item => isContentAllowedForAge(item.min_age))
+}
+
+function applyContentAge(element, minAge) {
+  element.dataset.minAge = String(Number(minAge) || 0)
+  element.classList.toggle('age-hidden', !isContentAllowedForAge(element.dataset.minAge))
+}
+
+function applyStoredAgeFilter(root = document) {
+  root.querySelectorAll('[data-min-age]').forEach(element => {
+    element.classList.toggle('age-hidden', !isContentAllowedForAge(element.dataset.minAge))
+  })
+}
+
 const introScreen = document.getElementById('introScreen')
 if (introScreen) {
   let introDismissed = false
@@ -22,7 +52,6 @@ const profileToggle = document.getElementById('profileToggle')
 const isAuthenticated = profileToggle.dataset.authenticated === 'true'
 const authSubtitle = document.querySelector('#authChoose .auth-subtitle')
 const defaultAuthSubtitle = authSubtitle.textContent
-const telegramStep = document.getElementById('telegramStep')
 const idLoginStep = document.getElementById('idLoginStep')
 const accountSetupStep = document.getElementById('accountSetupStep')
 const accountRegisterStep = document.getElementById('accountRegisterStep')
@@ -32,7 +61,6 @@ let anonymousPlaybackQualified = false
 
 function showStep(step) {
   authChoose.hidden = step !== 'choose'
-  if (telegramStep) telegramStep.hidden = step !== 'telegram'
   if (idLoginStep) idLoginStep.hidden = step !== 'id-login'
   if (accountSetupStep) accountSetupStep.hidden = step !== 'account-setup'
   if (accountRegisterStep) accountRegisterStep.hidden = step !== 'account-register'
@@ -51,17 +79,11 @@ document.getElementById('closeAuthModal')?.addEventListener('click', () => {
   document.body.style.overflow = ''
 })
 
-async function finishProviderLogin() {
-  const subscription = await fetch('/api/subscription').then(response => response.json())
-  if (subscription.ok && !subscription.has_password) {
-    document.getElementById('setupPublicId').textContent = subscription.public_id
-    showStep('account-setup')
-  } else {
-    authModal.hidden = true
-    location.reload()
-  }
-}
-
+document.querySelectorAll('[data-reaction]').forEach(button => {
+  button.addEventListener('click', () => toggleVideoReaction(button.dataset.reaction))
+})
+document.getElementById('detailGood')?.addEventListener('click', () => toggleVideoReaction('good'))
+document.getElementById('detailBad')?.addEventListener('click', () => toggleVideoReaction('bad'))
 document.querySelectorAll('[data-auth]').forEach(button => {
   button.addEventListener('click', () => {
     const provider = button.dataset.auth === 'icloud' ? 'apple' : button.dataset.auth
@@ -69,7 +91,6 @@ document.querySelectorAll('[data-auth]').forEach(button => {
   })
 })
 
-document.getElementById('telegramChoice').addEventListener('click', () => showStep('telegram'))
 document.querySelectorAll('[data-back]').forEach(button => {
   button.addEventListener('click', () => showStep(button.dataset.back))
 })
@@ -133,20 +154,6 @@ document.getElementById('createIdAccount')?.addEventListener('click', async () =
   location.reload()
 })
 
-window.onTelegramAuth = async user => {
-  const response = await fetch('/api/auth/telegram/verify', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(user)
-  })
-  if (response.ok) {
-    await finishProviderLogin()
-  } else {
-    const data = await response.json()
-    alert(data.error || 'Telegram orqali tasdiqlash amalga oshmadi')
-  }
-}
-
 const authError = authModal.dataset.authError
 if (authError) {
   const messages = {
@@ -161,7 +168,40 @@ if (authError) {
 }
 
 const profilePanel = document.getElementById('profilePanel')
+const profileBackdrop = document.getElementById('profileBackdrop')
+let profilePanelCloseTimer
+let profilePreviousOverflow = ''
 profilePanel.style.display = 'none'
+function openProfilePanel() {
+  window.clearTimeout(profilePanelCloseTimer)
+  const isMobile = window.matchMedia('(max-width: 600px)').matches
+  profilePreviousOverflow = document.body.style.overflow
+  profilePanel.style.display = isMobile ? 'flex' : 'block'
+  profileBackdrop.hidden = !isMobile
+  if (isMobile) {
+    document.body.style.overflow = 'hidden'
+  }
+  window.requestAnimationFrame(() => {
+    profilePanel.classList.add('is-open')
+    if (isMobile) profileBackdrop.classList.add('is-open')
+  })
+  profileToggle.setAttribute('aria-expanded', 'true')
+}
+function closeProfilePanel() {
+  window.clearTimeout(profilePanelCloseTimer)
+  const wasOpen = profilePanel.classList.contains('is-open')
+  profilePanel.classList.remove('is-open')
+  profileBackdrop.classList.remove('is-open')
+  profileToggle.setAttribute('aria-expanded', 'false')
+  if (wasOpen) document.body.style.overflow = profilePreviousOverflow
+  const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 360
+  profilePanelCloseTimer = window.setTimeout(() => {
+    if (profilePanel.classList.contains('is-open')) return
+    profilePanel.style.display = 'none'
+    profileBackdrop.hidden = true
+  }, delay)
+}
+profileBackdrop.addEventListener('click', closeProfilePanel)
 function showSuccessToast(message) {
   const old = document.getElementById('successToast')
   if (old) old.remove()
@@ -197,7 +237,7 @@ refreshProfileAccount()
 async function openAccountModal(tab = 'favorites') {
   const modal = document.getElementById('accountModal')
   if (!modal) return
-  profilePanel.style.display = 'none'
+  closeProfilePanel()
   modal.hidden = false
   document.body.style.overflow = 'hidden'
   document.querySelectorAll('[data-account-tab]').forEach(button => {
@@ -333,10 +373,11 @@ profileToggle.addEventListener('click', () => {
     openAuthModal()
     return
   }
-  profilePanel.style.display = profilePanel.style.display === 'none' ? 'block' : 'none'
+  if (profilePanel.classList.contains('is-open')) closeProfilePanel()
+  else openProfilePanel()
 })
 document.getElementById('closeProfile').addEventListener('click', () => {
-  profilePanel.style.display = 'none'
+  closeProfilePanel()
 })
 document.getElementById('logoutButton').addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' })
@@ -344,30 +385,420 @@ document.getElementById('logoutButton').addEventListener('click', async () => {
 })
 
 const playerModal = document.getElementById('playerModal')
+const playerPanel = playerModal.querySelector('.player-modal')
+const siteFooter = document.querySelector('.site-footer')
+const siteFooterHome = document.createComment('site-footer-home')
+if (siteFooter?.parentNode) siteFooter.parentNode.insertBefore(siteFooterHome, siteFooter.nextSibling)
+const siteFooterPositions = []
+
+function moveFooterTo(target) {
+  if (!siteFooter || !target || siteFooter.parentNode === target) return
+  siteFooterPositions.push({parent: siteFooter.parentNode, next: siteFooter.nextSibling})
+  target.appendChild(siteFooter)
+}
+
+function restoreSiteFooter() {
+  if (!siteFooter || !siteFooterPositions.length) return
+  const position = siteFooterPositions.pop()
+  if (!position.parent) return
+  const next = position.next?.parentNode === position.parent ? position.next : null
+  position.parent.insertBefore(siteFooter, next)
+}
+
 let contentReturnHash = location.hash || '#home'
 document.querySelectorAll('[data-player]').forEach(button => {
-  button.addEventListener('click', async () => {
-    openContentDetail(button)
-  })
+  button.addEventListener('click', () => openSelectedVideo(button))
 })
 
 let detailPlayback = null
+let detailInlineHls = null
+let activeWatchContent = null
+let watchEpisodeRequest = 0
+let watchSimilarActivePage = 0
+let watchSimilarCarouselInitialized = false
+
+function ensureWatchPlayerLayout() {
+  const player = document.querySelector('.player-modal')
+  const sidebar = document.getElementById('watchSidebar')
+  if (!player || !sidebar) return
+
+  const closeButton = document.getElementById('closePlayer')
+  if (closeButton) {
+    closeButton.hidden = false
+    closeButton.classList.add('player-back-button')
+    closeButton.textContent = '‹ Orqaga'
+    player.querySelector('.player-topbar')?.prepend(closeButton)
+  }
+  document.getElementById('episodeSelect')?.remove()
+  if (!document.getElementById('watchTelegramBanner')) {
+    const banner = document.createElement('section')
+    banner.id = 'watchTelegramBanner'
+    banner.className = 'watch-telegram-banner'
+    banner.hidden = true
+    const copy = document.createElement('div')
+    copy.className = 'watch-telegram-copy'
+    const icon = document.createElement('span')
+    icon.setAttribute('aria-hidden', 'true')
+    icon.textContent = '➤'
+    const text = document.createElement('div')
+    const heading = document.createElement('strong')
+    heading.textContent = 'Telegram orqali yuklab olish'
+    const description = document.createElement('small')
+    description.textContent = 'Kontentni yuklab olish uchun havolaga o‘ting.'
+    text.append(heading, description)
+    copy.append(icon, text)
+    const link = document.createElement('a')
+    link.id = 'watchTelegramLink'
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.textContent = 'Telegramga ulash'
+    banner.append(copy, link)
+    player.querySelector('#playerMessage')?.after(banner)
+  }
+
+  const watchInfo = document.getElementById('watchInfo')
+  let details = document.getElementById('watchContentDetails')
+  if (!details) {
+    details = document.createElement('section')
+    details.id = 'watchContentDetails'
+    details.className = 'watch-content-details'
+    watchInfo?.after(details)
+  }
+  if (!document.getElementById('watchMetadata')) {
+    const metadata = document.createElement('dl')
+    metadata.id = 'watchMetadata'
+    metadata.className = 'watch-metadata'
+    details.appendChild(metadata)
+  }
+  if (!document.getElementById('watchStillsSection')) {
+    const stillsSection = document.createElement('section')
+    stillsSection.id = 'watchStillsSection'
+    stillsSection.className = 'watch-stills-section'
+    const heading = document.createElement('h3')
+    heading.textContent = 'Skrinshotlar'
+    const stills = document.createElement('div')
+    stills.id = 'watchStills'
+    stills.className = 'watch-stills'
+    stillsSection.append(heading, stills)
+    details.appendChild(stillsSection)
+  }
+
+  let similar = document.getElementById('watchSimilarSection')
+  if (!similar) {
+    similar = document.createElement('section')
+    similar.id = 'watchSimilarSection'
+    similar.className = 'watch-similar-section'
+    const comments = player.querySelector('.player-comments')
+    if (comments) player.insertBefore(similar, comments)
+    else player.appendChild(similar)
+  }
+  const relatedTitle = document.getElementById('watchRelatedTitle')
+  const recommendations = document.getElementById('watchRecommendations')
+  let similarHeading = similar.querySelector('.watch-similar-heading')
+  if (!similarHeading) {
+    similarHeading = document.createElement('div')
+    similarHeading.className = 'watch-similar-heading'
+    const copy = document.createElement('div')
+    copy.className = 'watch-similar-heading-copy'
+    const eyebrow = document.createElement('small')
+    eyebrow.textContent = 'SIZGA MOS TANLOV'
+    const note = document.createElement('span')
+    note.textContent = 'Janr, til va metadata asosida'
+    if (relatedTitle) copy.append(eyebrow, relatedTitle)
+    else {
+      const heading = document.createElement('h3')
+      heading.id = 'watchRelatedTitle'
+      heading.textContent = 'O‘xshash kinolar'
+      copy.append(eyebrow, heading)
+    }
+    similarHeading.append(copy, note)
+    similar.prepend(similarHeading)
+  }
+  let carousel = similar.querySelector('.watch-similar-carousel')
+  if (!carousel) {
+    carousel = document.createElement('div')
+    carousel.className = 'watch-similar-carousel'
+    const previous = document.createElement('button')
+    previous.id = 'watchSimilarPrev'
+    previous.type = 'button'
+    previous.className = 'watch-similar-arrow watch-similar-prev'
+    previous.setAttribute('aria-label', 'Oldingi o‘xshash kinolar')
+    previous.textContent = '‹'
+    const next = document.createElement('button')
+    next.id = 'watchSimilarNext'
+    next.type = 'button'
+    next.className = 'watch-similar-arrow watch-similar-next'
+    next.setAttribute('aria-label', 'Keyingi o‘xshash kinolar')
+    next.textContent = '›'
+    carousel.append(previous)
+    if (recommendations) carousel.append(recommendations)
+    carousel.append(next)
+    similar.append(carousel)
+  }
+  if (recommendations) {
+    recommendations.classList.remove('watch-recommendations-rail', 'watch-recommendations-grid')
+    recommendations.classList.add('watch-similar-grid')
+    if (recommendations.parentElement !== carousel) carousel.appendChild(recommendations)
+  }
+  if (!document.getElementById('watchSimilarDots')) {
+    const dots = document.createElement('nav')
+    dots.id = 'watchSimilarDots'
+    dots.className = 'watch-similar-dots'
+    dots.setAttribute('aria-label', 'O‘xshash kinolar sahifalari')
+    carousel.after(dots)
+  }
+
+  let episodeTitle = document.getElementById('watchEpisodeTitle')
+  if (!episodeTitle) {
+    episodeTitle = document.createElement('h3')
+    episodeTitle.id = 'watchEpisodeTitle'
+    episodeTitle.textContent = 'Qolgan qismlar'
+    sidebar.prepend(episodeTitle)
+  }
+  if (!document.getElementById('watchCurrentEpisode')) {
+    const currentEpisode = document.createElement('p')
+    currentEpisode.id = 'watchCurrentEpisode'
+    currentEpisode.className = 'watch-current-episode'
+    currentEpisode.hidden = true
+    episodeTitle.after(currentEpisode)
+  }
+  if (!document.getElementById('watchNextEpisode')) {
+    const nextEpisode = document.createElement('button')
+    nextEpisode.id = 'watchNextEpisode'
+    nextEpisode.className = 'watch-next-episode'
+    nextEpisode.type = 'button'
+    nextEpisode.textContent = 'Keyingi qism →'
+    nextEpisode.hidden = true
+    document.getElementById('watchCurrentEpisode').after(nextEpisode)
+  }
+  if (!document.getElementById('watchEpisodes')) {
+    const episodes = document.createElement('div')
+    episodes.id = 'watchEpisodes'
+    episodes.className = 'watch-episode-list'
+    document.getElementById('watchNextEpisode').after(episodes)
+  }
+  if (!document.getElementById('watchEpisodesMessage')) {
+    const message = document.createElement('p')
+    message.id = 'watchEpisodesMessage'
+    message.className = 'watch-episodes-message'
+    message.setAttribute('role', 'status')
+    document.getElementById('watchEpisodes').after(message)
+  }
+  if (!sidebar.contains(episodeTitle)) sidebar.appendChild(episodeTitle)
+  if (!sidebar.contains(document.getElementById('watchNextEpisode'))) {
+    sidebar.appendChild(document.getElementById('watchNextEpisode'))
+  }
+
+  const commentForm = document.getElementById('commentForm')
+  if (commentForm && !player.querySelector('.player-comments h3')) {
+    const heading = document.createElement('h3')
+    heading.textContent = 'Izohlar'
+    commentForm.before(heading)
+  }
+}
+
+ensureWatchPlayerLayout()
+setupWatchSimilarCarousel()
+
+function getWatchSimilarCarouselMetrics() {
+  const rail = document.getElementById('watchRecommendations')
+  const firstCard = rail?.querySelector('.watch-recommendation')
+  if (!rail || !firstCard) return {rail, cardsPerPage: 1, step: 0, pageCount: 0}
+  const styles = getComputedStyle(rail)
+  const gap = Number.parseFloat(styles.columnGap || styles.gap) || 0
+  const step = firstCard.getBoundingClientRect().width + gap
+  const cardsPerPage = Math.max(1, Math.floor((rail.clientWidth + gap) / step))
+  const pageCount = Math.ceil(rail.querySelectorAll('.watch-recommendation').length / cardsPerPage)
+  return {rail, cardsPerPage, step, pageCount}
+}
+
+function scrollWatchSimilarToPage(page) {
+  const {rail, cardsPerPage, step, pageCount} = getWatchSimilarCarouselMetrics()
+  if (!rail || !pageCount) return
+  const index = Math.max(0, Math.min(page, pageCount - 1))
+  rail.scrollTo({left: index * cardsPerPage * step, behavior: 'smooth'})
+}
+
+function updateWatchSimilarCarousel(forceDots = false) {
+  const dots = document.getElementById('watchSimilarDots')
+  const previous = document.getElementById('watchSimilarPrev')
+  const next = document.getElementById('watchSimilarNext')
+  if (!dots || !previous || !next) return
+
+  const {rail, cardsPerPage, step, pageCount} = getWatchSimilarCarouselMetrics()
+  if (!rail || !pageCount) {
+    dots.replaceChildren()
+    dots.hidden = true
+    previous.hidden = true
+    next.hidden = true
+    watchSimilarActivePage = 0
+    return
+  }
+
+  dots.hidden = pageCount <= 1
+  previous.hidden = pageCount <= 1
+  next.hidden = pageCount <= 1
+  if (forceDots || dots.childElementCount !== pageCount) {
+    dots.replaceChildren(...Array.from({length: pageCount}, (_, index) => {
+      const dot = document.createElement('button')
+      dot.type = 'button'
+      dot.className = 'watch-similar-dot'
+      dot.setAttribute('aria-label', `O‘xshash kinolar ${index + 1}-sahifasi`)
+      dot.addEventListener('click', () => scrollWatchSimilarToPage(index))
+      return dot
+    }))
+  }
+
+  const pageStep = Math.max(1, cardsPerPage * step)
+  const currentPage = Math.min(pageCount - 1, Math.round(rail.scrollLeft / pageStep))
+  watchSimilarActivePage = currentPage
+  dots.querySelectorAll('.watch-similar-dot').forEach((dot, index) => {
+    dot.classList.toggle('active', index === currentPage)
+    dot.setAttribute('aria-current', index === currentPage ? 'true' : 'false')
+  })
+  previous.disabled = currentPage === 0
+  next.disabled = currentPage === pageCount - 1
+}
+
+function setupWatchSimilarCarousel() {
+  if (watchSimilarCarouselInitialized) return
+  const rail = document.getElementById('watchRecommendations')
+  const previous = document.getElementById('watchSimilarPrev')
+  const next = document.getElementById('watchSimilarNext')
+  if (!rail || !previous || !next) return
+
+  previous.addEventListener('click', () => scrollWatchSimilarToPage(watchSimilarActivePage - 1))
+  next.addEventListener('click', () => scrollWatchSimilarToPage(watchSimilarActivePage + 1))
+  rail.addEventListener('scroll', () => updateWatchSimilarCarousel(), {passive: true})
+  window.addEventListener('resize', () => updateWatchSimilarCarousel())
+  watchSimilarCarouselInitialized = true
+}
+
+function resetDetailInlinePlayer() {
+  const video = document.getElementById('detailInlineVideo')
+  if (detailInlineHls) {
+    detailInlineHls.destroy()
+    detailInlineHls = null
+  }
+  if (video) {
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+    video.hidden = true
+  }
+  const embedHost = document.getElementById('detailInlineEmbed')
+  embedHost?.replaceChildren()
+  if (embedHost) embedHost.hidden = true
+  const startButton = document.getElementById('detailInlineStart')
+  if (startButton) startButton.hidden = false
+  const message = document.getElementById('detailInlineMessage')
+  if (message) message.hidden = true
+  document.getElementById('detailInlineStage')?.classList.remove('is-playing')
+}
+
+function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
+  const stage = document.getElementById('detailInlineStage')
+  const video = document.getElementById('detailInlineVideo')
+  const embedHost = document.getElementById('detailInlineEmbed')
+  const startButton = document.getElementById('detailInlineStart')
+  const message = document.getElementById('detailInlineMessage')
+  if (!stage || !video || !embedHost || !startButton || !message) {
+    playContent(title, url, contentId, poster, episodeId)
+    return
+  }
+  if (!url) {
+    message.textContent = 'Bu kontent uchun video URL kiritilmagan. Admin paneldagi kontent sozlamasidan video manbasini qo‘shing.'
+    message.hidden = false
+    return
+  }
+
+  resetDetailInlinePlayer()
+  message.hidden = true
+  startButton.hidden = true
+  stage.classList.add('is-playing')
+  video.poster = poster
+  window.currentContentId = contentId
+  window.currentVideoId = episodeId || contentId
+  if (contentId) {
+    loadVideoReactions(window.currentVideoId)
+    fetch('/api/view', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({content_id: contentId})
+    })
+    loadComments(contentId, window.currentVideoId, 'detailCommentList')
+  }
+
+  const embedUrl = getYouTubeEmbedUrl(url)
+  if (embedUrl) {
+    const frame = document.createElement('iframe')
+    frame.src = embedUrl
+    frame.title = `${title} — rasmiy YouTube video`
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture; web-share'
+    frame.allowFullscreen = true
+    frame.referrerPolicy = 'strict-origin-when-cross-origin'
+    embedHost.appendChild(frame)
+    embedHost.hidden = false
+    return
+  }
+
+  video.hidden = false
+  if (url.toLowerCase().includes('.m3u8') && window.Hls?.isSupported()) {
+    detailInlineHls = new Hls({enableWorker: true, lowLatencyMode: true})
+    detailInlineHls.loadSource(url)
+    detailInlineHls.attachMedia(video)
+    detailInlineHls.on(Hls.Events.MANIFEST_PARSED, () => {
+      video.play().catch(() => {
+        message.textContent = 'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
+        message.hidden = false
+      })
+    })
+    return
+  }
+
+  video.src = url
+  video.play().catch(() => {
+    message.textContent = 'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
+    message.hidden = false
+  })
+}
+
+function startDetailPlayback() {
+  if (!detailPlayback) return
+  document.getElementById('detailInlineStage')?.scrollIntoView({behavior: 'smooth', block: 'center'})
+  detailPlayback()
+}
 
 function openContentDetail(button) {
-  const poster = button.querySelector('img')?.src || ''
+  if (!isContentAllowedForAge(button.dataset.minAge)) {
+    openFooterPanel('age')
+    return
+  }
+  const poster = safeImageUrl(button.dataset.poster) || button.querySelector('img')?.src || ''
+  const backdrop = safeImageUrl(button.dataset.backdrop) || poster
   const contentId = button.dataset.contentId || ''
   const title = button.dataset.player || 'Film'
-  if (contentId && !location.hash.startsWith('#watch/')) {
-    contentReturnHash = location.hash || '#home'
-    location.hash = `watch/${encodeURIComponent(contentId)}`
+  activeWatchContent = button
+  if (contentId) {
+    const watchHash = `#watch/${encodeURIComponent(contentId)}`
+    if (!location.hash.startsWith('#watch/')) {
+      contentReturnHash = location.hash || '#home'
+      location.hash = watchHash
+    } else if (location.hash !== watchHash) {
+      history.replaceState(history.state, '', watchHash)
+    }
   }
   const posterElement = document.getElementById('detailPoster')
   const posterWrap = posterElement.closest('.detail-video-wrap')
-
+  resetDetailInlinePlayer()
+  const heroBackdrop = document.getElementById('detailHeroBackdrop')
+  const backdropElement = document.getElementById('detailBackdrop')
   document.getElementById('detailTitle').textContent = title
-  document.getElementById('detailTags').textContent = button.dataset.genre
-    ? `${button.dataset.genre} · KINOON`
-    : 'Film · KINOON'
+  document.getElementById('detailTags').textContent = [
+    button.dataset.genre || 'Film',
+    button.dataset.catalogCode ? `KOD ${button.dataset.catalogCode}` : '',
+    'KINOON'
+  ].filter(Boolean).join(' · ')
   const summary = button.dataset.summary || [
     button.dataset.genre,
     searchLanguageNames[button.dataset.language] || button.dataset.language,
@@ -375,17 +806,47 @@ function openContentDetail(button) {
   ].filter(Boolean).join(' · ')
   document.getElementById('detailSummary').textContent =
     summary || 'Qo‘shimcha ma’lumot hozircha kiritilmagan.'
-  if (poster) {
-    posterElement.src = poster
+  renderContentMetadata(button)
+  renderDetailDownloadLinks(button)
+  document.getElementById('detailEpisodeCount').textContent = ''
+  document.getElementById('watchVideoMeta').textContent =
+    [button.dataset.genre, button.dataset.year, button.dataset.language ? (searchLanguageNames[button.dataset.language] || button.dataset.language) : ''].filter(Boolean).join(' · ')
+  if (backdrop) {
+    backdropElement.src = backdrop
+    heroBackdrop.hidden = false
+  } else {
+    backdropElement.removeAttribute('src')
+    heroBackdrop.hidden = true
+  }
+  const cover = poster || backdrop
+  if (cover) {
+    posterElement.src = cover
     posterWrap.classList.remove('no-poster')
   } else {
     posterElement.removeAttribute('src')
     posterWrap.classList.add('no-poster')
   }
+  const inlinePoster = document.getElementById('detailInlinePoster')
+  if (inlinePoster) {
+    inlinePoster.hidden = !cover
+    if (cover) inlinePoster.src = cover
+    else inlinePoster.removeAttribute('src')
+  }
   document.getElementById('detailPlaybackMessage').hidden = true
-  document.getElementById('detailModal').hidden = false
+  const detailModal = document.getElementById('detailModal')
+  detailModal.hidden = false
+  detailModal.scrollTop = 0
+  moveFooterTo(document.querySelector('.detail-panel'))
   document.body.style.overflow = 'hidden'
   window.currentContentId = contentId
+  window.currentVideoId = contentId
+  if (contentId) loadComments(contentId, contentId, 'detailCommentList')
+  updateContentRating({rating_count: 0, selected: 0})
+  if (contentId) {
+    loadVideoReactions(contentId)
+    loadContentRating(contentId)
+  }
+  buildWatchRecommendations(button)
   const favoriteButton = document.querySelector('.detail-like')
   if (favoriteButton && contentId) {
     favoriteButton.onclick = async () => {
@@ -408,39 +869,73 @@ function openContentDetail(button) {
       })
   }
 
-  detailPlayback = () => playContent(title, button.dataset.video || '', contentId, poster)
+  detailPlayback = () => {
+    if (document.getElementById('detailInlineStage')) {
+      playDetailVideo(title, button.dataset.video || '', contentId, poster || backdrop)
+    } else {
+      playContent(title, button.dataset.video || '', contentId, poster || backdrop)
+    }
+  }
   document.getElementById('episodeList').innerHTML = '<p>Qismlar mavjud emas</p>'
-  const episodeSelect = document.getElementById('episodeSelect')
-  episodeSelect.innerHTML = ''
-  episodeSelect.hidden = true
+  const episodesSection = document.querySelector('.detail-episodes-section')
+  const isEpisodic = ['serial', 'anime'].includes(button.dataset.contentType)
+  episodesSection.hidden = !isEpisodic
+  const seasonTabs = document.getElementById('episodeSeasons')
+  seasonTabs.replaceChildren()
+  seasonTabs.hidden = true
 
   if (contentId) {
     fetch(`/api/episodes?content_id=${encodeURIComponent(contentId)}`)
       .then(response => response.json())
       .then(data => {
         const episodes = (data.episodes || []).filter(episode => episode.video_url)
-        if (!episodes.length) return
+        if (!episodes.length) {
+          document.getElementById('detailEpisodeCount').textContent =
+            isEpisodic ? 'Qismlar mavjud emas' : ''
+          document.getElementById('watchVideoMeta').textContent =
+            `${document.getElementById('watchVideoMeta').textContent}${document.getElementById('watchVideoMeta').textContent ? ' · ' : ''}1 video`
+          return
+        }
+        episodesSection.hidden = false
+        document.getElementById('detailEpisodeCount').textContent =
+          `${episodes.length} ta qism`
+        document.getElementById('watchVideoMeta').textContent =
+          `${document.getElementById('watchVideoMeta').textContent}${document.getElementById('watchVideoMeta').textContent ? ' · ' : ''}${episodes.length} ta qism`
         if (!button.dataset.video) {
-          detailPlayback = () => playContent(title, episodes[0].video_url, contentId, poster)
+          detailPlayback = () => playContent(title, episodes[0].video_url, contentId, poster, episodes[0].id)
         }
+        const seasons = [...new Set(episodes.map(episode => Number(episode.season) || 1))].sort((a, b) => a - b)
+        let selectedSeason = seasons[0]
+        seasonTabs.hidden = seasons.length < 2
         const list = document.getElementById('episodeList')
-        list.innerHTML = ''
-        episodes.forEach((episode, index) => {
-          const item = document.createElement('button')
-          item.className = 'episode-item'
-          item.innerHTML = `${poster ? `<img src="${escapeHtml(poster)}" alt="">` : ''}<span><b>${escapeHtml(episode.title)}</b><small>${episode.season}-mavsum ${episode.episode_number}-qism</small></span>`
-          item.addEventListener('click', () => playContent(title, episode.video_url, contentId, poster))
-          list.appendChild(item)
-          const option = document.createElement('option')
-          option.value = episode.video_url
-          option.textContent = `${episode.season}-mavsum ${episode.episode_number}-qism — ${episode.title}`
-          episodeSelect.appendChild(option)
-        })
-        episodeSelect.hidden = false
-        episodeSelect.onchange = () => {
-          const selected = episodes[episodeSelect.selectedIndex]
-          if (selected) playContent(title, selected.video_url, contentId, poster)
+        const renderEpisodes = () => {
+          list.replaceChildren()
+          episodes.filter(episode => (Number(episode.season) || 1) === selectedSeason).forEach(episode => {
+            const item = document.createElement('button')
+            item.className = 'episode-item'
+            item.innerHTML = `<span class="episode-index">${escapeHtml(String(episode.episode_number || 1))}</span><span class="episode-item-info"><b>${escapeHtml(episode.title)}</b><small>${episode.season}-mavsum · ${episode.episode_number}-qism</small></span>`
+            item.addEventListener('click', () => {
+              document.getElementById('detailInlineStage')?.scrollIntoView({behavior: 'smooth', block: 'center'})
+              playDetailVideo(title, episode.video_url, contentId, poster, episode.id)
+            })
+            list.appendChild(item)
+          })
         }
+        seasonTabs.replaceChildren()
+        seasons.forEach(season => {
+          const tab = document.createElement('button')
+          tab.type = 'button'
+          tab.className = 'episode-season-tab'
+          tab.textContent = `${season}-mavsum`
+          tab.classList.toggle('active', season === selectedSeason)
+          tab.addEventListener('click', () => {
+            selectedSeason = season
+            seasonTabs.querySelectorAll('button').forEach(button => button.classList.toggle('active', button === tab))
+            renderEpisodes()
+          })
+          seasonTabs.appendChild(tab)
+        })
+        renderEpisodes()
       })
   }
 
@@ -448,45 +943,287 @@ function openContentDetail(button) {
   window.scrollTo({top: 0, behavior: 'smooth'})
 }
 
-function buildRelatedContent(sourceButton) {
-  const grid = document.getElementById('relatedGrid')
-  grid.innerHTML = ''
-  const sourceType = sourceButton.dataset.contentType || 'movie'
-  document.getElementById('relatedTitle').textContent = {
-    movie: 'Boshqa kinolar',
-    serial: 'Boshqa seriallar',
-    anime: 'Boshqa animelar'
-  }[sourceType] || 'Boshqa videolar'
-  const seenContentIds = new Set([sourceButton.dataset.contentId])
-  const candidates = [...document.querySelectorAll('[data-player][data-content-id]')]
-    .filter(button => {
-      const contentId = button.dataset.contentId
-      if (!contentId || seenContentIds.has(contentId) || (button.dataset.contentType || 'movie') !== sourceType) {
-        return false
-      }
-      seenContentIds.add(contentId)
-      return true
-    })
-    .slice(0, 12)
+function openSelectedVideo(button) {
+  if (!isContentAllowedForAge(button.dataset.minAge)) {
+    openFooterPanel('age')
+    return
+  }
 
-  candidates.forEach(button => {
-    const card = button.cloneNode(true)
-    card.addEventListener('click', () => openContentDetail(card))
-    grid.appendChild(card)
+  if (!playerModal.hidden) stopWatchPlayer(false)
+  openContentDetail(button)
+}
+
+function safeImageUrl(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  try {
+    const url = new URL(raw, location.origin)
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : ''
+  } catch {
+    return ''
+  }
+}
+
+function renderDetailDownloadLinks(button) {
+  const section = document.getElementById('detailDownloadSection')
+  const container = document.getElementById('detailDownloadLinks')
+  const downloadAction = document.getElementById('detailDownloadAction')
+  if (!section || !container) return
+  container.replaceChildren()
+  const links = [
+    ['Bevosita yuklash', button.dataset.downloadUrl, 'download', '↓'],
+    ['Telegram bot orqali yuklash', button.dataset.telegramDownloadUrl, 'telegram', '✈']
+  ].filter(([, url]) => /^https?:\/\//i.test(String(url || '').trim()))
+  links.forEach(([label, url, className, icon]) => {
+    const link = document.createElement('a')
+    link.className = `detail-download-link ${className}`
+    link.href = url
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.innerHTML = `<span>${icon}</span><b>${escapeHtml(label)}</b>`
+    container.appendChild(link)
   })
+  section.hidden = links.length === 0
+  if (downloadAction) downloadAction.hidden = links.length === 0
+
+  const appSection = document.getElementById('detailAppSection')
+  const appLinks = document.getElementById('detailAppLinks')
+  if (appSection && appLinks) {
+    appLinks.replaceChildren()
+    const stores = [
+      ['Google Play', button.dataset.googlePlayUrl, 'google', '▶'],
+      ['App Store', button.dataset.appStoreUrl, 'apple', '●']
+    ].filter(([, url]) => /^https?:\/\//i.test(String(url || '').trim()))
+    stores.forEach(([label, url, className, icon]) => {
+      const link = document.createElement('a')
+      link.className = `detail-download-link ${className}`
+      link.href = url
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      link.innerHTML = `<span>${icon}</span><b>${escapeHtml(label)}</b>`
+      appLinks.appendChild(link)
+    })
+    appSection.hidden = stores.length === 0
+  }
+}
+
+function renderContentMetadata(button) {
+  document.getElementById('detailMetadata').replaceChildren()
+  const values = [
+    ['Asl nomi', button.dataset.originalTitle],
+    ['Ruscha nomi', button.dataset.russianTitle],
+    ['Chiqqan sana', button.dataset.releaseDate || button.dataset.year],
+    ['Jahon premyerasi', button.dataset.worldPremiere],
+    ['Mamlakat', button.dataset.country],
+    ['Davomiyligi', button.dataset.duration],
+    ['Janr', button.dataset.genre],
+    ['Til', searchLanguageNames[button.dataset.language] || button.dataset.language],
+    ['Kinopoisk', button.dataset.kpRating ? `${button.dataset.kpRating} / 10` : ''],
+    ['IMDb', button.dataset.imdbRating ? `${button.dataset.imdbRating} / 10` : '']
+  ].filter(([, value]) => value)
+  const metadata = document.getElementById('detailMetadata')
+  values.forEach(([label, value]) => {
+    const item = document.createElement('div')
+    item.className = 'detail-metadata-item'
+    const term = document.createElement('dt')
+    term.textContent = label
+    const description = document.createElement('dd')
+    description.textContent = value
+    item.append(term, description)
+    metadata.appendChild(item)
+  })
+
+  const people = document.getElementById('detailPeople')
+  const peopleSection = document.getElementById('detailPeopleSection')
+  people.replaceChildren()
+  const credits = [
+    ['Rejissyor', button.dataset.director],
+    ['Ssenariy', button.dataset.writer],
+    ['Prodyuser', button.dataset.producer],
+    ['Operator', button.dataset.operator],
+    ['Montajchi', button.dataset.editor],
+    ...String(button.dataset.cast || '').split(/\r?\n|,/).map(name => ['Aktyor', name.trim()])
+  ].filter(([, name]) => name)
+  credits.forEach(([role, name]) => {
+    const item = document.createElement('div')
+    item.className = 'detail-person'
+    const avatar = document.createElement('span')
+    avatar.className = 'detail-person-avatar'
+    avatar.textContent = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toLocaleUpperCase()
+    const text = document.createElement('span')
+    const personName = document.createElement('b')
+    personName.textContent = name
+    const personRole = document.createElement('small')
+    personRole.textContent = role
+    text.append(personName, personRole)
+    item.append(avatar, text)
+    people.appendChild(item)
+  })
+  peopleSection.hidden = credits.length === 0
+
+  const stills = document.getElementById('detailStills')
+  const stillsSection = document.getElementById('detailStillsSection')
+  stills.replaceChildren()
+  const imageUrls = String(button.dataset.screenshots || '').split(/\r?\n/).map(safeImageUrl).filter(Boolean)
+  imageUrls.forEach((url, index) => {
+    const image = document.createElement('img')
+    image.src = url
+    image.alt = `Film lavhasi ${index + 1}`
+    image.loading = 'lazy'
+    image.addEventListener('error', () => image.remove(), {once: true})
+    stills.appendChild(image)
+  })
+  stillsSection.hidden = imageUrls.length === 0
+}
+
+const recommendationFilters = {player: 'all', detail: 'all'}
+const recommendationPageSize = 6
+let watchRecommendationSourceId = ''
+let detailRecommendationSourceId = ''
+let detailRecommendationPage = 1
+
+function renderRecommendationPagination(containerId, itemCount, currentPage, onPageChange) {
+  const container = document.getElementById(containerId)
+  if (!container) return
+  const pageCount = Math.ceil(itemCount / recommendationPageSize)
+  container.replaceChildren()
+  container.hidden = !window.matchMedia('(max-width: 600px)').matches || pageCount === 0
+  if (container.hidden) return
+  for (let page = 1; page <= pageCount; page += 1) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = String(page)
+    button.setAttribute('aria-label', `Sahifa ${page}`)
+    if (page === currentPage) {
+      button.classList.add('active')
+      button.setAttribute('aria-current', 'page')
+    }
+    button.addEventListener('click', () => onPageChange(page))
+    container.appendChild(button)
+  }
+}
+
+function renderDetailRecommendations(sourceId) {
+  const rail = document.getElementById('relatedGrid')
+  const moreGrid = document.getElementById('detailMoreGrid')
+  detailRecommendationSourceId = sourceId
+  rail.replaceChildren()
+  if (moreGrid) moreGrid.replaceChildren()
+  const source = recommendationItems.find(item => item.id === sourceId)
+  const sourceGenres = normalizeGenres(source?.genre)
+  const candidates = filterContentByViewerAge(recommendationItems).filter(item =>
+    item.id !== sourceId && (!source?.type || item.type === source.type)
+  )
+  const matchingItems = sourceGenres.length
+    ? candidates.filter(item => hasSharedGenre(sourceGenres, normalizeGenres(item.genre)))
+    : candidates
+  const items = matchingItems.sort((left, right) =>
+      (right.views_count || 0) - (left.views_count || 0) ||
+      String(left.title || '').localeCompare(String(right.title || ''))
+  )
+  const pageCount = Math.max(1, Math.ceil(items.length / recommendationPageSize))
+  detailRecommendationPage = Math.min(detailRecommendationPage, pageCount)
+  const addCard = (item, grid) => {
+    const card = createSearchCard(item)
+    grid.appendChild(card)
+  }
+  if (window.matchMedia('(max-width: 600px)').matches) {
+    const start = (detailRecommendationPage - 1) * recommendationPageSize
+    items.slice(start, start + recommendationPageSize).forEach(item => addCard(item, rail))
+    const pagination = document.getElementById('detailRecommendationPagination')
+    if (pagination) pagination.replaceChildren()
+  } else {
+    items.slice(0, 6).forEach(item => addCard(item, rail))
+    if (moreGrid) moreGrid.replaceChildren()
+  }
+  const typeName = recommendationTypeName(source?.type)
+  document.getElementById('relatedTitle').textContent = `O‘xshash ${typeName}`
+  if (document.getElementById('detailMoreTitle')) document.getElementById('detailMoreTitle').hidden = true
+  if (!items.length) {
+    const empty = document.createElement('p')
+    empty.className = 'detail-related-empty'
+    empty.textContent = sourceGenres.length
+      ? `${source.genre} janrida hozircha o‘xshash video yo‘q.`
+      : 'O‘xshash video topilmadi.'
+    rail.appendChild(empty)
+  }
+}
+
+const relatedGenreAliases = new Map(Object.entries({
+    action: ['action', 'otishma', 'jangari', 'боевик'],
+    adventure: ['adventure', 'sarguzasht', 'приключения'],
+    comedy: ['comedy', 'komediya', 'комедия'],
+    drama: ['drama', 'dorama', 'драма'],
+    horror: ['horror', 'qo‘rqinchli', "qo'rqinchli", 'ужасы'],
+    romance: ['romance', 'romantik', 'melodrama', 'мелодрама'],
+    crime: ['crime', 'jinoyat', 'криминал'],
+    fantasy: ['fantasy', 'fantastika', 'фэнтези'],
+    thriller: ['thriller', 'triller', 'триллер'],
+    animation: ['animation', 'anime', 'multfilm', 'мультфильм']
+  }).flatMap(([canonical, names]) => names.map(name => [name, canonical])))
+
+function normalizeGenres(value) {
+  return String(value || '').toLocaleLowerCase()
+    .split(/[,\u00b7/|]+/)
+    .map(genre => genre.replace(/[()[\]]/g, '').trim())
+    .filter(Boolean)
+    .map(genre => relatedGenreAliases.get(genre) || genre)
+}
+
+function hasSharedGenre(sourceGenres, candidateGenres) {
+  return candidateGenres.some(genre => sourceGenres.some(sourceGenre =>
+    genre === sourceGenre || genre.includes(sourceGenre) || sourceGenre.includes(genre)
+  ))
+}
+
+function recommendationTypeName(type) {
+  return ({movie: 'kinolar', serial: 'seriallar', anime: 'animelar'})[type] || 'videolar'
+}
+
+function buildRelatedContent(sourceButton) {
+  recommendationFilters.detail = sourceButton.dataset.contentType || 'all'
+  detailRecommendationPage = 1
+  renderDetailRecommendations(sourceButton.dataset.contentId)
 }
 
 function contentTrigger(item) {
   const trigger = document.createElement('button')
-  trigger.className = 'poster'
+  trigger.className = 'poster video-card'
   trigger.dataset.player = item.title || ''
   trigger.dataset.video = item.video_url || ''
+  trigger.dataset.poster = item.poster || ''
   trigger.dataset.genre = item.genre || item.type || ''
   trigger.dataset.summary = item.summary || ''
   trigger.dataset.language = item.language || ''
   trigger.dataset.year = item.year || ''
   trigger.dataset.contentId = item.id || ''
   trigger.dataset.contentType = item.type || 'movie'
+  trigger.dataset.catalogCode = item.catalog_code || ''
+  ;[
+    ['originalTitle', 'original_title'],
+    ['russianTitle', 'russian_title'],
+    ['country', 'country'],
+    ['releaseDate', 'release_date'],
+    ['worldPremiere', 'world_premiere'],
+    ['duration', 'duration'],
+    ['director', 'director'],
+    ['writer', 'writer'],
+    ['producer', 'producer'],
+    ['operator', 'operator'],
+    ['editor', 'editor'],
+    ['cast', 'cast'],
+    ['screenshots', 'screenshots'],
+    ['backdrop', 'backdrop'],
+    ['downloadUrl', 'download_url'],
+    ['telegramDownloadUrl', 'telegram_download_url'],
+    ['googlePlayUrl', 'google_play_url'],
+    ['appStoreUrl', 'app_store_url'],
+    ['kpRating', 'kp_rating'],
+    ['imdbRating', 'imdb_rating']
+  ].forEach(([datasetKey, itemKey]) => {
+    trigger.dataset[datasetKey] = item[itemKey] || ''
+  })
+  applyContentAge(trigger, item.min_age)
   const image = document.createElement('img')
   if (item.poster) {
     image.src = item.poster
@@ -512,7 +1249,7 @@ function getYouTubeEmbedUrl(rawUrl) {
       videoId = url.pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]+)/)?.[1] || ''
     }
     if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return ''
-    return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&controls=1&rel=0&playsinline=1`
+    return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&controls=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`
   } catch (error) {
     return ''
   }
@@ -520,10 +1257,12 @@ function getYouTubeEmbedUrl(rawUrl) {
 
 function initializePremiereCarousel() {
   const dataElement = document.getElementById('premiereData')
-  const slideElement = document.getElementById('premiereSlide')
-  if (!dataElement || !slideElement) return
+  const track = document.getElementById('premiereTrack')
+  if (!dataElement || !track) return
   const carouselElement = document.getElementById('premiereCarousel')
-  const carouselInterval = Math.max(10, Number(carouselElement?.dataset.carouselInterval || 10)) * 1000
+  const carouselInterval = Math.max(2, Number(carouselElement?.dataset.carouselInterval || 2)) * 1000
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  carouselElement?.style.setProperty('--premiere-interval', `${carouselInterval}ms`)
 
   let premieres = []
   try {
@@ -531,44 +1270,91 @@ function initializePremiereCarousel() {
   } catch (error) {
     console.error('Premyera ma’lumotlarini o‘qib bo‘lmadi.', error)
   }
-  if (!premieres.length) return
+  premieres = premieres.filter(item => isContentAllowedForAge(item.min_age))
+  if (!premieres.length) {
+    if (carouselElement) carouselElement.hidden = true
+    return
+  }
 
   const dots = document.getElementById('premiereDots')
   let activeIndex = 0
   let intervalId
 
-  const render = () => {
-    const item = premieres[activeIndex]
-    const trigger = contentTrigger(item)
-    const image = document.createElement('img')
-    image.className = 'premiere-backdrop'
-    image.alt = ''
-    if (item.poster) image.src = item.poster
-    slideElement.classList.toggle('no-poster', !item.poster)
-    const overlay = document.createElement('div')
-    overlay.className = 'hero-overlay'
-    const content = document.createElement('div')
-    content.className = 'hero-content'
-    const label = document.createElement('p')
-    label.textContent = `${String(item.type || 'movie').toUpperCase()} · ${item.year || 'KINOON'}`
-    const title = document.createElement('h1')
-    title.textContent = item.title || 'Premyera'
-    const subtitle = document.createElement('h3')
-    subtitle.textContent = `${item.genre || 'Yangi kontent'} · KINOON premyerasi`
-    const actions = document.createElement('div')
-    actions.className = 'hero-buttons'
-    const play = document.createElement('button')
-    play.className = 'play'
-    play.textContent = '▶ Tomosha qilish'
-    play.addEventListener('click', () => openContentDetail(trigger))
-    const details = document.createElement('button')
-    details.className = 'details'
-    details.textContent = 'ⓘ Batafsil'
-    details.addEventListener('click', () => openContentDetail(trigger))
-    actions.append(play, details)
-    content.append(label, title, subtitle, actions)
-    slideElement.replaceChildren(image, overlay, content)
+  const directionTo = index => {
+    const forwardDistance = (index - activeIndex + premieres.length) % premieres.length
+    return forwardDistance === 0 ? 0 : forwardDistance <= premieres.length / 2 ? 1 : -1
+  }
 
+  const render = (direction = 0) => {
+    const makeCard = (index, position) => {
+      const item = premieres[index]
+      const card = document.createElement('button')
+      card.type = 'button'
+      card.className = `premiere-card ${position}`
+      if (direction) card.classList.add(direction > 0 ? 'slide-from-next' : 'slide-from-prev')
+      card.setAttribute('aria-label', `${item.title || 'Premyera'} — ${position === 'active' ? 'tomosha qilish' : 'karuselga tanlash'}`)
+      if (!item.poster) card.classList.add('no-poster')
+
+      if (item.poster) {
+        const image = document.createElement('img')
+        image.className = 'premiere-card-image'
+        image.src = item.poster
+        image.alt = ''
+        image.loading = 'eager'
+        card.appendChild(image)
+      }
+
+      const shade = document.createElement('span')
+      shade.className = 'premiere-card-shade'
+      shade.setAttribute('aria-hidden', 'true')
+
+      const badges = document.createElement('span')
+      badges.className = 'premiere-card-badges'
+      if (item.rating_average) {
+        const rating = document.createElement('span')
+        rating.className = 'premiere-rating'
+        rating.textContent = `KP ${Number(item.rating_average).toFixed(1)}`
+        badges.appendChild(rating)
+      }
+      const type = document.createElement('span')
+      type.className = 'premiere-type'
+      type.textContent = ({movie: 'KINO', serial: 'SERIAL', anime: 'ANIME'})[item.type] || 'KINO'
+      badges.appendChild(type)
+
+      const info = document.createElement('span')
+      info.className = 'premiere-card-info'
+      const title = document.createElement('strong')
+      title.textContent = item.title || 'Premyera'
+      const meta = document.createElement('small')
+      meta.textContent = [item.year, item.genre].filter(Boolean).join(' · ')
+      info.append(title, meta)
+
+      const play = document.createElement('span')
+      play.className = 'premiere-play'
+      play.textContent = '▶'
+      play.setAttribute('aria-hidden', 'true')
+      card.append(shade, badges, info, play)
+      card.addEventListener('click', () => {
+        if (index !== activeIndex) {
+          const direction = directionTo(index)
+          activeIndex = index
+          render(direction)
+          restartTimer()
+          return
+        }
+        openSelectedVideo(contentTrigger(item))
+      })
+      return card
+    }
+
+    const cards = premieres.length > 1
+      ? [
+          makeCard((activeIndex - 1 + premieres.length) % premieres.length, 'previous'),
+          makeCard(activeIndex, 'active'),
+          makeCard((activeIndex + 1) % premieres.length, 'next')
+        ]
+      : [makeCard(activeIndex, 'active')]
+    track.replaceChildren(...cards)
     dots.querySelectorAll('button').forEach((button, index) => {
       button.classList.toggle('active', index === activeIndex)
       button.setAttribute('aria-current', index === activeIndex ? 'true' : 'false')
@@ -580,8 +1366,9 @@ function initializePremiereCarousel() {
     dot.type = 'button'
     dot.setAttribute('aria-label', `Premyera ${index + 1}`)
     dot.addEventListener('click', () => {
+      const direction = directionTo(index)
       activeIndex = index
-      render()
+      render(direction)
       restartTimer()
     })
     dots.appendChild(dot)
@@ -589,15 +1376,15 @@ function initializePremiereCarousel() {
 
   const change = direction => {
     activeIndex = (activeIndex + direction + premieres.length) % premieres.length
-    render()
+    render(direction)
     restartTimer()
   }
   const restartTimer = () => {
     window.clearInterval(intervalId)
-    if (premieres.length > 1) {
+    if (premieres.length > 1 && !reduceMotion) {
       intervalId = window.setInterval(() => {
         activeIndex = (activeIndex + 1) % premieres.length
-        render()
+        render(1)
       }, carouselInterval)
     }
   }
@@ -609,7 +1396,172 @@ function initializePremiereCarousel() {
 
 initializePremiereCarousel()
 
-async function playContent(title, url, contentId, poster = '') {
+function renderWatchTelegramBanner(content) {
+  const section = document.getElementById('watchTelegramBanner')
+  const link = document.getElementById('watchTelegramLink')
+  if (!section || !link) return
+
+  const telegramUrl = String(content?.dataset.telegramDownloadUrl || '').trim()
+  const downloadUrl = String(content?.dataset.downloadUrl || '').trim()
+  const url = telegramUrl || downloadUrl
+  if (!/^https?:\/\//i.test(url)) {
+    section.hidden = true
+    link.removeAttribute('href')
+    return
+  }
+
+  link.href = url
+  link.textContent = telegramUrl ? 'Telegramga ulash' : 'Yuklab olish'
+  section.hidden = false
+}
+
+function renderWatchContentDetails(content) {
+  const section = document.getElementById('watchContentDetails')
+  const metadata = document.getElementById('watchMetadata')
+  const stillsSection = document.getElementById('watchStillsSection')
+  const stills = document.getElementById('watchStills')
+  if (!section || !metadata || !stillsSection || !stills) return
+
+  metadata.replaceChildren()
+  stills.replaceChildren()
+  if (!content) {
+    section.hidden = true
+    stillsSection.hidden = true
+    return
+  }
+
+  const contentTypeName = ({movie: 'Kino', serial: 'Serial', anime: 'Anime'})[content.dataset.contentType] || ''
+  const genre = String(content.dataset.genre || '').trim()
+  const genreName = genre.toLowerCase() === String(content.dataset.contentType || '').toLowerCase() ? '' : genre
+  const values = [
+    ['Kontent turi', contentTypeName],
+    ['Asl nomi', content.dataset.originalTitle],
+    ['Ruscha nomi', content.dataset.russianTitle],
+    ['Chiqqan sana', content.dataset.releaseDate || content.dataset.year],
+    ['Jahon premyerasi', content.dataset.worldPremiere],
+    ['Mamlakat', content.dataset.country],
+    ['Davomiyligi', content.dataset.duration],
+    ['Janr', genreName],
+    ['Til', searchLanguageNames[content.dataset.language] || content.dataset.language],
+    ['Kinopoisk', content.dataset.kpRating ? `${content.dataset.kpRating} / 10` : ''],
+    ['IMDb', content.dataset.imdbRating ? `${content.dataset.imdbRating} / 10` : ''],
+    ['Rejissyor', content.dataset.director],
+    ['Ssenariy', content.dataset.writer],
+    ['Prodyuser', content.dataset.producer],
+    ['Operator', content.dataset.operator],
+    ['Montajchi', content.dataset.editor],
+    ['Aktyorlar', String(content.dataset.cast || '').split(/\r?\n|,/).map(name => name.trim()).filter(Boolean).join(', ')]
+  ].filter(([, value]) => value)
+
+  values.forEach(([label, value]) => {
+    const item = document.createElement('div')
+    item.className = 'watch-metadata-item'
+    const term = document.createElement('dt')
+    term.textContent = label
+    const description = document.createElement('dd')
+    description.textContent = value
+    item.append(term, description)
+    metadata.appendChild(item)
+  })
+
+  String(content.dataset.screenshots || '').split(/\r?\n/).map(safeImageUrl).filter(Boolean).forEach((url, index) => {
+    const image = document.createElement('img')
+    image.src = url
+    image.alt = `Video lavhasi ${index + 1}`
+    image.loading = 'lazy'
+    image.addEventListener('error', () => image.remove(), {once: true})
+    stills.appendChild(image)
+  })
+
+  stillsSection.hidden = stills.childElementCount === 0
+  section.hidden = values.length === 0 && stills.childElementCount === 0
+}
+
+async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
+  const sidebar = document.getElementById('watchSidebar')
+  const title = document.getElementById('watchEpisodeTitle')
+  const currentLabel = document.getElementById('watchCurrentEpisode')
+  const nextButton = document.getElementById('watchNextEpisode')
+  const list = document.getElementById('watchEpisodes')
+  const message = document.getElementById('watchEpisodesMessage')
+  if (!sidebar || !title || !currentLabel || !nextButton || !list || !message) return
+
+  list.replaceChildren()
+  currentLabel.hidden = true
+  nextButton.hidden = true
+  if (!content || !['serial', 'anime'].includes(content.dataset.contentType)) {
+    sidebar.hidden = true
+    return
+  }
+
+  const requestId = ++watchEpisodeRequest
+  sidebar.hidden = false
+  title.textContent = 'Qismlar'
+  message.textContent = 'Qismlar yuklanmoqda…'
+  message.hidden = false
+
+  try {
+    const response = await fetch(`/api/episodes?content_id=${encodeURIComponent(content.dataset.contentId)}`)
+    const data = await response.json()
+    if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
+    if (requestId !== watchEpisodeRequest || window.currentContentId !== content.dataset.contentId) return
+
+    const episodes = (data.episodes || []).filter(episode => episode.video_url)
+    const currentIndex = episodes.findIndex(episode =>
+      (currentEpisodeId && String(episode.id) === String(currentEpisodeId)) ||
+      (!currentEpisodeId && currentVideoUrl && episode.video_url === currentVideoUrl)
+    )
+    const currentEpisode = currentIndex >= 0 ? episodes[currentIndex] : null
+    if (currentEpisode) {
+      currentLabel.textContent = `Ijro etilmoqda · ${currentEpisode.season}-mavsum · ${currentEpisode.episode_number}-qism`
+    }
+
+    if (!episodes.length) {
+      message.textContent = 'Qismlar tez kunda qo‘shiladi.'
+      message.hidden = false
+      return
+    }
+
+    const nextEpisode = episodes[currentIndex >= 0 ? currentIndex + 1 : 0]
+    if (nextEpisode) {
+      message.hidden = true
+      nextButton.hidden = false
+      nextButton.onclick = () => {
+        activeWatchContent = content
+        playContent(content.dataset.player || 'Video', nextEpisode.video_url, content.dataset.contentId, safeImageUrl(content.dataset.poster), nextEpisode.id)
+      }
+    } else {
+      message.textContent = 'Keyingi qismlar tez kunda qo‘shiladi.'
+      message.hidden = false
+    }
+
+    episodes.forEach(episode => {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'watch-episode'
+      const isCurrentEpisode = currentEpisode && String(episode.id) === String(currentEpisode.id)
+      if (isCurrentEpisode) item.classList.add('active')
+      item.setAttribute('aria-pressed', String(Boolean(isCurrentEpisode)))
+      const copy = document.createElement('span')
+      copy.className = 'watch-episode-copy'
+      const episodeTitle = document.createElement('b')
+      episodeTitle.textContent = `${episode.episode_number}-qism`
+      copy.append(episodeTitle)
+      item.appendChild(copy)
+      item.addEventListener('click', () => {
+        activeWatchContent = content
+        playContent(content.dataset.player || 'Video', episode.video_url, content.dataset.contentId, safeImageUrl(content.dataset.poster), episode.id)
+      })
+      list.appendChild(item)
+    })
+  } catch (error) {
+    if (requestId !== watchEpisodeRequest) return
+    message.textContent = error.message || 'Qismlarni yuklab bo‘lmadi.'
+    message.hidden = false
+  }
+}
+
+async function playContent(title, url, contentId, poster = '', episodeId = '') {
   if (!url) {
     const message = document.getElementById('detailPlaybackMessage')
     message.textContent = 'Bu kontent uchun video URL kiritilmagan. Admin paneldagi kontent sozlamasidan video manbasini qo‘shing.'
@@ -619,7 +1571,39 @@ async function playContent(title, url, contentId, poster = '') {
 
   anonymousPlaybackStartedAt = isAuthenticated ? 0 : Date.now()
   anonymousPlaybackQualified = false
+  const watchContent = activeWatchContent?.dataset.contentId === contentId
+    ? activeWatchContent
+    : [...document.querySelectorAll('[data-player][data-content-id]')].find(item => item.dataset.contentId === contentId) || null
+  const contentTypeName = ({movie: 'Kino', serial: 'Serial', anime: 'Anime'})[watchContent?.dataset.contentType] || 'Video'
+  const genre = String(watchContent?.dataset.genre || '').trim()
+  const genreName = genre.toLowerCase() === String(watchContent?.dataset.contentType || '').toLowerCase()
+    ? contentTypeName
+    : genre
+  const videoSummary = String(watchContent?.dataset.summary || '').trim()
+  if (watchContent && contentId) {
+    const watchHash = `#watch/${encodeURIComponent(contentId)}`
+    if (location.hash !== watchHash) {
+      history.replaceState(history.state, '', watchHash)
+    }
+  }
   document.getElementById('playerTitle').textContent = title
+  document.getElementById('watchVideoTitle').textContent = title
+  document.getElementById('watchVideoSummary').textContent = videoSummary ||
+    (watchContent ? `${contentTypeName} haqida qo‘shimcha ma’lumot kiritilmagan.` : '')
+  document.getElementById('watchVideoMeta').textContent = watchContent
+    ? [
+        genreName || contentTypeName,
+        watchContent.dataset.year,
+        searchLanguageNames[watchContent.dataset.language] || watchContent.dataset.language
+      ].filter(Boolean).join(' · ')
+    : ''
+  document.getElementById('watchInfo').hidden = !watchContent
+  document.getElementById('watchSimilarSection').hidden = !watchContent
+  document.querySelector('.player-comments').hidden = !watchContent
+  renderWatchTelegramBanner(watchContent)
+  renderWatchContentDetails(watchContent)
+  renderWatchEpisodes(watchContent, episodeId, url)
+  if (watchContent) buildWatchRecommendations(watchContent)
   const video = document.getElementById('videoPlayer')
   const embedHost = document.getElementById('videoEmbedHost')
   const qualitySelect = document.getElementById('qualitySelect')
@@ -632,13 +1616,15 @@ async function playContent(title, url, contentId, poster = '') {
   if (poster) video.poster = poster
   else video.removeAttribute('poster')
   window.currentContentId = contentId
+  window.currentVideoId = episodeId || contentId
   if (contentId) {
+    loadVideoReactions(window.currentVideoId)
     fetch('/api/view', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({content_id: contentId})
     })
-    loadComments(contentId)
+    loadComments(contentId, window.currentVideoId)
   }
   video.pause()
   if (hlsInstance) {
@@ -646,11 +1632,19 @@ async function playContent(title, url, contentId, poster = '') {
     hlsInstance = null
   }
   embedHost.replaceChildren()
+  youtubeEmbedFrame = null
+  youtubePlayerPaused = false
   embedHost.hidden = true
   video.hidden = false
   video.removeAttribute('src')
   video.load()
+  playerPanel.scrollTop = 0
   playerModal.hidden = false
+  requestAnimationFrame(() => updateWatchSimilarCarousel())
+  document.getElementById('videoTapZone').hidden = false
+  document.getElementById('videoTouchControls').hidden = false
+  syncTouchPlayIcon()
+  syncTouchMuteIcon()
   if (embedUrl) {
     video.hidden = true
     const frame = document.createElement('iframe')
@@ -660,6 +1654,9 @@ async function playContent(title, url, contentId, poster = '') {
     frame.allowFullscreen = true
     frame.referrerPolicy = 'strict-origin-when-cross-origin'
     embedHost.appendChild(frame)
+    youtubeEmbedFrame = frame
+    youtubePlayerPaused = false
+    youtubePlayerMuted = false
     embedHost.hidden = false
   } else if (url.toLowerCase().includes('.m3u8') && window.Hls?.isSupported()) {
     hlsInstance = new Hls({
@@ -679,6 +1676,9 @@ async function playContent(title, url, contentId, poster = '') {
   } else {
     video.src = url
   }
+  requestAnimationFrame(() => {
+    playerPanel.scrollTop = 0
+  })
   if (embedUrl) return
   if (hlsInstance && url.toLowerCase().includes('.m3u8')) return
   video.play().catch(() => {
@@ -688,8 +1688,20 @@ async function playContent(title, url, contentId, poster = '') {
   })
 }
 
-document.getElementById('detailPlay').addEventListener('click', () => {
-  if (detailPlayback) detailPlayback()
+document.getElementById('detailPlay').addEventListener('click', startDetailPlayback)
+document.getElementById('detailInlineStart')?.addEventListener('click', startDetailPlayback)
+document.getElementById('detailDownloadAction')?.addEventListener('click', () => {
+  document.getElementById('detailDownloadSection').scrollIntoView({behavior: 'smooth', block: 'center'})
+})
+document.getElementById('detailInlineVideo')?.addEventListener('error', () => {
+  const video = document.getElementById('detailInlineVideo')
+  if (!video.currentSrc) return
+  const message = document.getElementById('detailInlineMessage')
+  message.textContent = 'Video ochilmadi. Video havolasi yoki manba formati noto‘g‘ri bo‘lishi mumkin.'
+  message.hidden = false
+})
+document.getElementById('detailInlineVideo')?.addEventListener('canplay', () => {
+  document.getElementById('detailInlineMessage').hidden = true
 })
 
 document.getElementById('videoPlayer').addEventListener('error', () => {
@@ -720,9 +1732,9 @@ document.addEventListener('error', event => {
     image.closest('.detail-video-wrap')?.classList.add('no-poster')
     return
   }
-  if (image.classList.contains('premiere-backdrop')) {
+  if (image.classList.contains('premiere-card-image')) {
     image.remove()
-    document.getElementById('premiereSlide')?.classList.add('no-poster')
+    image.closest('.premiere-card')?.classList.add('no-poster')
     return
   }
   const card = image.closest('.poster')
@@ -735,7 +1747,9 @@ document.addEventListener('error', event => {
 }, true)
 
 document.getElementById('closeDetail').addEventListener('click', () => {
+  resetDetailInlinePlayer()
   document.getElementById('detailModal').hidden = true
+  if (siteFooter?.parentNode === document.querySelector('.detail-panel')) restoreSiteFooter()
   document.body.style.overflow = ''
   if (location.hash.startsWith('#watch/')) location.hash = contentReturnHash
 })
@@ -743,8 +1757,29 @@ document.getElementById('closeDetail').addEventListener('click', () => {
 document.getElementById('detailModal').addEventListener('click', event => {
   if (event.target === event.currentTarget) document.getElementById('closeDetail').click()
 })
-document.getElementById('closePlayer').addEventListener('click', () => {
-  const promptForRegistration = !isAuthenticated
+document.querySelectorAll('.brand-home').forEach(logo => {
+  logo.addEventListener('click', event => {
+    event.preventDefault()
+    anonymousPlaybackStartedAt = 0
+    anonymousPlaybackQualified = false
+    if (!playerModal.hidden) document.getElementById('closePlayer').click()
+    document.getElementById('detailModal').hidden = true
+    while (siteFooter?.parentNode !== siteFooterHome.parentNode && siteFooterPositions.length) {
+      restoreSiteFooter()
+    }
+    document.getElementById('authModal').hidden = true
+    document.getElementById('profilePanel').hidden = true
+    document.body.style.overflow = ''
+    if (location.hash !== '#home') location.hash = 'home'
+    else {
+      showPublicView('home')
+      window.scrollTo({top: 0, behavior: 'smooth'})
+    }
+  })
+})
+function stopWatchPlayer(allowRegistrationPrompt = true) {
+  const promptForRegistration = allowRegistrationPrompt
+    && !isAuthenticated
     && anonymousPlaybackStartedAt
     && !registrationPromptShown
     && (anonymousPlaybackQualified || Date.now() - anonymousPlaybackStartedAt >= 30000)
@@ -763,13 +1798,19 @@ document.getElementById('closePlayer').addEventListener('click', () => {
   document.getElementById('videoEmbedHost').hidden = true
   document.getElementById('playerMessage').hidden = true
   playerModal.hidden = true
+  restoreSiteFooter()
+  document.getElementById('videoTapZone').hidden = true
+  document.getElementById('videoTouchControls').hidden = true
+  youtubeEmbedFrame = null
   anonymousPlaybackStartedAt = 0
   anonymousPlaybackQualified = false
   if (promptForRegistration) {
     registrationPromptShown = true
     openAuthModal(true)
   }
-})
+}
+
+document.getElementById('closePlayer').addEventListener('click', () => stopWatchPlayer())
 
 async function togglePlayerFullscreen() {
   const player = document.querySelector('.player-modal')
@@ -788,56 +1829,96 @@ async function togglePlayerFullscreen() {
 }
 
 document.getElementById('expandPlayer').addEventListener('click', togglePlayerFullscreen)
-document.getElementById('mobileExpandPlayer')?.addEventListener('click', togglePlayerFullscreen)
-
 const playerVideo = document.getElementById('videoPlayer')
-const mobilePlayerControls = document.getElementById('mobilePlayerControls')
-const playerVolume = document.getElementById('playerVolume')
-const playerMute = document.getElementById('playerMute')
-const mobilePlayerMedia = window.matchMedia('(max-width: 600px)')
+let youtubePlayerPaused = false
+let youtubePlayerMuted = false
+let youtubeEmbedFrame = null
 
-function updateMobilePlayerControls() {
-  if (!mobilePlayerControls) return
-  const isMobile = mobilePlayerMedia.matches
-  playerVideo.controls = !isMobile
-  mobilePlayerControls.hidden = !isMobile
+function sendYouTubeCommand(func, args = '') {
+  if (!youtubeEmbedFrame?.contentWindow) return
+  youtubeEmbedFrame.contentWindow.postMessage(JSON.stringify({
+    event: 'command',
+    func,
+    args
+  }), '*')
+}
+
+function syncTouchPlayIcon() {
+  const isPaused = youtubeEmbedFrame
+    ? youtubePlayerPaused
+    : playerVideo.paused
+  const icon = isPaused ? '▶' : 'Ⅱ'
+  const button = document.getElementById('videoTouchPlay')
+  const tapIcon = document.getElementById('videoTapIcon')
+  if (button) button.textContent = icon
+  if (tapIcon) tapIcon.textContent = icon
+}
+
+function toggleActiveVideo() {
+  if (youtubeEmbedFrame) {
+    youtubePlayerPaused = !youtubePlayerPaused
+    sendYouTubeCommand(youtubePlayerPaused ? 'pauseVideo' : 'playVideo')
+  } else if (playerVideo.paused) {
+    playerVideo.play().catch(() => {})
+  } else {
+    playerVideo.pause()
+  }
+  syncTouchPlayIcon()
+  const tapZone = document.getElementById('videoTapZone')
+  if (tapZone) {
+    tapZone.classList.add('show-icon')
+    window.clearTimeout(tapZone.hideTimer)
+    tapZone.hideTimer = window.setTimeout(() => tapZone.classList.remove('show-icon'), 700)
+  }
+}
+
+function toggleActiveMute() {
+  if (youtubeEmbedFrame) {
+    youtubePlayerMuted = !youtubePlayerMuted
+    sendYouTubeCommand(youtubePlayerMuted ? 'mute' : 'unMute')
+  } else {
+    if (playerVideo.muted || playerVideo.volume === 0) {
+      playerVideo.muted = false
+      if (playerVideo.volume === 0) playerVideo.volume = 0.7
+    } else {
+      playerVideo.muted = true
+    }
+  }
+  syncTouchMuteIcon()
+}
+
+function syncTouchMuteIcon() {
+  const muted = youtubeEmbedFrame
+    ? youtubePlayerMuted
+    : playerVideo.muted || playerVideo.volume === 0
+  const icon = muted ? '🔇' : '🔊'
+  document.getElementById('videoTouchMute')?.replaceChildren(document.createTextNode(icon))
 }
 
 function syncPlayerVolumeControls() {
-  if (!playerVolume || !playerMute) return
-  playerVolume.value = playerVideo.muted ? '0' : String(playerVideo.volume)
   const isMuted = playerVideo.muted || playerVideo.volume === 0
-  playerMute.textContent = isMuted ? '🔇' : '🔊'
-  playerMute.setAttribute('aria-label', isMuted ? 'Ovozni yoqish' : 'Ovozni o‘chirish')
 }
 
-updateMobilePlayerControls()
-if (mobilePlayerControls && mobilePlayerMedia.addEventListener) {
-  mobilePlayerMedia.addEventListener('change', updateMobilePlayerControls)
-} else if (mobilePlayerControls) {
-  mobilePlayerMedia.addListener(updateMobilePlayerControls)
-}
-playerVolume?.addEventListener('input', () => {
-  playerVideo.volume = Number(playerVolume.value)
-  playerVideo.muted = playerVideo.volume === 0
-})
-playerMute?.addEventListener('click', () => {
-  if (playerVideo.muted || playerVideo.volume === 0) {
-    playerVideo.muted = false
-    if (playerVideo.volume === 0) playerVideo.volume = 0.7
-  } else {
-    playerVideo.muted = true
-  }
-})
+playerVideo.controls = true
 playerVideo.addEventListener('volumechange', syncPlayerVolumeControls)
+playerVideo.addEventListener('play', syncTouchPlayIcon)
+playerVideo.addEventListener('pause', syncTouchPlayIcon)
 syncPlayerVolumeControls()
+document.getElementById('videoTapZone')?.addEventListener('click', toggleActiveVideo)
+document.getElementById('videoTouchPlay')?.addEventListener('click', toggleActiveVideo)
+document.getElementById('videoTouchMute')?.addEventListener('click', toggleActiveMute)
+document.getElementById('videoTouchFullscreen')?.addEventListener('click', togglePlayerFullscreen)
 
 document.querySelector('.player-backdrop').addEventListener('click', event => {
   if (event.target === event.currentTarget) document.getElementById('closePlayer').click()
 })
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && footerPanelElement && !footerPanelElement.hidden) {
+  if (event.key === 'Escape' && document.getElementById('kinoonAiModal') && !document.getElementById('kinoonAiModal').hidden) {
+    closeKinoonAi()
+  } else if (event.key === 'Escape' && mobileMenu && !mobileMenu.hidden) {
+    closeMobileMenu()
+  } else if (event.key === 'Escape' && footerPanelElement && !footerPanelElement.hidden) {
     closeFooterPanel()
   } else if (event.key === 'Escape' && !playerModal.hidden && !document.fullscreenElement) {
     document.getElementById('closePlayer').click()
@@ -889,9 +1970,16 @@ function configureHlsQuality(hls) {
 
 document.querySelectorAll('[data-section]').forEach(button => {
   button.addEventListener('click', () => {
+    closeMobileMenu()
     const section = button.dataset.section
     const language = button.dataset.language
-    const route = language ? `#catalog/${language}` : `#${section}`
+    const languageFilteredSections = ['catalog', 'serials', 'anime']
+    if (languageFilteredSections.includes(section)) {
+      catalogGenreFilter = 'all'
+      catalogYearFilter = 'all'
+      catalogLanguageFilter = language || 'all'
+    }
+    const route = language ? `#${section}/${language}` : `#${section}`
     searchInput.value = ''
     clearSearchButton.hidden = true
     searchGrid.replaceChildren()
@@ -900,35 +1988,502 @@ document.querySelectorAll('[data-section]').forEach(button => {
     lastSectionHash = route
     if (location.hash !== route) location.hash = route
     showPublicView(section)
-    if (language) {
-      document.getElementById(`movies-${language}`)?.scrollIntoView({behavior: 'smooth'})
-    }
   })
 })
 
 let lastPublicSection = 'home'
 let lastSectionHash = '#home'
+let mobileSearchPanelOpen = false
+let mobileSearchReturnSection = 'home'
+let mobileSearchReturnScroll = 0
+let mobileSearchPreviousOverflow = ''
+let mobileSearchCloseTimer
 
-function showPublicView(section) {
-  document.querySelectorAll('.public-view').forEach(view => view.classList.remove('active'))
-  document.querySelectorAll(`.public-view[data-view="${section}"]`).forEach(view => view.classList.add('active'))
+function closeMobileSearchPanel() {
+  if (!mobileSearchPanelOpen) return
+  const searchView = document.getElementById('searchResults')
+  window.clearTimeout(mobileSearchCloseTimer)
+  searchView.classList.remove('is-open')
+  searchView.classList.add('is-closing')
+  searchInput.blur()
+  searchPanelInput.blur()
+  document.body.style.overflow = mobileSearchPreviousOverflow
+  const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 340
+  mobileSearchCloseTimer = window.setTimeout(() => {
+    searchView.classList.remove('active', 'mobile-search-panel', 'is-closing')
+    searchView.removeAttribute('role')
+    searchView.removeAttribute('aria-modal')
+    mobileSearchPanelOpen = false
+    showPublicView(mobileSearchReturnSection, true)
+    window.scrollTo(0, mobileSearchReturnScroll)
+    const route = lastSectionHash || `#${mobileSearchReturnSection}`
+    if (location.hash !== route) history.replaceState(null, '', route)
+  }, delay)
+}
+
+function showPublicView(section, preserveScroll = false) {
+  if (mobileSearchPanelOpen && section !== 'search') {
+    window.clearTimeout(mobileSearchCloseTimer)
+    document.getElementById('searchResults').classList.remove(
+      'active', 'mobile-search-panel', 'is-open', 'is-closing'
+    )
+    mobileSearchPanelOpen = false
+    document.getElementById('searchResults').removeAttribute('role')
+    document.getElementById('searchResults').removeAttribute('aria-modal')
+    document.body.style.overflow = mobileSearchPreviousOverflow
+  }
+  if (section === 'search' && window.matchMedia('(max-width: 600px)').matches) {
+    const searchView = document.getElementById('searchResults')
+    if (!mobileSearchPanelOpen) {
+      mobileSearchReturnSection = lastPublicSection
+      mobileSearchReturnScroll = window.scrollY
+      mobileSearchPreviousOverflow = document.body.style.overflow
+    }
+    window.clearTimeout(mobileSearchCloseTimer)
+    mobileSearchPanelOpen = true
+    document.body.style.overflow = 'hidden'
+    searchPanelInput.value = searchInput.value
+    searchView.setAttribute('role', 'dialog')
+    searchView.setAttribute('aria-modal', 'true')
+    searchView.classList.remove('is-closing')
+    searchView.classList.add('active', 'mobile-search-panel')
+    window.requestAnimationFrame(() => searchView.classList.add('is-open'))
+    document.querySelectorAll('.bottom-nav button').forEach(item => item.classList.remove('active'))
+    document.querySelector('.bottom-nav [data-bottom-action="search"]')?.classList.add('active')
+    return
+  }
+  const activeView = document.querySelector('.public-view.active')
+  const isEnteringSection = !activeView || activeView.dataset.view !== section
+  document.querySelectorAll('.public-view').forEach(view => {
+    view.classList.toggle('active', view.dataset.view === section)
+  })
   if (section !== 'search') lastPublicSection = section
-  document.querySelectorAll('header nav [data-section]').forEach(item => {
-    item.classList.toggle('active', item.dataset.section === section)
+  document.querySelectorAll('header nav [data-section], .desktop-sidebar [data-section]').forEach(item => {
+    const sidebarLanguageMatches = !item.closest('.desktop-sidebar-options') ||
+      !['catalog', 'serials'].includes(section) ||
+      (item.dataset.language || 'all') === catalogLanguageFilter
+    item.classList.toggle('active', item.dataset.section === section && sidebarLanguageMatches)
   })
   document.querySelectorAll('.bottom-nav button').forEach(item => item.classList.remove('active'))
   document.querySelector(`.bottom-nav [data-section="${section}"]`)?.classList.add('active')
+  document.querySelector('.bottom-nav [data-bottom-action="search"]')?.classList.toggle('active', section === 'search')
   if (section === 'tv') loadChannels('uz')
-  window.scrollTo({top: 0, behavior: 'smooth'})
+  if (['catalog', 'serials', 'anime'].includes(section)) renderCatalogView(section)
+  if (section === 'actors') loadActorDirectory()
+  if (!preserveScroll && (section !== 'search' || isEnteringSection)) {
+    window.scrollTo({top: 0, behavior: 'smooth'})
+  }
 }
+
+const actorsGrid = document.getElementById('actorsGrid')
+const actorsSearch = document.getElementById('actorsSearch')
+const actorsRegions = document.getElementById('actorsRegions')
+const actorsStatus = document.getElementById('actorsStatus')
+const actorDetailsModal = document.getElementById('actorDetailsModal')
+let actorDirectory = []
+let actorDirectoryPromise = null
+let actorRegionFilter = 'all'
+let actorPortraitObserver = null
+let activeActorDetailsName = ''
+let actorModalPreviousOverflow = ''
+let actorModalReturnFocus = null
+const actorPortraitCache = new Map()
+const actorPortraitRequests = new Map()
+const actorSummaryCache = new Map()
+const actorSummaryRequests = new Map()
+
+function actorInitials(name) {
+  return name.split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase()
+}
+
+function loadActorDirectory() {
+  if (actorDirectory.length) {
+    renderActorCards()
+    return Promise.resolve()
+  }
+  if (!actorDirectoryPromise) {
+    actorsStatus.textContent = 'Aktyorlar ro‘yxati yuklanmoqda…'
+    actorDirectoryPromise = fetch('/static/actors.json')
+      .then(response => {
+        if (!response.ok) throw new Error(`Ro‘yxatni yuklashda HTTP ${response.status}`)
+        return response.json()
+      })
+      .then(groups => {
+        if (!Array.isArray(groups) || groups.some(group =>
+          typeof group.region !== 'string' || !Array.isArray(group.names)
+        )) throw new Error('Aktyorlar ro‘yxati noto‘g‘ri formatda')
+        const seenNames = new Set()
+        actorDirectory = groups.flatMap(group => group.names
+          .filter(name => typeof name === 'string' && name.trim())
+          .map(name => ({name: name.trim(), region: group.region}))
+          .filter(actor => {
+            const key = actor.name.toLocaleLowerCase()
+            if (seenNames.has(key)) return false
+            seenNames.add(key)
+            return true
+          }))
+          .map((actor, index) => ({...actor, rank: index + 1}))
+        renderActorRegionFilters(groups.map(group => group.region))
+        renderActorCards()
+        actorsStatus.textContent = ''
+      })
+      .catch(error => {
+        actorDirectoryPromise = null
+        actorsStatus.textContent = 'Aktyorlar ro‘yxatini yuklab bo‘lmadi. Sahifani yangilab qayta urinib ko‘ring.'
+        console.error('Aktyorlar ro‘yxati yuklanmadi.', error)
+      })
+  }
+  return actorDirectoryPromise
+}
+
+function renderActorRegionFilters(regions) {
+  const filters = [['all', 'Barchasi'], ...regions.map(region => [region, region])]
+  actorsRegions.replaceChildren(...filters.map(([value, label]) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.dataset.actorRegion = value
+    button.textContent = label
+    button.classList.toggle('active', value === actorRegionFilter)
+    return button
+  }))
+}
+
+function normalizeActorSearch(value) {
+  return value.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+}
+
+function renderActorCards() {
+  const query = normalizeActorSearch(actorsSearch.value.trim())
+  const visibleActors = actorDirectory.filter(actor =>
+    (actorRegionFilter === 'all' || actor.region === actorRegionFilter) &&
+    (!query || normalizeActorSearch(`${actor.name} ${actor.region}`).includes(query))
+  )
+  document.getElementById('actorsTotal').textContent = `Ro‘yxatda ${actorDirectory.length} ta aktyor`
+  document.getElementById('actorsResultCount').textContent = `${visibleActors.length} ta aktyor`
+  if (actorPortraitObserver) actorPortraitObserver.disconnect()
+  actorsGrid.replaceChildren()
+  if (!visibleActors.length) {
+    const empty = document.createElement('p')
+    empty.className = 'actors-empty'
+    empty.textContent = 'Bu qidiruv bo‘yicha aktyor topilmadi.'
+    actorsGrid.appendChild(empty)
+    return
+  }
+  const cards = visibleActors.map(actor => {
+    const card = document.createElement('button')
+    card.type = 'button'
+    card.className = 'actor-card'
+    card.dataset.actorName = actor.name
+    card.setAttribute('aria-label', `${actor.name} — ${actor.region}`)
+
+    const imageWrap = document.createElement('span')
+    imageWrap.className = 'actor-card-image'
+    const placeholder = document.createElement('span')
+    placeholder.className = 'actor-image-placeholder'
+    placeholder.textContent = actorInitials(actor.name)
+    placeholder.setAttribute('aria-hidden', 'true')
+    const image = document.createElement('img')
+    image.alt = `${actor.name} portreti`
+    image.loading = 'lazy'
+    image.hidden = true
+    const rank = document.createElement('span')
+    rank.className = 'actor-rank'
+    rank.textContent = String(actor.rank)
+    imageWrap.append(placeholder, image, rank)
+
+    const info = document.createElement('span')
+    info.className = 'actor-card-info'
+    const name = document.createElement('strong')
+    name.textContent = actor.name
+    const region = document.createElement('small')
+    region.textContent = actor.region
+    info.append(name, region)
+    card.append(imageWrap, info)
+    return card
+  })
+  actorsGrid.replaceChildren(...cards)
+  if (typeof IntersectionObserver === 'function') {
+    actorPortraitObserver = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return
+        actorPortraitObserver.unobserve(entry.target)
+        loadActorCardPortrait(entry.target)
+      })
+    }, {rootMargin: '220px'})
+    cards.forEach(card => actorPortraitObserver.observe(card))
+  } else {
+    cards.slice(0, 12).forEach(loadActorCardPortrait)
+  }
+}
+
+function loadActorCardPortrait(card) {
+  const actor = actorDirectory.find(item => item.name === card.dataset.actorName)
+  if (!actor) return
+  const image = card.querySelector('img')
+  const placeholder = card.querySelector('.actor-image-placeholder')
+  getActorPortrait(actor).then(photo => {
+    if (!card.isConnected) return
+    if (!photo) {
+      placeholder.textContent = `${actorInitials(actor.name)} · Rasm yo‘q`
+      return
+    }
+    setActorPortrait(image, placeholder, photo, actor.name)
+  }).catch(error => {
+    if (card.isConnected) placeholder.textContent = `${actorInitials(actor.name)} · Rasm yuklanmadi`
+    console.error(`"${actor.name}" portreti yuklanmadi.`, error)
+  })
+}
+
+function safeExternalUrl(value, allowedHosts) {
+  if (!value) return ''
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && allowedHosts.includes(url.hostname) ? url.href : ''
+  } catch (error) {
+    return ''
+  }
+}
+
+function metadataText(value) {
+  if (!value) return ''
+  return new DOMParser().parseFromString(value, 'text/html').body.textContent.trim()
+}
+
+function getActorPortrait(actor) {
+  if (actorPortraitCache.has(actor.name)) return Promise.resolve(actorPortraitCache.get(actor.name))
+  if (actorPortraitRequests.has(actor.name)) return actorPortraitRequests.get(actor.name)
+  const params = new URLSearchParams({
+    action: 'query',
+    generator: 'search',
+    gsrsearch: `"${actor.name}" portrait`,
+    gsrnamespace: '6',
+    gsrlimit: '8',
+    prop: 'imageinfo',
+    iiprop: 'url|extmetadata',
+    iiurlwidth: '600',
+    format: 'json',
+    origin: '*'
+  })
+  const request = fetch(`https://commons.wikimedia.org/w/api.php?${params}`)
+    .then(response => {
+      if (!response.ok) throw new Error(`Wikimedia Commons HTTP ${response.status}`)
+      return response.json()
+    })
+    .then(data => {
+      const pages = Object.values(data.query?.pages || {})
+        .sort((left, right) => (left.index || 0) - (right.index || 0))
+      const skippedImageTerms = /poster|drawing|painting|caricature|signature|logo|stamp/i
+      const page = pages.find(candidate => {
+        const info = candidate.imageinfo?.[0]
+        return info?.thumburl &&
+          info.extmetadata?.LicenseShortName?.value &&
+          !skippedImageTerms.test(candidate.title || '')
+      })
+      if (!page) {
+        actorPortraitCache.set(actor.name, null)
+        return null
+      }
+      const info = page.imageinfo[0]
+      const metadata = info.extmetadata || {}
+      const photo = {
+        url: safeExternalUrl(info.thumburl, ['thumb.wikimedia.org', 'upload.wikimedia.org']),
+        pageUrl: safeExternalUrl(info.descriptionurl, ['commons.wikimedia.org']),
+        license: metadataText(metadata.LicenseShortName?.value) || 'Litsenziya',
+        licenseUrl: safeExternalUrl(metadata.LicenseUrl?.value, ['creativecommons.org', 'www.gnu.org']),
+        artist: metadataText(metadata.Artist?.value)
+      }
+      actorPortraitCache.set(actor.name, photo.url ? photo : null)
+      return photo.url ? photo : null
+    })
+    .finally(() => actorPortraitRequests.delete(actor.name))
+  actorPortraitRequests.set(actor.name, request)
+  return request
+}
+
+function setActorPortrait(image, placeholder, photo, name) {
+  image.dataset.actorName = name
+  image.alt = `${name} portreti`
+  image.onload = () => {
+    if (image.dataset.actorName !== name) return
+    image.hidden = false
+    placeholder.hidden = true
+  }
+  image.onerror = () => {
+    if (image.dataset.actorName !== name) return
+    image.hidden = true
+    placeholder.hidden = false
+    placeholder.textContent = `${actorInitials(name)} · Rasm yuklanmadi`
+  }
+  image.src = photo.url
+}
+
+function getActorSummary(actor) {
+  if (actorSummaryCache.has(actor.name)) return Promise.resolve(actorSummaryCache.get(actor.name))
+  if (actorSummaryRequests.has(actor.name)) return actorSummaryRequests.get(actor.name)
+  const request = (async () => {
+    for (const language of ['uz', 'en']) {
+      const title = encodeURIComponent(actor.name.replace(/\s+/g, '_'))
+      const response = await fetch(`https://${language}.wikipedia.org/api/rest_v1/page/summary/${title}`)
+      if (response.status === 404) continue
+      if (!response.ok) throw new Error(`Wikipedia (${language}) HTTP ${response.status}`)
+      const data = await response.json()
+      if (data.extract && data.content_urls?.desktop?.page) {
+        const summary = {
+          extract: data.extract,
+          language,
+          pageUrl: safeExternalUrl(data.content_urls.desktop.page, [`${language}.wikipedia.org`])
+        }
+        actorSummaryCache.set(actor.name, summary)
+        return summary
+      }
+    }
+    actorSummaryCache.set(actor.name, null)
+    return null
+  })().finally(() => actorSummaryRequests.delete(actor.name))
+  actorSummaryRequests.set(actor.name, request)
+  return request
+}
+
+function addActorAttribution(container, label, href, linkText) {
+  container.replaceChildren(document.createTextNode(`${label} `))
+  if (!href) {
+    container.append(document.createTextNode(linkText))
+    return
+  }
+  const link = document.createElement('a')
+  link.href = href
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.textContent = linkText
+  container.append(link)
+}
+
+function closeActorDetails() {
+  if (actorDetailsModal.hidden) return
+  actorDetailsModal.hidden = true
+  activeActorDetailsName = ''
+  document.body.style.overflow = actorModalPreviousOverflow
+  if (actorModalReturnFocus?.isConnected) actorModalReturnFocus.focus()
+  actorModalReturnFocus = null
+}
+
+function openActorDetails(actor) {
+  actorModalReturnFocus = document.activeElement
+  activeActorDetailsName = actor.name
+  actorModalPreviousOverflow = document.body.style.overflow
+  actorDetailsModal.hidden = false
+  document.body.style.overflow = 'hidden'
+  document.getElementById('closeActorDetails').focus()
+  document.getElementById('actorDetailsName').textContent = actor.name
+  document.getElementById('actorDetailsRegion').textContent = actor.region
+  const biography = document.getElementById('actorBiography')
+  const bioStatus = document.getElementById('actorBioStatus')
+  const bioAttribution = document.getElementById('actorBioAttribution')
+  const photoCredit = document.getElementById('actorPhotoCredit')
+  const detailsImage = document.getElementById('actorDetailsImage')
+  const detailsPlaceholder = document.getElementById('actorDetailsPlaceholder')
+  detailsImage.dataset.actorName = actor.name
+  detailsImage.hidden = true
+  detailsPlaceholder.hidden = false
+  detailsPlaceholder.textContent = actorInitials(actor.name)
+  biography.textContent = ''
+  bioAttribution.replaceChildren()
+  photoCredit.replaceChildren()
+  bioStatus.textContent = 'Tarjimai hol yuklanmoqda…'
+
+  getActorSummary(actor).then(summary => {
+    if (activeActorDetailsName !== actor.name) return
+    if (!summary) {
+      bioStatus.textContent = 'Wikipedia’da tarjimai hol topilmadi.'
+      return
+    }
+    biography.textContent = summary.extract
+    bioStatus.textContent = ''
+    addActorAttribution(
+      bioAttribution,
+      'Matn manbasi:',
+      summary.pageUrl,
+      `Wikipedia (${summary.language.toUpperCase()})`
+    )
+    const license = document.createElement('a')
+    license.href = 'https://creativecommons.org/licenses/by-sa/4.0/'
+    license.target = '_blank'
+    license.rel = 'noopener noreferrer'
+    license.textContent = 'CC BY-SA'
+    bioAttribution.append(document.createTextNode(' · '), license)
+  }).catch(error => {
+    if (activeActorDetailsName === actor.name) bioStatus.textContent = 'Tarjimai holni hozircha yuklab bo‘lmadi.'
+    console.error(`"${actor.name}" tarjimai holi yuklanmadi.`, error)
+  })
+
+  getActorPortrait(actor).then(photo => {
+    if (activeActorDetailsName !== actor.name) return
+    if (!photo) {
+      photoCredit.textContent = 'Wikimedia Commons’da erkin litsenziyali portret topilmadi.'
+      return
+    }
+    setActorPortrait(detailsImage, detailsPlaceholder, photo, actor.name)
+    addActorAttribution(photoCredit, 'Rasm manbasi:', photo.pageUrl, 'Wikimedia Commons')
+    if (photo.artist) photoCredit.append(document.createTextNode(` · Muallif: ${photo.artist}`))
+    photoCredit.append(document.createTextNode(' · Litsenziya: '))
+    if (photo.licenseUrl) {
+      const licenseLink = document.createElement('a')
+      licenseLink.href = photo.licenseUrl
+      licenseLink.target = '_blank'
+      licenseLink.rel = 'noopener noreferrer'
+      licenseLink.textContent = photo.license
+      photoCredit.append(licenseLink)
+    } else {
+      photoCredit.append(document.createTextNode(photo.license))
+    }
+  }).catch(error => {
+    if (activeActorDetailsName === actor.name) {
+      photoCredit.textContent = 'Portretni hozircha yuklab bo‘lmadi.'
+    }
+    console.error(`"${actor.name}" portreti yuklanmadi.`, error)
+  })
+}
+
+actorsSearch.addEventListener('input', renderActorCards)
+actorsRegions.addEventListener('click', event => {
+  const button = event.target.closest('[data-actor-region]')
+  if (!button) return
+  actorRegionFilter = button.dataset.actorRegion
+  actorsRegions.querySelectorAll('[data-actor-region]').forEach(item => {
+    item.classList.toggle('active', item === button)
+  })
+  renderActorCards()
+})
+actorsGrid.addEventListener('click', event => {
+  const card = event.target.closest('[data-actor-name]')
+  if (!card) return
+  const actor = actorDirectory.find(item => item.name === card.dataset.actorName)
+  if (actor) openActorDetails(actor)
+})
+document.getElementById('closeActorDetails').addEventListener('click', closeActorDetails)
+actorDetailsModal.addEventListener('click', event => {
+  if (event.target === actorDetailsModal) closeActorDetails()
+})
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeActorDetails()
+})
 
 const searchInput = document.getElementById('catalogSearch')
 const searchForm = document.getElementById('searchForm')
+const searchPanelInput = document.getElementById('searchPanelInput')
+const searchPanelForm = document.getElementById('searchPanelForm')
 const clearSearchButton = document.getElementById('clearSearch')
 const searchGrid = document.getElementById('searchGrid')
 const searchCount = document.getElementById('searchCount')
 const searchEmpty = document.getElementById('searchEmpty')
 const searchItems = JSON.parse(document.getElementById('searchData').textContent || '[]')
+const recommendationItems = JSON.parse(
+  document.getElementById('recommendationData')?.textContent || '[]'
+)
+const exploreItems = JSON.parse(document.getElementById('exploreData')?.textContent || '[]')
+const mostLikedItems = JSON.parse(document.getElementById('mostLikedData')?.textContent || '[]')
+const newestItems = JSON.parse(document.getElementById('newestData')?.textContent || '[]')
+const rankingItems = JSON.parse(document.getElementById('rankingData')?.textContent || '[]')
 const searchLanguageNames = {
   uz: 'O‘zbekcha',
   ru: 'Ruscha',
@@ -936,9 +2491,948 @@ const searchLanguageNames = {
   kk: 'Qozoqcha',
   tr: 'Turkcha'
 }
+const exploreModeNames = {
+  random: 'Tasodifiy',
+  new: 'Yangi',
+  liked: 'Ko‘p layk olganlar'
+}
 
-function createSearchCard(item) {
+function renderExplore(mode = 'random') {
+  const rail = document.getElementById('exploreRail')
+  if (!rail) return
+  let items = mode === 'liked'
+    ? [...mostLikedItems]
+    : mode === 'new'
+      ? [...newestItems.filter(item => item.type !== 'anime')]
+      : [...exploreItems]
+  items = items.filter(item => isContentAllowedForAge(item.min_age))
+  if (mode === 'random') {
+    for (let index = items.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1))
+      ;[items[index], items[swapIndex]] = [items[swapIndex], items[index]]
+    }
+  }
+  document.querySelectorAll('[data-explore-mode]').forEach(button => {
+    button.classList.toggle('active', button.dataset.exploreMode === mode)
+  })
+  const cards = items.slice(0, 20).map(item => createSearchCard(item))
+  if (!cards.length) {
+    const empty = document.createElement('p')
+    empty.className = 'explore-empty'
+    empty.textContent = mode === 'new'
+      ? 'Bugun yangi kino yoki serial yuklanmagan.'
+      : 'Hozircha kino va seriallar qo‘shilmagan.'
+    cards.push(empty)
+  }
+  rail.replaceChildren(...cards)
+  rail.dataset.mode = mode
+  rail.setAttribute('aria-label', `${exploreModeNames[mode]} kino va seriallar`)
+  renderPosterRowPagination(rail, true)
+}
+
+document.querySelectorAll('[data-explore-mode]').forEach(button => {
+  button.addEventListener('click', () => renderExplore(button.dataset.exploreMode))
+})
+
+function renderRandomMovieCarousel() {
+  const slide = document.getElementById('randomMovieSlide')
+  const dots = document.getElementById('randomMovieDots')
+  const counter = document.getElementById('randomMovieCounter')
+  if (!slide || !dots || !counter) return
+  const movies = searchItems.filter(item =>
+    item.type === 'movie' && isContentAllowedForAge(item.min_age)
+  )
+  for (let index = movies.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1))
+    ;[movies[index], movies[swapIndex]] = [movies[swapIndex], movies[index]]
+  }
+  const selections = movies.slice(0, 10)
+  if (!selections.length) {
+    slide.textContent = 'Yosh toifasiga mos tasodifiy kino topilmadi.'
+    dots.replaceChildren()
+    counter.textContent = ''
+    return
+  }
+  let activeIndex = 0
+  const render = () => {
+    const item = selections[activeIndex]
+    const card = document.createElement('button')
+    card.type = 'button'
+    card.className = 'random-movie-card video-card'
+    applyContentAge(card, item.min_age)
+    const art = document.createElement('span')
+    art.className = 'random-movie-art'
+    if (item.poster) {
+      const image = document.createElement('img')
+      image.src = item.poster
+      image.alt = item.title || ''
+      image.loading = 'lazy'
+      art.appendChild(image)
+    } else {
+      art.textContent = (item.title || 'K')[0].toUpperCase()
+      art.classList.add('poster-placeholder')
+    }
+    if (Number(item.min_age) > 0) {
+      const age = document.createElement('span')
+      age.className = 'age-rating'
+      age.textContent = `${item.min_age}+`
+      art.appendChild(age)
+    }
+    const title = document.createElement('strong')
+    title.className = 'random-movie-title'
+    title.textContent = item.title || 'Nomsiz kino'
+    const meta = document.createElement('span')
+    meta.className = 'random-movie-meta'
+    meta.textContent = [item.year, item.genre, item.language ? searchLanguageNames[item.language] || item.language : '']
+      .filter(Boolean).join(' · ')
+    card.append(art, title, meta)
+    card.addEventListener('click', () => openSelectedVideo(contentTrigger(item)))
+    slide.replaceChildren(card)
+    counter.textContent = `${activeIndex + 1} / ${selections.length}`
+    dots.querySelectorAll('button').forEach((button, index) => {
+      button.classList.toggle('active', index === activeIndex)
+      button.setAttribute('aria-current', index === activeIndex ? 'true' : 'false')
+    })
+  }
+  dots.replaceChildren(...selections.map((item, index) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.setAttribute('aria-label', `${item.title || 'Kino'} — ${index + 1}`)
+    button.addEventListener('click', () => {
+      activeIndex = index
+      render()
+    })
+    return button
+  }))
+  render()
+  if (selections.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    window.setInterval(() => {
+      activeIndex = (activeIndex + 1) % selections.length
+      render()
+    }, 9000)
+  }
+}
+
+renderRandomMovieCarousel()
+
+const mobileMenu = document.getElementById('mobileMenu')
+const mobileMenuToggle = document.getElementById('mobileMenuToggle')
+let mobileMenuPreviousOverflow = ''
+let mobileMenuCloseTimer
+
+function closeMobileMenu() {
+  if (!mobileMenu || !mobileMenuToggle || mobileMenu.hidden) return
+  window.clearTimeout(mobileMenuCloseTimer)
+  mobileMenu.classList.remove('is-open')
+  mobileMenu.classList.add('is-closing')
+  mobileMenuToggle.setAttribute('aria-expanded', 'false')
+  document.body.style.overflow = mobileMenuPreviousOverflow
+  mobileMenuCloseTimer = window.setTimeout(() => {
+    if (mobileMenu.classList.contains('is-open')) return
+    mobileMenu.hidden = true
+    mobileMenu.classList.remove('is-closing')
+    if (!document.querySelector(
+      '#kinoonAiModal:not([hidden]), #collectionModal:not([hidden]), ' +
+      '#accountModal:not([hidden]), #authModal:not([hidden])'
+    )) mobileMenuToggle.focus()
+  }, 360)
+}
+
+function openMobileMenu() {
+  if (!mobileMenu || !mobileMenuToggle) return
+  window.clearTimeout(mobileMenuCloseTimer)
+  mobileMenu.hidden = false
+  mobileMenu.classList.remove('is-closing')
+  mobileMenuPreviousOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+  mobileMenuToggle.setAttribute('aria-expanded', 'true')
+  window.requestAnimationFrame(() => mobileMenu.classList.add('is-open'))
+  document.getElementById('closeMobileMenu')?.focus()
+}
+
+mobileMenuToggle?.addEventListener('click', () => {
+  if (mobileMenu.hidden || mobileMenu.classList.contains('is-closing')) openMobileMenu()
+  else closeMobileMenu()
+})
+document.getElementById('closeMobileMenu')?.addEventListener('click', closeMobileMenu)
+mobileMenu?.addEventListener('click', event => {
+  if (event.target === mobileMenu) closeMobileMenu()
+  const sectionButton = event.target.closest('[data-mobile-menu-section]')
+  if (sectionButton) {
+    const section = sectionButton.dataset.mobileMenuSection
+    closeMobileMenu()
+    if (['catalog', 'serials', 'anime'].includes(section)) {
+      catalogGenreFilter = 'all'
+      catalogYearFilter = 'all'
+      catalogLanguageFilter = 'all'
+    }
+    searchInput.value = ''
+    clearSearchButton.hidden = true
+    searchGrid.replaceChildren()
+    searchCount.textContent = ''
+    searchEmpty.hidden = true
+    lastSectionHash = `#${section}`
+    if (location.hash !== lastSectionHash) location.hash = lastSectionHash
+    showPublicView(section)
+    if (section === 'tv') loadChannels(currentChannelLanguage)
+    return
+  }
+  const filterButton = event.target.closest('[data-menu-filter]')
+  if (filterButton) {
+    const filter = filterButton.dataset.menuFilter
+    const value = filterButton.dataset.menuValue
+    showCatalogFromMenu(filter, value)
+    return
+  }
+  if (event.target.closest('[data-mobile-menu-newest]')) {
+    showCatalogFromMenu('sort', 'newest')
+    return
+  }
+  if (event.target.closest('[data-mobile-menu-featured]')) {
+    closeMobileMenu()
+    showPublicView('home')
+    document.getElementById('topTenSection')?.scrollIntoView({behavior: 'smooth', block: 'start'})
+    return
+  }
+  if (event.target.closest('[data-mobile-menu-premieres]')) {
+    closeMobileMenu()
+    showPublicView('home')
+    document.getElementById('premiereCarousel')?.scrollIntoView({behavior: 'smooth', block: 'start'})
+    return
+  }
+  const accountButton = event.target.closest('[data-mobile-menu-account]')
+  if (accountButton) {
+    closeMobileMenu()
+    if (isAuthenticated) openAccountModal(accountButton.dataset.mobileMenuAccount)
+    else openAuthModal()
+  }
+})
+
+document.querySelectorAll('[data-sidebar-account]').forEach(button => {
+  button.addEventListener('click', () => {
+    if (isAuthenticated) openAccountModal(button.dataset.sidebarAccount)
+    else openAuthModal()
+  })
+})
+document.querySelectorAll('.desktop-sidebar [data-mobile-menu-premieres]').forEach(button => {
+  button.addEventListener('click', () => {
+    closeMobileMenu()
+    showPublicView('home')
+    document.getElementById('premiereCarousel')?.scrollIntoView({behavior: 'smooth', block: 'start'})
+  })
+})
+document.querySelectorAll('[data-sidebar-action]').forEach(button => {
+  button.addEventListener('click', () => {
+    if (button.dataset.sidebarAction === 'shorts') {
+      openShorts()
+    }
+  })
+})
+document.getElementById('desktopThemeToggle')?.addEventListener('click', event => {
+  const isLight = document.body.classList.toggle('light-theme')
+  event.currentTarget.setAttribute('aria-pressed', String(isLight))
+  event.currentTarget.lastChild.textContent = isLight ? 'Kechki ko‘rinish' : 'Kunduzgi ko‘rinish'
+})
+
+function populateMobileMenuFilters() {
+  const createOptions = (containerId, entries, filterName) => {
+    const container = document.getElementById(containerId)
+    if (!container) return
+    container.replaceChildren(...entries.map(([value, label]) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.dataset.menuFilter = filterName
+      button.dataset.menuValue = value
+      button.textContent = label
+      return button
+    }))
+  }
+  const movies = filterContentByViewerAge(searchItems).filter(item => item.type === 'movie')
+  const genres = [...new Set(movies.flatMap(item =>
+    String(item.genre || '').split(/[,/|]/).map(genre => genre.trim()).filter(Boolean)
+  ))].sort((left, right) => left.localeCompare(right, 'uz'))
+  const years = [...new Set(movies.map(item => String(item.year || '').trim()).filter(Boolean))]
+    .sort((left, right) => Number(right) - Number(left) || right.localeCompare(left))
+  const languages = Object.entries(searchLanguageNames)
+    .filter(([code]) => movies.some(item => item.language === code))
+    .map(([code, label]) => [code, ({
+      uz: 'O‘zbekiston · o‘zbekcha',
+      ru: 'Rus tili',
+      en: 'Ingliz tili',
+      kk: 'Qozog‘iston · qozoqcha',
+      tr: 'Turkiya · turkcha'
+    })[code] || label])
+  createOptions('mobileMenuMovieOptions', [
+    ['all', 'Barcha kinolar'],
+    ['newest', 'Eng yangi kinolar']
+  ], 'movie')
+  createOptions('mobileMenuGenreOptions', [
+    ['all', 'Barcha janrlar'],
+    ...genres.map(genre => [genre, genre])
+  ], 'genre')
+  createOptions('mobileMenuYearOptions', [
+    ['all', 'Barcha yillar'],
+    ...years.map(year => [year, year])
+  ], 'year')
+  createOptions('mobileMenuCountryOptions', [
+    ['all', 'Barcha mamlakatlar / tillar'],
+    ...languages
+  ], 'language')
+}
+
+populateMobileMenuFilters()
+
+function showCatalogFromMenu(filter, value) {
+  closeMobileMenu()
+  searchInput.value = ''
+  clearSearchButton.hidden = true
+  searchGrid.replaceChildren()
+  searchCount.textContent = ''
+  searchEmpty.hidden = true
+  if (filter === 'genre') {
+    catalogGenreFilter = value
+    catalogYearFilter = 'all'
+    catalogLanguageFilter = 'all'
+  } else if (filter === 'year') {
+    catalogGenreFilter = 'all'
+    catalogYearFilter = value
+    catalogLanguageFilter = 'all'
+  } else if (filter === 'language') {
+    catalogGenreFilter = 'all'
+    catalogYearFilter = 'all'
+    catalogLanguageFilter = value
+  } else if (filter === 'sort') {
+    catalogGenreFilter = 'all'
+    catalogYearFilter = 'all'
+    catalogLanguageFilter = 'all'
+  } else {
+    catalogGenreFilter = 'all'
+    catalogYearFilter = 'all'
+    catalogLanguageFilter = 'all'
+  }
+  const sortGroup = document.querySelector('.catalog-sort-buttons[data-catalog-section="catalog"]')
+  if (sortGroup) setCatalogSortMode(sortGroup, filter === 'sort' || (filter === 'movie' && value === 'newest')
+    ? (filter === 'movie' ? 'newest' : value)
+    : 'views')
+  else renderCatalogSortControls()
+  lastSectionHash = '#catalog'
+  if (location.hash !== lastSectionHash) location.hash = lastSectionHash
+  showPublicView('catalog')
+  renderCatalogView('catalog')
+}
+
+let kinoonAiPreviousOverflow = ''
+function openKinoonAi() {
+  closeMobileMenu()
+  closeProfilePanel()
+  kinoonAiPreviousOverflow = document.body.style.overflow
+  document.getElementById('kinoonAiModal').hidden = false
+  document.body.style.overflow = 'hidden'
+  renderKinoonAiResults('')
+  document.getElementById('kinoonAiQuery').focus()
+}
+
+function closeKinoonAi() {
+  document.getElementById('kinoonAiModal').hidden = true
+  document.body.style.overflow = kinoonAiPreviousOverflow
+}
+
+function kinoonAiMatches(query) {
+  const normalized = query.trim().toLocaleLowerCase()
+  const requestedCode = normalized.match(/\b\d{4,5}\b/)?.[0]
+  if (requestedCode) {
+    const availableItems = filterContentByViewerAge(recommendationItems)
+    const byCode = availableItems.filter(item => item.catalog_code === requestedCode)
+    if (byCode.length) return {items: byCode, message: `Katalog kodi ${requestedCode} bo‘yicha topildi.`}
+  }
+  if (!normalized) {
+    const suggestions = [...filterContentByViewerAge(recommendationItems)].sort((left, right) =>
+      (right.good_likes_count || 0) - (left.good_likes_count || 0) ||
+      (right.views_count || 0) - (left.views_count || 0)
+    )
+    return {items: suggestions, message: 'KINOON katalogidan siz uchun tavsiyalar:'}
+  }
+  const availableItems = filterContentByViewerAge(recommendationItems)
+  const exact = availableItems.filter(item =>
+    (item.title || '').toLocaleLowerCase().includes(normalized)
+  )
+  if (exact.length) return {items: exact, message: 'Nom bo‘yicha mos videolar:'}
+
+  const typeHint = normalized.includes('anime')
+    ? 'anime'
+    : normalized.includes('serial')
+      ? 'serial'
+      : ['kino', 'film', 'movie'].some(word => normalized.includes(word))
+        ? 'movie'
+        : ''
+  const tokens = normalized.split(/[^\p{L}\p{N}]+/u).filter(token => token.length > 2)
+  const hints = availableItems.filter(item => {
+    if (typeHint && item.type !== typeHint) return false
+    const searchable = [
+      item.title,
+      item.genre,
+      item.summary,
+      searchLanguageNames[item.language],
+      item.language,
+      item.type,
+      item.catalog_code
+    ].filter(Boolean).join(' ').toLocaleLowerCase()
+    return tokens.some(token => searchable.includes(token))
+  })
+  if (hints.length) {
+    return {items: hints, message: 'So‘rovingizga yaqin tavsiyalar:'}
+  }
+  const suggestions = [...availableItems].sort((left, right) =>
+    (right.good_likes_count || 0) - (left.good_likes_count || 0) ||
+    (right.views_count || 0) - (left.views_count || 0)
+  )
+  return {
+    items: suggestions,
+    message: 'Aniq moslik topilmadi. Eng ko‘p yoqqan va ko‘rilgan videolarni sinab ko‘ring:'
+  }
+}
+
+function renderKinoonAiResults(query) {
+  const {items, message} = kinoonAiMatches(query)
+  const results = items.slice(0, 6).map(item => {
+    const card = createSearchCard(item, false)
+    card.addEventListener('click', () => {
+      closeKinoonAi()
+      openSelectedVideo(card)
+    })
+    return card
+  })
+  document.getElementById('kinoonAiMessage').textContent = message
+  document.getElementById('kinoonAiResults').replaceChildren(...results)
+}
+
+document.querySelectorAll('[data-open-ai]').forEach(button => {
+  button.addEventListener('click', openKinoonAi)
+})
+document.getElementById('closeKinoonAi').addEventListener('click', closeKinoonAi)
+document.getElementById('kinoonAiModal').addEventListener('click', event => {
+  if (event.target === event.currentTarget) closeKinoonAi()
+})
+document.getElementById('kinoonAiForm').addEventListener('submit', event => {
+  event.preventDefault()
+  const query = document.getElementById('kinoonAiQuery').value.trim()
+  if (query) renderKinoonAiResults(query)
+})
+
+document.querySelectorAll('[data-bottom-action]').forEach(button => {
+  button.addEventListener('click', () => {
+    document.querySelectorAll('.bottom-nav button').forEach(item => item.classList.remove('active'))
+    button.classList.add('active')
+    const action = button.dataset.bottomAction
+    if (action === 'search') {
+      searchInput.value = ''
+      searchPanelInput.value = ''
+      searchCount.textContent = ''
+      searchEmpty.hidden = true
+      clearSearchButton.hidden = true
+      searchGrid.replaceChildren()
+      renderPosterRowPagination(searchGrid, true)
+      showPublicView('search')
+      renderSearchSuggestions()
+      if (window.matchMedia('(max-width: 600px)').matches) searchPanelInput.focus()
+      else searchInput.focus()
+    } else if (action === 'shorts') {
+      openShorts()
+    } else if (action === 'profile') {
+      profileToggle.click()
+    }
+  })
+})
+
+const collectionText = item => [item.title, item.genre, item.summary].filter(Boolean).join(' ')
+const collectionThemes = {
+  adventure: /adventur|sarguzasht|sayohat|quest|explor|journey|приключ|macera/i,
+  space: /space|cosmo|cosmic|galaxy|star wars|star trek|kosmos|koinot|galakt|uzay|космос|космич|звезд.*войн/i,
+  magic: /fantasy|fantastika|magic|magical|wizard|witch|sorcer|spell|dragon|fairy|elf|merlin|hobbit|narnia|harry potter|lord of the rings|sehr|afsona|волшеб|ведьм|фэнтез|магия|колдун|büyü|cadı/i,
+  mafia: /mafia|mafiya|gangster|mobster|cartel|organized crime|criminal underworld|crime boss|bandit|jinoiy guruh|uyushgan jinoyatchilik|to['’ʻ]?da|мафия|гангстер|бандит|криминальный мир|преступная групп|жиноятчи гуруҳ/i,
+  marvel: /\bmarvel\b|\bmcu\b|spider[\s-]?man|iron[\s-]?man|captain america|\bthor\b|black panther|doctor strange|guardians of the galaxy|ant[\s-]?man|deadpool|x[\s-]?men|fantastic four|\bvenom\b|\bhulk\b|black widow|shang[\s-]?chi|eternals|captain marvel|(?:^|[^a-z])the avengers(?:$|[^a-z])|avengers.*(?:endgame|infinity war)|(?:endgame|infinity war).*avengers|человек[-\s]?паук|железный человек|капитан америка|чёрная пантера|черная пантера|доктор стрэндж|стражи галактики|дэдпул|веном|мстител.*(?:финал|бесконечн)|(?:финал|бесконечн).*мстител|örümcek\s+adam|o['’`]?rgimchak odam/i,
+  superhero: /super[\s-]?hero(?:es)?|super[\s-]?qahramon|comic[\s-]?book|batman|superman|wonder woman|justice league|aquaman|green lantern|shazam|the flash|супергеро|бэтмен|супермен/i
+}
+const matchesCollectionTheme = (item, theme) => theme.test(collectionText(item))
+
+const curatedCollections = [
+  {
+    id: 'all',
+    title: 'Barchasi',
+    description: 'Katalogdagi barcha kino, serial va animelar.',
+    matches: () => true
+  },
+  {
+    id: 'popular',
+    title: 'Eng sara videolar',
+    description: 'Tomoshabinlar eng ko‘p ko‘rayotgan kino, serial va animelar.',
+    matches: () => true
+  },
+  {
+    id: 'anime-serials',
+    title: 'Anime va seriallar',
+    description: 'Davomini ko‘rishga arziydigan anime va seriallar.',
+    matches: item => ['anime', 'serial'].includes(item.type)
+  },
+  {
+    id: 'uzbek',
+    title: 'O‘zbek tilida',
+    description: 'O‘zbek tilidagi kino, serial va animelar.',
+    matches: item => item.language === 'uz'
+  },
+  {
+    id: 'turkish',
+    title: 'Turk tilida',
+    description: 'Turk tilidagi mashhur hikoyalar va filmlar.',
+    matches: item => item.language === 'tr'
+  },
+  {
+    id: 'russian',
+    title: 'Rus tilida',
+    description: 'Rus tilidagi filmlar, seriallar va animelar.',
+    matches: item => item.language === 'ru'
+  },
+  {
+    id: 'kazakh',
+    title: 'Qozoq tilida',
+    description: 'Qozoq tilidagi filmlar va boshqa videolar.',
+    matches: item => item.language === 'kk'
+  },
+  {
+    id: 'english',
+    title: 'Ingliz tilida',
+    description: 'Ingliz tilidagi kino, serial va animelar.',
+    matches: item => item.language === 'en'
+  },
+  {
+    id: 'anime',
+    title: 'Anime olami',
+    description: 'Katalogdagi barcha animelar.',
+    matches: item => item.type === 'anime'
+  },
+  {
+    id: 'magic-worlds',
+    title: 'Sehrgarlar va sehrli olam',
+    description: 'Sehr, afsona va mo‘jizaviy olamlar haqidagi asarlar.',
+    matches: item => matchesCollectionTheme(item, collectionThemes.magic)
+  },
+  {
+    id: 'anime-adventures',
+    title: 'Sarguzasht animelar',
+    description: 'Faqat sarguzasht mavzusidagi animelar.',
+    matches: item => item.type === 'anime' && matchesCollectionTheme(item, collectionThemes.adventure)
+  },
+  {
+    id: 'space-adventures',
+    title: 'Kosmosdagi sarguzashtlar',
+    description: 'Kosmos va galaktikalardagi sarguzashtlar haqidagi asarlar.',
+    matches: item => matchesCollectionTheme(item, collectionThemes.space) &&
+      matchesCollectionTheme(item, collectionThemes.adventure)
+  },
+  {
+    id: 'mafia-gangsters',
+    title: 'Mafiya va gangsterlar',
+    description: 'Mafiya va jinoiy guruhlar haqidagi filmlar va seriallar.',
+    matches: item => matchesCollectionTheme(item, collectionThemes.mafia)
+  },
+  {
+    id: 'superheroes',
+    title: 'Superqahramonlar olami',
+    description: 'Superqahramonlar va komiks olami haqidagi kino va seriallar.',
+    matches: item => matchesCollectionTheme(item, collectionThemes.superhero) ||
+      matchesCollectionTheme(item, collectionThemes.marvel)
+  },
+  {
+    id: 'marvel-movies',
+    title: 'Marvel kinolari',
+    description: 'Faqat Marvel olamiga mansub filmlar.',
+    matches: item => item.type === 'movie' && matchesCollectionTheme(item, collectionThemes.marvel)
+  },
+  {
+    id: 'mixed',
+    title: 'Aralash tillar',
+    description: 'Turli tillardagi kino va seriallardan tanlov.',
+    matches: item => Array.isArray(item.languages) && new Set(item.languages).size > 1
+  }
+]
+let collectionPreviousOverflow = ''
+let activeCollectionItems = []
+let collectionPage = 1
+const collectionPageSize = 25
+
+function getCollectionItems(collection) {
+  return filterContentByViewerAge(recommendationItems).filter(collection.matches)
+}
+
+function renderCollections(containerId) {
+  const container = document.getElementById(containerId)
+  if (!container) return
+  const cards = curatedCollections.map(collection => {
+    const items = getCollectionItems(collection)
+    if (!items.length) return null
+    const card = document.createElement('button')
+    card.type = 'button'
+    card.className = 'collection-card'
+    card.dataset.collectionId = collection.id
+    const collage = document.createElement('span')
+    collage.className = 'collection-collage'
+    items.slice(0, 4).forEach(item => {
+      const tile = document.createElement('span')
+      if (item.poster) {
+        const poster = document.createElement('img')
+        poster.src = item.poster
+        poster.alt = ''
+        poster.loading = 'lazy'
+        tile.appendChild(poster)
+      } else {
+        tile.className = 'collection-collage-placeholder'
+        tile.textContent = (item.title || 'K')[0].toUpperCase()
+      }
+      collage.appendChild(tile)
+    })
+    const details = document.createElement('span')
+    details.className = 'collection-card-details'
+    const title = document.createElement('strong')
+    title.textContent = collection.title
+    const count = document.createElement('small')
+    count.textContent = `${items.length} ta video`
+    const action = document.createElement('span')
+    action.className = 'collection-card-action'
+    action.textContent = 'Barchasini ko‘rish →'
+    details.append(title, count, action)
+    card.append(collage, details)
+    card.addEventListener('click', () => openCollectionPanel(collection))
+    return card
+  }).filter(Boolean)
+  container.replaceChildren(...cards)
+}
+
+function openCollectionPanel(collection) {
+  const modal = document.getElementById('collectionModal')
+  activeCollectionItems = getCollectionItems(collection)
+  collectionPage = 1
+  document.getElementById('collectionPanelTitle').textContent = collection.title
+  document.getElementById('collectionBreadcrumbTitle').textContent = collection.title
+  document.getElementById('collectionPanelDescription').textContent = collection.description
+  document.getElementById('collectionPanelCount').textContent = `${activeCollectionItems.length} ta video`
+  collectionPreviousOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+  modal.hidden = false
+  renderCollectionPage()
+}
+
+function renderCollectionPage() {
+  const modal = document.getElementById('collectionModal')
+  const grid = document.getElementById('collectionPanelGrid')
+  const start = (collectionPage - 1) * collectionPageSize
+  const pageItems = activeCollectionItems.slice(start, start + collectionPageSize)
+  const cards = pageItems.map(item => {
+    const card = createSearchCard(item, false)
+    card.addEventListener('click', () => {
+      closeCollectionPanel()
+      openSelectedVideo(card)
+    })
+    return card
+  })
+  grid.replaceChildren(...cards)
+  const pagination = document.getElementById('collectionPanelPagination')
+  const pageCount = Math.ceil(activeCollectionItems.length / collectionPageSize)
+  pagination.replaceChildren()
+  pagination.hidden = pageCount <= 1
+  if (pagination.hidden) return
+  for (let page = 1; page <= pageCount; page += 1) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = String(page)
+    button.setAttribute('aria-label', `Kolleksiya sahifasi ${page}`)
+    if (page === collectionPage) {
+      button.classList.add('active')
+      button.setAttribute('aria-current', 'page')
+    }
+    button.addEventListener('click', () => {
+      collectionPage = page
+      renderCollectionPage()
+      document.getElementById('collectionModal').scrollTo({top: 0, behavior: 'smooth'})
+    })
+    pagination.appendChild(button)
+  }
+}
+
+function closeCollectionPanel() {
+  document.getElementById('collectionModal').hidden = true
+  document.body.style.overflow = collectionPreviousOverflow
+}
+
+document.querySelectorAll('[data-open-all-collection]').forEach(button => {
+  button.addEventListener('click', () => {
+    closeMobileMenu()
+    const allCollection = curatedCollections.find(collection => collection.id === 'all')
+    if (allCollection) openCollectionPanel(allCollection)
+  })
+})
+
+document.getElementById('closeCollectionPanel').addEventListener('click', closeCollectionPanel)
+document.getElementById('dismissCollectionPanel').addEventListener('click', closeCollectionPanel)
+document.getElementById('collectionModal').addEventListener('click', event => {
+  if (event.target === event.currentTarget) closeCollectionPanel()
+})
+document.querySelectorAll('[data-collection-nav]').forEach(button => {
+  button.addEventListener('click', () => {
+    const target = button.dataset.collectionNav
+    closeCollectionPanel()
+    showPublicView('home')
+    if (target === 'collections') {
+      document.querySelector('.home-collections')?.scrollIntoView({behavior: 'smooth', block: 'start'})
+    }
+  })
+})
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !document.getElementById('collectionModal').hidden) {
+    closeCollectionPanel()
+  }
+})
+
+renderCollections('homeCollections')
+
+let shortsItems = []
+let shortsIndex = 0
+let shortsGeneration = 0
+let shortsPreviousOverflow = ''
+let shortsTimerInterval = 0
+let shortsHlsInstance = null
+let shortsYouTubePlayer = null
+let shortsYouTubeApiPromise = null
+const shortsVideoElement = document.getElementById('shortsVideo')
+let shortsFrameElement = document.getElementById('shortsFrame')
+
+function setShortsMessage(message = '') {
+  const element = document.getElementById('shortsMessage')
+  element.textContent = message
+  element.hidden = !message
+}
+
+function updateShortsTimer(currentTime, startTime, endTime) {
+  const remaining = Math.max(0, Math.ceil(endTime - currentTime))
+  const progress = Math.max(0, Math.min(100, ((currentTime - startTime) / (endTime - startTime)) * 100))
+  document.getElementById('shortsTimer').textContent =
+    `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`
+  document.getElementById('shortsProgress').style.width = `${progress}%`
+}
+
+function stopShortPlayback() {
+  shortsGeneration += 1
+  window.clearInterval(shortsTimerInterval)
+  shortsTimerInterval = 0
+  if (shortsHlsInstance) {
+    shortsHlsInstance.destroy()
+    shortsHlsInstance = null
+  }
+  if (shortsYouTubePlayer) {
+    shortsYouTubePlayer.destroy()
+    shortsYouTubePlayer = null
+    const replacement = document.createElement('iframe')
+    replacement.id = 'shortsFrame'
+    replacement.title = 'Shorts video'
+    replacement.allow = 'autoplay; encrypted-media; picture-in-picture'
+    replacement.allowFullscreen = true
+    replacement.hidden = true
+    if (shortsFrameElement.parentNode) shortsFrameElement.replaceWith(replacement)
+    else document.querySelector('.shorts-stage')?.appendChild(replacement)
+    shortsFrameElement = replacement
+  }
+  shortsVideoElement.pause()
+  shortsVideoElement.removeAttribute('src')
+  shortsVideoElement.load()
+  shortsVideoElement.hidden = true
+  shortsVideoElement.onloadedmetadata = null
+  shortsVideoElement.ontimeupdate = null
+  shortsVideoElement.onended = null
+  shortsVideoElement.onerror = null
+  shortsFrameElement.removeAttribute('src')
+  shortsFrameElement.hidden = true
+}
+
+function loadShortsYouTubeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT)
+  if (shortsYouTubeApiPromise) return shortsYouTubeApiPromise
+  shortsYouTubeApiPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://www.youtube.com/iframe_api'
+    script.async = true
+    script.onload = () => {
+      if (window.YT?.Player) resolve(window.YT)
+    }
+    script.onerror = () => reject(new Error('YouTube video boshqaruvi yuklanmadi.'))
+    window.onYouTubeIframeAPIReady = () => {
+      if (window.YT?.Player) resolve(window.YT)
+      else reject(new Error('YouTube video boshqaruvi ishga tushmadi.'))
+    }
+    document.head.appendChild(script)
+    window.setTimeout(() => {
+      if (!window.YT?.Player) reject(new Error('YouTube bilan ulanish vaqti tugadi.'))
+    }, 12000)
+  })
+  return shortsYouTubeApiPromise
+}
+
+function setShortsItem(index) {
+  if (!shortsItems.length) return
+  stopShortPlayback()
+  const generation = shortsGeneration
+  shortsIndex = (index + shortsItems.length) % shortsItems.length
+  const item = shortsItems[shortsIndex]
+  const start = Number(item.start_seconds)
+  const end = Number(item.end_seconds)
+  document.getElementById('shortsTitle').textContent = item.title || 'KINOON Shorts'
+  document.getElementById('shortsType').textContent =
+    `${item.type === 'serial' ? 'SERIAL' : item.type === 'anime' ? 'ANIME' : 'KINO'} · SHORTS`
+  document.getElementById('shortsSummary').textContent = item.summary || item.genre || ''
+  document.getElementById('shortsOpenVideo').onclick = () => {
+    closeShorts()
+    openSelectedVideo(contentTrigger(item))
+  }
+  updateShortsTimer(start, start, end)
+  setShortsMessage('')
+
+  const embedUrl = getYouTubeEmbedUrl(item.video_url || '')
+  if (embedUrl) {
+    const url = new URL(embedUrl)
+    url.searchParams.set('start', String(start))
+    url.searchParams.set('end', String(end))
+    url.searchParams.set('autoplay', '1')
+    shortsFrameElement.hidden = false
+    shortsFrameElement.src = url.toString()
+    loadShortsYouTubeApi().then(YT => {
+      if (generation !== shortsGeneration || shortsFrameElement.hidden) return
+      shortsYouTubePlayer = new YT.Player(shortsFrameElement, {
+        events: {
+          onReady(event) {
+            if (generation !== shortsGeneration) return
+            event.target.seekTo(start, true)
+            event.target.playVideo()
+            const tick = () => {
+              if (generation !== shortsGeneration || !shortsYouTubePlayer) return
+              const current = shortsYouTubePlayer.getCurrentTime()
+              updateShortsTimer(current, start, end)
+              if (current >= end) {
+                window.clearInterval(shortsTimerInterval)
+                setShortsItem(shortsIndex + 1)
+              }
+            }
+            shortsTimerInterval = window.setInterval(tick, 250)
+          },
+          onStateChange(event) {
+            if (generation !== shortsGeneration) return
+            if (event.data === YT.PlayerState.PAUSED || event.data === YT.PlayerState.ENDED) {
+              window.clearInterval(shortsTimerInterval)
+              shortsTimerInterval = 0
+              if (event.data === YT.PlayerState.ENDED) setShortsItem(shortsIndex + 1)
+            }
+          },
+          onError() {
+            if (generation === shortsGeneration) setShortsMessage('Bu YouTube videosini ijro qilib bo‘lmadi.')
+          }
+        }
+      })
+    }).catch(error => {
+      if (generation === shortsGeneration) setShortsMessage(error.message)
+    })
+    return
+  }
+
+  shortsVideoElement.hidden = false
+  const onTimeUpdate = () => {
+    const current = shortsVideoElement.currentTime
+    updateShortsTimer(current, start, end)
+    if (current >= end) setShortsItem(shortsIndex + 1)
+  }
+  shortsVideoElement.onloadedmetadata = () => {
+    if (generation !== shortsGeneration) return
+    shortsVideoElement.currentTime = start
+    shortsVideoElement.play().catch(() => {
+      setShortsMessage('Shortsni boshlash uchun videodagi ▶ tugmasini bosing.')
+    })
+  }
+  shortsVideoElement.ontimeupdate = onTimeUpdate
+  shortsVideoElement.onended = () => setShortsItem(shortsIndex + 1)
+  shortsVideoElement.onerror = () => setShortsMessage('Video manbasini ochib bo‘lmadi.')
+  const source = item.video_url || ''
+  if (source.toLowerCase().includes('.m3u8') && window.Hls?.isSupported()) {
+    shortsHlsInstance = new Hls()
+    shortsHlsInstance.loadSource(source)
+    shortsHlsInstance.attachMedia(shortsVideoElement)
+    shortsHlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (generation === shortsGeneration) {
+        shortsVideoElement.currentTime = start
+        shortsVideoElement.play().catch(() => {
+          setShortsMessage('Shortsni boshlash uchun videodagi ▶ tugmasini bosing.')
+        })
+      }
+    })
+  } else {
+    shortsVideoElement.src = source
+  }
+  shortsTimerInterval = window.setInterval(() => {
+    if (generation !== shortsGeneration || shortsVideoElement.paused) return
+    onTimeUpdate()
+  }, 1000)
+  if (end <= start) setShortsItem(shortsIndex + 1)
+}
+
+async function openShorts() {
+  const modal = document.getElementById('shortsModal')
+  stopShortPlayback()
+  const requestGeneration = shortsGeneration
+  shortsPreviousOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+  modal.hidden = false
+  document.getElementById('shortsEmpty').hidden = true
+  setShortsMessage('')
+  try {
+    const response = await fetch('/api/shorts')
+    const data = await response.json()
+    if (!response.ok) throw new Error(data.error || 'Shorts ro‘yxatini yuklab bo‘lmadi.')
+    if (requestGeneration !== shortsGeneration || modal.hidden) return
+    shortsItems = data.shorts || []
+    if (!shortsItems.length) {
+      document.getElementById('shortsEmpty').hidden = false
+      return
+    }
+    setShortsItem(0)
+  } catch (error) {
+    if (requestGeneration === shortsGeneration && !modal.hidden) {
+      setShortsMessage(error.message || 'Shorts ro‘yxatini yuklab bo‘lmadi.')
+    }
+  }
+}
+
+function closeShorts() {
+  document.getElementById('shortsModal').hidden = true
+  stopShortPlayback()
+  document.body.style.overflow = shortsPreviousOverflow
+}
+
+document.getElementById('closeShorts').addEventListener('click', closeShorts)
+document.getElementById('shortsNext').addEventListener('click', () => setShortsItem(shortsIndex + 1))
+document.getElementById('shortsModal').addEventListener('click', event => {
+  if (event.target === event.currentTarget) closeShorts()
+})
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !document.getElementById('shortsModal').hidden) closeShorts()
+})
+let shortsTouchStartY = 0
+document.querySelector('.shorts-stage')?.addEventListener('touchstart', event => {
+  shortsTouchStartY = event.changedTouches[0].clientY
+}, {passive: true})
+document.querySelector('.shorts-stage')?.addEventListener('touchend', event => {
+  const delta = event.changedTouches[0].clientY - shortsTouchStartY
+  if (Math.abs(delta) < 70) return
+  setShortsItem(shortsIndex + (delta < 0 ? 1 : -1))
+}, {passive: true})
+
+function createSearchCard(item, attachClick = true) {
   const card = contentTrigger(item)
+  card.replaceChildren()
   card.dataset.languageTags = `${item.language || ''} ${item.genre || ''}`
   card.dataset.summary = item.summary || ''
   card.dataset.language = item.language || ''
@@ -960,11 +3454,23 @@ function createSearchCard(item) {
   const shade = document.createElement('div')
   shade.className = 'poster-shade'
   image.appendChild(shade)
+  if (item.catalog_code) {
+    const code = document.createElement('span')
+    code.className = 'catalog-code'
+    code.textContent = `KOD ${item.catalog_code}`
+    image.appendChild(code)
+  }
   if (item.quality) {
     const quality = document.createElement('span')
     quality.className = 'quality'
     quality.textContent = item.quality
     image.appendChild(quality)
+  }
+  if (Number(item.min_age) > 0) {
+    const age = document.createElement('span')
+    age.className = 'age-rating'
+    age.textContent = `${item.min_age}+`
+    image.appendChild(age)
   }
   const meta = document.createElement('div')
   meta.className = 'poster-meta'
@@ -975,7 +3481,11 @@ function createSearchCard(item) {
     ({movie: 'Kino', serial: 'Serial', anime: 'Anime'})[item.type] || '',
     searchLanguageNames[item.language] || item.language || '',
     item.year || '',
-    item.genre || ''
+    item.genre || '',
+    item.catalog_code ? `KOD ${item.catalog_code}` : '',
+    item.rating_count ? `★ ${item.rating_average} (${item.rating_count})` : '☆ Hali baholanmagan',
+    `👍 ${item.good_likes_count || 0}`,
+    `Ko‘rish ${item.views_count || 0}`
   ].filter(Boolean).join(' · ')
   meta.append(title, subtitle)
   const summary = document.createElement('p')
@@ -986,25 +3496,379 @@ function createSearchCard(item) {
   ].filter(Boolean).join(' · ')
   meta.append(summary)
   card.append(image, meta)
-  card.addEventListener('click', () => openContentDetail(card))
+  if (attachClick) card.addEventListener('click', () => {
+    if (mobileSearchPanelOpen) closeMobileSearchPanel()
+    openSelectedVideo(card)
+  })
   return card
 }
 
+const posterRowPaginationStates = new WeakMap()
+
+function renderPosterRowPagination(row, resetPage = false) {
+  let state = posterRowPaginationStates.get(row)
+  if (!state) {
+    const pagination = document.createElement('nav')
+    pagination.className = 'recommendation-pagination poster-row-pagination'
+    pagination.setAttribute('aria-label', 'Video sahifalari')
+    row.after(pagination)
+    state = {page: 1, pagination}
+    posterRowPaginationStates.set(row, state)
+  }
+  if (resetPage) state.page = 1
+  const cards = Array.from(row.children).filter(child => child.classList.contains('poster'))
+  const pageCount = Math.ceil(cards.length / recommendationPageSize)
+  state.page = Math.min(state.page, Math.max(pageCount, 1))
+  const mobile = window.matchMedia('(max-width: 600px)').matches
+  cards.forEach((card, index) => {
+    card.hidden = mobile && (
+      index < (state.page - 1) * recommendationPageSize ||
+      index >= state.page * recommendationPageSize
+    )
+  })
+  state.pagination.replaceChildren()
+  state.pagination.hidden = !mobile || pageCount === 0
+  if (state.pagination.hidden) return
+  for (let page = 1; page <= pageCount; page += 1) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = String(page)
+    button.setAttribute('aria-label', `Sahifa ${page}`)
+    if (page === state.page) {
+      button.classList.add('active')
+      button.setAttribute('aria-current', 'page')
+    }
+    button.addEventListener('click', () => {
+      state.page = page
+      renderPosterRowPagination(row)
+      row.scrollIntoView({behavior: 'smooth', block: 'start'})
+    })
+    state.pagination.appendChild(button)
+  }
+}
+
+let catalogLanguageFilter = 'all'
+let catalogGenreFilter = 'all'
+let catalogYearFilter = 'all'
+
+const catalogSortOptions = [
+  {
+    value: 'today',
+    label: 'Sana ↓',
+    activeLabel: 'Sana ↓',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="12" r="7.5"/><path d="M10.5 8v4l2.5 1.5M17 17v4m-2-2 2 2 2-2"/></svg>'
+  },
+  {
+    value: 'newest',
+    label: 'Eng yangi',
+    activeLabel: 'Eng yangi ↓',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/><path d="m17 14 3 3-3 3"/></svg>'
+  },
+  {
+    value: 'rating',
+    label: 'Reyting ⌄',
+    activeLabel: 'Reyting ↓',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>'
+  },
+  {
+    value: 'views',
+    label: 'Ko‘rishlar',
+    activeLabel: 'Ko‘rishlar ↓',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>'
+  },
+  {
+    value: 'comments',
+    label: 'Fikrlar',
+    activeLabel: 'Fikrlar ↓',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.2a7.5 7.5 0 1 1 17-4.3Z"/><path d="M8 11.5h8"/></svg>'
+  },
+  {
+    value: 'title',
+    label: 'Alifbo',
+    activeLabel: 'Alifbo ↑',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 0L2 7m2-2 2 2m4 12 3-14 3 14m-5-5h4m3-8h5l-5 5h5m-5 6h5"/></svg>'
+  }
+]
+
+function setCatalogSortMode(group, sortMode) {
+  group.dataset.sortMode = sortMode
+  group.querySelectorAll('.catalog-sort-button').forEach(button => {
+    const isActive = button.dataset.sort === sortMode
+    button.classList.toggle('active', isActive)
+    button.setAttribute('aria-pressed', String(isActive))
+  })
+  const activeOption = catalogSortOptions.find(option => option.value === sortMode)
+  const activeLabel = group.closest('.catalog-sort-panel')
+    ?.querySelector('[data-active-sort-label]')
+  if (activeLabel && activeOption) activeLabel.textContent = activeOption.activeLabel
+  renderCatalogView(group.dataset.catalogSection)
+}
+
+function renderCatalogSortControls() {
+  document.querySelectorAll('.catalog-sort-buttons').forEach(group => {
+    const activeSort = group.dataset.sortMode || 'views'
+    group.replaceChildren(...catalogSortOptions.map(option => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'catalog-sort-button'
+      button.dataset.sort = option.value
+      button.setAttribute('aria-pressed', String(option.value === activeSort))
+      button.innerHTML = `${option.icon}<span>${option.label}</span>`
+      button.classList.toggle('active', option.value === activeSort)
+      button.addEventListener('click', () => {
+        setCatalogSortMode(group, option.value)
+      })
+      return button
+    }))
+    const activeOption = catalogSortOptions.find(option => option.value === activeSort)
+    const activeLabel = group.closest('.catalog-sort-panel')
+      ?.querySelector('[data-active-sort-label]')
+    if (activeLabel && activeOption) activeLabel.textContent = activeOption.activeLabel
+  })
+}
+
+function renderCatalogView(section) {
+  const sectionTypes = {catalog: 'movie', serials: 'serial', anime: 'anime'}
+  const contentType = sectionTypes[section]
+  if (!contentType) return
+  const grid = document.getElementById({
+    catalog: 'catalogBrowseGrid',
+    serials: 'serialBrowseGrid',
+    anime: 'animeBrowseGrid'
+  }[section])
+  if (!grid) return
+  const sortGroup = document.querySelector(
+    `.catalog-sort-buttons[data-catalog-section="${section}"]`
+  )
+  const sortMode = sortGroup?.dataset.sortMode || 'views'
+  const today = new Date().toISOString().slice(0, 10)
+  let items = filterContentByViewerAge(searchItems).filter(item =>
+    item.type === contentType &&
+    (catalogLanguageFilter === 'all' || item.language === catalogLanguageFilter) &&
+    (section !== 'catalog' ||
+      ((catalogGenreFilter === 'all' || String(item.genre || '').split(/[,/|]/).map(value => value.trim()).includes(catalogGenreFilter)) &&
+       (catalogYearFilter === 'all' || String(item.year || '') === catalogYearFilter))
+    )
+  )
+  if (sortMode === 'today') {
+    items = items.filter(item => item.created_at && item.created_at.slice(0, 10) === today)
+  }
+  const sorters = {
+    views: (left, right) => (right.views_count || 0) - (left.views_count || 0),
+    rating: (left, right) => (right.rating_count || 0) - (left.rating_count || 0) ||
+      (right.rating_average || 0) - (left.rating_average || 0),
+    comments: (left, right) => (right.comments_count || 0) - (left.comments_count || 0),
+    title: (left, right) => (left.title || '').localeCompare(right.title || '', 'uz'),
+    today: (left, right) => (right.created_at || '').localeCompare(left.created_at || ''),
+    newest: (left, right) => (right.created_at || '').localeCompare(left.created_at || '')
+  }
+  items.sort(sorters[sortMode] || sorters.views)
+  const languageNames = {uz: 'O‘zbek', en: 'Ingliz', tr: 'Turk', kk: 'Qozoq', ru: 'Rus'}
+  const sectionTitles = {
+    catalog: catalogLanguageFilter === 'all'
+      ? 'Barcha kinolar'
+      : `${languageNames[catalogLanguageFilter] || ''} kinolari`,
+    serials: catalogLanguageFilter === 'all'
+      ? 'Seriallar'
+      : `${languageNames[catalogLanguageFilter] || ''} seriallari`,
+    anime: 'Animelar'
+  }
+  const heading = document.querySelector(`[data-catalog-title="${section}"]`)
+  const count = document.querySelector(`[data-catalog-count="${section}"]`)
+  if (heading) heading.textContent = sectionTitles[section]
+  if (count) count.textContent = `${items.length} ta`
+  const cards = items.map(item => createSearchCard(item))
+  if (!cards.length) {
+    const empty = document.createElement('p')
+    empty.className = 'empty-home'
+    empty.textContent = sortMode === 'today'
+      ? 'Bugun yangi video yuklanmagan.'
+      : 'Bu bo‘limda hozircha video yo‘q.'
+    cards.push(empty)
+  }
+  grid.replaceChildren(...cards)
+  renderPosterRowPagination(grid, true)
+}
+
+function renderTopTen(period = 'month', type = 'all') {
+  const container = document.getElementById('topTenList')
+  if (!container) return
+  const countField = `views_${period}`
+  const items = filterContentByViewerAge(rankingItems)
+    .filter(item => type === 'all' || item.type === type)
+    .map(item => ({...item, periodViews: Number(item[countField]) || 0}))
+    .filter(item => item.periodViews > 0)
+    .sort((left, right) =>
+      right.periodViews - left.periodViews ||
+      (right.rating_average || 0) - (left.rating_average || 0) ||
+      (left.title || '').localeCompare(right.title || '', 'uz')
+    )
+    .slice(0, 10)
+  if (!items.length) {
+    const empty = document.createElement('p')
+    empty.className = 'empty-home'
+    empty.textContent = 'Tanlangan davrda ko‘rishlar hali qayd etilmagan.'
+    container.replaceChildren(empty)
+    return
+  }
+  const cards = items.map((item, index) => {
+    const card = document.createElement('button')
+    card.type = 'button'
+    card.className = 'top-ten-card'
+    const rank = document.createElement('span')
+    rank.className = 'top-ten-rank'
+    rank.textContent = String(index + 1)
+    const cassette = document.createElement('span')
+    cassette.className = 'top-ten-cassette'
+    if (item.poster) {
+      const image = document.createElement('img')
+      image.src = item.poster
+      image.alt = ''
+      image.loading = 'lazy'
+      cassette.appendChild(image)
+    } else {
+      cassette.textContent = (item.title || 'K')[0].toUpperCase()
+    }
+    const details = document.createElement('span')
+    details.className = 'top-ten-details'
+    const title = document.createElement('strong')
+    title.textContent = item.title || 'Nomsiz kontent'
+    const meta = document.createElement('small')
+    meta.textContent = `${item.type === 'serial' ? 'Serial' : item.type === 'anime' ? 'Anime' : 'Kino'} · ${item.periodViews} ko‘rish`
+    const rating = document.createElement('small')
+    rating.textContent = item.rating_count
+      ? `★ ${item.rating_average} · ${item.rating_count} baho`
+      : '☆ Hali baholanmagan'
+    details.append(title, meta, rating)
+    card.append(rank, cassette, details)
+    card.addEventListener('click', () => openSelectedVideo(contentTrigger(item)))
+    return card
+  })
+  container.replaceChildren(...cards)
+}
+
+let activeRankingPeriod = 'month'
+let activeRankingType = 'all'
+document.querySelectorAll('[data-ranking-period]').forEach(button => {
+  button.addEventListener('click', () => {
+    activeRankingPeriod = button.dataset.rankingPeriod
+    document.querySelectorAll('[data-ranking-period]').forEach(item =>
+      item.classList.toggle('active', item === button)
+    )
+    renderTopTen(activeRankingPeriod, activeRankingType)
+  })
+})
+document.querySelectorAll('[data-ranking-type]').forEach(button => {
+  button.addEventListener('click', () => {
+    activeRankingType = button.dataset.rankingType
+    document.querySelectorAll('[data-ranking-type]').forEach(item =>
+      item.classList.toggle('active', item === button)
+    )
+    renderTopTen(activeRankingPeriod, activeRankingType)
+  })
+})
+
+function renderKinoonNews() {
+  const container = document.getElementById('kinoonNews')
+  if (!container) return
+  const items = filterContentByViewerAge(newestItems).slice(0, 5)
+  if (!items.length) {
+    const empty = document.createElement('p')
+    empty.className = 'empty-home'
+    empty.textContent = 'Yangi yuklangan videolar paydo bo‘lganda shu yerda ko‘rsatiladi.'
+    container.replaceChildren(empty)
+    return
+  }
+  container.replaceChildren(...items.map(item => createSearchCard(item)))
+}
+
+function renderSearchSuggestions() {
+  const container = document.getElementById('searchSuggestions')
+  const popular = document.getElementById('popularSearches')
+  if (!container || !popular) return
+  const suggestions = [...filterContentByViewerAge(recommendationItems)].sort((left, right) =>
+    (right.views_month || 0) - (left.views_month || 0) ||
+    (right.rating_average || 0) - (left.rating_average || 0) ||
+    (right.views_count || 0) - (left.views_count || 0)
+  ).slice(0, 12)
+  container.replaceChildren(...suggestions.map(item => createSearchCard(item)))
+
+  const terms = new Map()
+  filterContentByViewerAge(searchItems).forEach(item => {
+    if (searchLanguageNames[item.language]) {
+      const label = searchLanguageNames[item.language]
+      terms.set(label, (terms.get(label) || 0) + 1)
+    }
+    String(item.genre || '').split(/[,/|]/).map(value => value.trim()).filter(Boolean).forEach(label => {
+      terms.set(label, (terms.get(label) || 0) + 1)
+    })
+  })
+  const chips = [...terms.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'uz'))
+    .slice(0, 8)
+    .map(([term]) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = term
+      button.addEventListener('click', () => {
+        searchInput.value = term
+        renderSearch(term, true)
+      })
+      return button
+    })
+  popular.replaceChildren(...chips)
+}
+
+function renderTopicFilters() {
+  const container = document.getElementById('topicFilters')
+  if (!container) return
+  const topics = [...new Set(filterContentByViewerAge(searchItems).flatMap(item =>
+    String(item.genre || '').split(/[,/|]/).map(topic => topic.trim()).filter(Boolean)
+  ))].sort((left, right) => left.localeCompare(right, 'uz'))
+  container.replaceChildren(...topics.map(topic => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = topic
+    button.addEventListener('click', () => {
+      searchInput.value = topic
+      renderSearch(topic, true)
+    })
+    return button
+  }))
+}
+
+renderCatalogSortControls()
+renderCatalogView('catalog')
+renderCatalogView('serials')
+renderCatalogView('anime')
+renderTopTen()
+renderKinoonNews()
+renderExplore()
+renderSearchSuggestions()
+renderTopicFilters()
+applyStoredAgeFilter()
+
+document.querySelectorAll('.poster-row').forEach(row => renderPosterRowPagination(row, true))
+
 function renderSearch(query, updateUrl) {
+  searchInput.value = query
+  searchPanelInput.value = query
   const normalizedQuery = query.trim().toLocaleLowerCase()
   if (!normalizedQuery) {
     clearSearch()
     return
   }
-  const results = searchItems.filter(item => [
+  const results = filterContentByViewerAge(searchItems).filter(item => [
     item.title,
     item.genre,
     item.language,
     searchLanguageNames[item.language],
     item.year,
-    item.type
+    item.type,
+    item.catalog_code
   ].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalizedQuery))
   searchGrid.replaceChildren(...results.map(createSearchCard))
+  renderPosterRowPagination(searchGrid, true)
   searchCount.textContent = `${results.length} ta natija`
   searchEmpty.hidden = results.length > 0
   clearSearchButton.hidden = false
@@ -1014,10 +3878,16 @@ function renderSearch(query, updateUrl) {
 
 function clearSearch() {
   searchInput.value = ''
+  searchPanelInput.value = ''
   clearSearchButton.hidden = true
   searchGrid.replaceChildren()
+  renderPosterRowPagination(searchGrid, true)
   searchCount.textContent = ''
   searchEmpty.hidden = true
+  if (mobileSearchPanelOpen) {
+    renderSearchSuggestions()
+    return
+  }
   showPublicView(lastPublicSection)
   const route = lastSectionHash || `#${lastPublicSection}`
   if (location.hash !== route) history.replaceState(null, '', route)
@@ -1027,21 +3897,73 @@ searchForm.addEventListener('submit', event => {
   event.preventDefault()
   renderSearch(searchInput.value, true)
 })
-searchInput.addEventListener('input', () => renderSearch(searchInput.value, true))
+searchPanelForm.addEventListener('submit', event => {
+  event.preventDefault()
+  renderSearch(searchPanelInput.value, true)
+})
+searchInput.addEventListener('focus', () => {
+  if (window.matchMedia('(max-width: 600px)').matches || lastPublicSection !== 'search') {
+    showPublicView('search')
+    renderSearchSuggestions()
+  }
+})
+searchInput.addEventListener('input', () => {
+  searchPanelInput.value = searchInput.value
+  renderSearch(searchInput.value, true)
+})
+searchPanelInput.addEventListener('input', () => {
+  searchInput.value = searchPanelInput.value
+  renderSearch(searchPanelInput.value, true)
+})
 clearSearchButton.addEventListener('click', clearSearch)
+document.getElementById('closeSearchPanel').addEventListener('click', closeMobileSearchPanel)
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && mobileSearchPanelOpen) closeMobileSearchPanel()
+})
+document.querySelectorAll('[data-recommendation-filters]').forEach(group => {
+  group.addEventListener('click', event => {
+    const button = event.target.closest('[data-recommend-filter]')
+    if (!button) return
+    const groupName = group.dataset.recommendationFilters
+    const filter = button.dataset.recommendFilter
+    if (!['all', 'movie', 'serial', 'anime'].includes(filter)) return
+    recommendationFilters[groupName] = filter
+    if (groupName === 'detail') detailRecommendationPage = 1
+    group.querySelectorAll('[data-recommend-filter]').forEach(item => {
+      item.classList.toggle('active', item === button)
+    })
+    if (groupName === 'player') renderWatchRecommendations()
+    if (groupName === 'detail') renderDetailRecommendations(window.currentContentId || '')
+  })
+})
+document.getElementById('playerSearchForm')?.addEventListener('submit', event => {
+  event.preventDefault()
+  const query = document.getElementById('playerCatalogSearch').value.trim()
+  if (!query) return
+  anonymousPlaybackStartedAt = 0
+  anonymousPlaybackQualified = false
+  document.getElementById('closePlayer').click()
+  searchInput.value = query
+  renderSearch(query, true)
+})
 
 function routeFromHash() {
   const route = location.hash.slice(1)
   if (route.startsWith('watch/')) {
     const contentId = decodeURIComponent(route.slice(6))
     const item = [...document.querySelectorAll('[data-player][data-content-id]')]
-      .find(button => button.dataset.contentId === contentId)
+      .find(button =>
+        button.dataset.contentId === contentId &&
+        isContentAllowedForAge(button.dataset.minAge)
+      )
     if (item) {
       const section = ({movie: 'catalog', serial: 'serials', anime: 'anime'})[item.dataset.contentType] || 'catalog'
       contentReturnHash = `#${section}`
       lastSectionHash = contentReturnHash
       showPublicView(section)
-      if (document.getElementById('detailModal').hidden) openContentDetail(item)
+      if (playerModal.hidden && activeWatchContent?.dataset.contentId !== contentId) {
+        openSelectedVideo(item)
+      }
       return
     }
   }
@@ -1052,15 +3974,19 @@ function routeFromHash() {
     return
   }
   const [sectionCandidate, language] = route.split('/')
-  const sections = ['home', 'catalog', 'serials', 'anime', 'tv']
+  const sections = ['home', 'catalog', 'serials', 'anime', 'tv', 'actors']
   const section = sections.includes(sectionCandidate) ? sectionCandidate : 'home'
-  lastSectionHash = language && section === 'catalog'
-    ? `#catalog/${language}`
+  const languageFilteredSections = ['catalog', 'serials', 'anime']
+  const supportsLanguageFilter = languageFilteredSections.includes(section)
+  lastSectionHash = language && supportsLanguageFilter
+    ? `#${section}/${language}`
     : `#${section}`
-  showPublicView(section)
-  if (language && section === 'catalog') {
-    document.getElementById(`movies-${language}`)?.scrollIntoView({behavior: 'smooth'})
+  if (supportsLanguageFilter) {
+    catalogGenreFilter = 'all'
+    catalogYearFilter = 'all'
+    catalogLanguageFilter = language || 'all'
   }
+  showPublicView(section)
 }
 
 window.addEventListener('hashchange', routeFromHash)
@@ -1132,9 +4058,14 @@ const footerPanelDefinitions = {
     actions: [{label: 'Tarixni ochish', account: 'history'}]
   },
   terms: {
-    title: 'Foydalanish shartlari',
-    text: 'KINOON’dan qonuniy foydalaning. Tashqi video va kanal manbalarining mavjudligi, hududiy cheklovlari va foydalanish shartlari tegishli provayderlarga bog‘liq. Huquq bilan bog‘liq murojaatni kontakt formasi orqali yuboring.',
+    title: 'Sayt qoidalari',
+    text: 'KINOON’dan qonuniy va hurmat bilan foydalaning. Mualliflik huquqini buzuvchi materialni joylash yoki tarqatish mumkin emas. Izohlarda haqorat, spam va noqonuniy havolalarga yo‘l qo‘yilmaydi. Tashqi video va kanal manbalarining mavjudligi hamda hududiy cheklovlari tegishli provayderlarga bog‘liq. Huquq yoki qoidabuzarlik haqida xabar berish uchun qayta aloqa bo‘limidan foydalaning.',
     actions: [{label: 'Murojaat yuborish', panel: 'contact'}]
+  },
+  dmca: {
+    title: 'DMCA va mualliflik huquqi',
+    text: 'Mualliflik huquqi bilan himoyalangan material bo‘yicha murojaatda asar nomi, huquq egasi ekaningizni tasdiqlovchi ma’lumot va tegishli video havolasini yuboring. Murojaat admin panelda ko‘rib chiqish uchun saqlanadi.',
+    actions: [{label: 'DMCA murojaatini yuborish', panel: 'contact'}]
   },
   privacy: {
     title: 'Maxfiylik siyosati',
@@ -1146,9 +4077,9 @@ const footerPanelDefinitions = {
     text: 'Sayt kirish sessiyasi kabi zarur funksiyalar uchun cookie ishlatishi mumkin. Hozircha ixtiyoriy reklama cookie sozlamalari yoqilmagan. Cookie’larni brauzeringiz sozlamalaridan boshqarishingiz mumkin.'
   },
   ads: {
-    title: 'Reklama afzalliklari',
-    text: 'KINOON hozircha reklama afzalliklari uchun alohida profil sozlamasini taklif qilmaydi. Bu bo‘limdagi takliflarni bizga yuborishingiz mumkin.',
-    actions: [{label: 'Taklif yuborish', panel: 'contact'}]
+    title: 'Reklama va hamkorlik',
+    text: 'KINOON’da reklama, homiylik yoki hamkorlik bo‘yicha taklif yuborish uchun rasmiy Telegram sahifamiz orqali bog‘laning. Taklifda reklama turi, havola va aloqa ma’lumotini ko‘rsating.',
+    actions: [{label: 'Telegram orqali bog‘lanish', telegram: true}]
   }
 }
 
@@ -1158,7 +4089,44 @@ function closeFooterPanel() {
 }
 
 function openFooterPanel(panelName) {
-  if (panelName === 'contact') {
+  if (panelName === 'age') {
+    const template = document.getElementById('footerAgeTemplate')
+    footerPanelContent.replaceChildren(template.content.cloneNode(true))
+    const form = document.getElementById('footerAgeForm')
+    const input = document.getElementById('viewerAgeInput')
+    const status = document.getElementById('footerAgeStatus')
+    if (viewerAge !== null) input.value = String(viewerAge)
+    status.textContent = viewerAge === null
+      ? 'Yosh tanlanmagan — barcha kontent ko‘rinadi.'
+      : `Joriy yosh: ${viewerAge}. Kontent shu yoshga moslab ko‘rsatiladi.`
+    form.addEventListener('submit', event => {
+      event.preventDefault()
+      const age = Number(input.value)
+      if (!Number.isInteger(age) || age < 0 || age > 120) {
+        status.textContent = 'Yoshingizni 0 dan 120 gacha kiriting.'
+        return
+      }
+      try {
+        window.sessionStorage.setItem('kinoon-viewer-age', String(age))
+      } catch (error) {
+        console.error('Yosh filtrini saqlab bo‘lmadi.', error)
+        status.textContent = 'Yosh filtrini saqlab bo‘lmadi. Brauzer saqlashga ruxsat bermadi.'
+        return
+      }
+      status.textContent = 'Yosh filtri saqlandi. Kontent yangilanmoqda...'
+      window.location.reload()
+    })
+    document.getElementById('clearViewerAge').addEventListener('click', () => {
+      try {
+        window.sessionStorage.removeItem('kinoon-viewer-age')
+      } catch (error) {
+        console.error('Yosh filtrini o‘chirib bo‘lmadi.', error)
+        status.textContent = 'Yosh filtrini o‘chirib bo‘lmadi. Brauzer saqlashga ruxsat bermadi.'
+        return
+      }
+      window.location.reload()
+    })
+  } else if (panelName === 'contact') {
     const template = document.getElementById('footerContactTemplate')
     footerPanelContent.replaceChildren(template.content.cloneNode(true))
     attachFooterContactForm()
@@ -1178,6 +4146,24 @@ function openFooterPanel(panelName) {
     const body = document.createElement('div')
     body.className = 'footer-panel-body'
     for (const action of definition.actions || []) {
+      if (action.telegram) {
+        const telegramUrl = document.querySelector('.site-footer')?.dataset.telegramUrl
+        if (telegramUrl) {
+          const link = document.createElement('a')
+          link.className = 'footer-panel-action'
+          link.href = telegramUrl
+          link.target = '_blank'
+          link.rel = 'noopener noreferrer'
+          link.textContent = action.label
+          body.append(link)
+        } else {
+          const note = document.createElement('p')
+          note.className = 'footer-panel-note'
+          note.textContent = 'Telegram havolasini admin paneldagi umumiy sozlamalarga kiriting.'
+          body.append(note)
+        }
+        continue
+      }
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'footer-panel-action'
@@ -1258,6 +4244,7 @@ footerPanelElement.addEventListener('click', event => {
   if (event.target === footerPanelElement) closeFooterPanel()
 })
 document.getElementById('footerYear').textContent = String(new Date().getFullYear())
+document.getElementById('catalogHeaderYear').textContent = String(new Date().getFullYear())
 
 document.getElementById('shareContent').addEventListener('click', async () => {
   const url = window.location.href
@@ -1424,6 +4411,16 @@ function openChannel(channel) {
 }
 
 function openChannelDetail(channel) {
+  renderContentMetadata({dataset: {}})
+  renderDetailDownloadLinks({dataset: {}})
+  window.currentContentId = ''
+  window.currentVideoId = ''
+  document.getElementById('detailCommentList').replaceChildren()
+  document.getElementById('episodeSeasons').replaceChildren()
+  document.getElementById('episodeSeasons').hidden = true
+  document.getElementById('detailHeroBackdrop').hidden = true
+  document.getElementById('detailBackdrop').removeAttribute('src')
+  document.querySelector('.detail-episodes-section').hidden = true
   document.getElementById('detailTitle').textContent = channel.name
   document.getElementById('detailTags').textContent = `${channel.group || channel.language} · Jonli TV`
   document.getElementById('detailSummary').textContent =
@@ -1440,16 +4437,23 @@ function openChannelDetail(channel) {
   document.getElementById('episodeList').innerHTML = '<p>Jonli kanal — epizodlar mavjud emas</p>'
   document.getElementById('detailPlaybackMessage').hidden = true
   document.getElementById('detailModal').hidden = false
+  moveFooterTo(document.querySelector('.detail-panel'))
   document.body.style.overflow = 'hidden'
 
   detailPlayback = () => openChannelPlayer(channel)
 
   const grid = document.getElementById('relatedGrid')
-  grid.innerHTML = ''
+  grid.replaceChildren()
+  const moreGrid = document.getElementById('detailMoreGrid')
+  if (moreGrid) moreGrid.replaceChildren()
+  const pagination = document.getElementById('detailRecommendationPagination')
+  if (pagination) pagination.replaceChildren()
   document.getElementById('relatedTitle').textContent = 'Boshqa TV kanallar'
+  const moreTitle = document.getElementById('detailMoreTitle')
+  if (moreTitle) moreTitle.hidden = true
   currentChannels
     .filter(item => item.name !== channel.name)
-    .slice(0, 12)
+    .slice(0, 30)
     .forEach(item => {
       const card = document.createElement('button')
       card.className = 'poster'
@@ -1465,11 +4469,20 @@ function openChannelDetail(channel) {
       `
       configureChannelLogo(card.querySelector('.poster-image'))
       card.addEventListener('click', () => openChannelDetail(item))
-      grid.appendChild(card)
+      if (grid.children.length < 6) grid.appendChild(card)
+      else if (moreGrid) moreGrid.appendChild(card)
     })
 }
 
 function openChannelPlayer(channel) {
+  activeWatchContent = null
+  watchEpisodeRequest += 1
+  document.getElementById('watchInfo').hidden = true
+  document.getElementById('watchContentDetails').hidden = true
+  document.getElementById('watchSidebar').hidden = true
+  document.getElementById('watchSimilarSection').hidden = true
+  document.querySelector('.player-comments').hidden = true
+  renderWatchTelegramBanner(null)
   document.getElementById('playerTitle').textContent = channel.name
   fetch('/api/view', {
     method:'POST',
@@ -1610,11 +4623,185 @@ document.getElementById('reloadChannels').addEventListener('click', () => loadCh
 routeFromHash()
 if (!location.hash.startsWith('#tv')) loadChannels('uz')
 
-async function loadComments(contentId) {
-  if (!contentId) return
-  const response = await fetch(`/api/comments?content_id=${encodeURIComponent(contentId)}`)
+async function loadVideoReactions(videoId) {
+  if (!videoId) return
+  const response = await fetch(`/api/reactions?video_id=${encodeURIComponent(videoId)}`)
   const data = await response.json()
-  const list = document.getElementById('commentList')
+  if (!response.ok) return
+  ;['watchGood', 'watchBad', 'detailGood', 'detailBad'].forEach(id => {
+    const button = document.getElementById(id)
+    if (!button) return
+    button.classList.toggle('active',
+      (id.includes('Good') && data.selected === 'good') ||
+      (id.includes('Bad') && data.selected === 'bad'))
+  })
+  const goodSpan = document.querySelector('#watchGood span')
+  const badSpan = document.querySelector('#watchBad span')
+  if (goodSpan) goodSpan.textContent = data.good
+  if (badSpan) badSpan.textContent = data.bad
+  const detailGood = document.querySelector('#detailGood span')
+  const detailBad = document.querySelector('#detailBad span')
+  if (detailGood) detailGood.textContent = data.good
+  if (detailBad) detailBad.textContent = data.bad
+}
+
+async function toggleVideoReaction(reaction) {
+  const videoId = window.currentVideoId || window.currentContentId
+  if (!videoId) return
+  const response = await fetch('/api/reactions/toggle', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({video_id: videoId, reaction})
+  })
+  const data = await response.json()
+  if (response.ok) loadVideoReactions(videoId)
+  else alert(data.error || 'Baholash amalga oshmadi')
+}
+
+function updateContentRating(data) {
+  const selected = Number(data.selected) || 0
+  document.querySelectorAll('[data-star-rating]').forEach(button => {
+    const value = Number(button.dataset.starRating)
+    button.classList.toggle('active', value <= selected)
+    button.setAttribute('aria-pressed', String(value === selected))
+  })
+  const summary = document.getElementById('detailRatingSummary')
+  if (!summary) return
+  summary.textContent = data.rating_count
+    ? `★ ${Number(data.rating_average).toFixed(1)} / 5 · ${data.rating_count} baho${selected ? ` · Siz ${selected}★` : ''}`
+    : 'Hali baholanmagan'
+}
+
+async function loadContentRating(contentId) {
+  const response = await fetch(`/api/ratings?content_id=${encodeURIComponent(contentId)}`)
+  const data = await response.json()
+  if (response.ok && window.currentContentId === contentId) updateContentRating(data)
+}
+
+document.querySelectorAll('[data-star-rating]').forEach(button => {
+  button.addEventListener('click', async () => {
+    const contentId = window.currentContentId
+    if (!contentId) return
+    button.disabled = true
+    try {
+      const response = await fetch('/api/ratings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          content_id: contentId,
+          rating: Number(button.dataset.starRating)
+        })
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Yulduzli bahoni saqlab bo‘lmadi.')
+      updateContentRating(data)
+    } catch (error) {
+      showErrorToast(error.message || 'Yulduzli bahoni saqlab bo‘lmadi.')
+    } finally {
+      button.disabled = false
+    }
+  })
+})
+
+function buildWatchRecommendations(sourceButton) {
+  const rail = document.getElementById('watchRecommendations')
+  if (!rail) return
+  watchRecommendationSourceId = sourceButton?.dataset.contentId || ''
+  watchSimilarActivePage = 0
+  renderWatchRecommendations()
+}
+
+function renderWatchRecommendations() {
+  const rail = document.getElementById('watchRecommendations')
+  if (!rail) return
+  rail.replaceChildren()
+  const source = recommendationItems.find(item => item.id === watchRecommendationSourceId)
+  const sourceGenres = normalizeGenres(source?.genre)
+  const candidates = filterContentByViewerAge(recommendationItems).filter(item =>
+    item.id !== watchRecommendationSourceId &&
+    (!source?.type || item.type === source.type)
+  )
+  const matchingItems = sourceGenres.length
+    ? candidates.filter(item => hasSharedGenre(sourceGenres, normalizeGenres(item.genre)))
+    : candidates
+  const candidatesSorted = matchingItems.sort((left, right) =>
+    (right.views_count || 0) - (left.views_count || 0) ||
+    String(left.title || '').localeCompare(String(right.title || ''))
+  )
+  const addRecommendation = button => {
+    const item = document.createElement('button')
+    item.type = 'button'
+    item.className = 'watch-recommendation watch-similar-card'
+    item.setAttribute('aria-label', `Tomosha qilish: ${button.title || 'Video'}`)
+    const poster = document.createElement('span')
+    poster.className = 'watch-similar-poster'
+    const posterUrl = safeImageUrl(button.poster)
+    if (posterUrl) {
+      const image = document.createElement('img')
+      image.src = posterUrl
+      image.alt = ''
+      image.loading = 'lazy'
+      image.addEventListener('error', () => {
+        image.remove()
+        poster.classList.add('no-poster')
+      }, {once: true})
+      poster.appendChild(image)
+    } else {
+      poster.classList.add('no-poster')
+      const placeholder = document.createElement('span')
+      placeholder.className = 'watch-similar-poster-placeholder'
+      placeholder.textContent = (button.title || 'V').trim().charAt(0).toUpperCase()
+      poster.appendChild(placeholder)
+    }
+    const shade = document.createElement('span')
+    shade.className = 'watch-similar-poster-shade'
+    poster.appendChild(shade)
+    const copy = document.createElement('span')
+    copy.className = 'watch-similar-copy'
+    const title = document.createElement('b')
+    title.textContent = button.title || 'Video'
+    const meta = document.createElement('small')
+    meta.textContent = [button.year, button.genre].filter(Boolean).join(' · ') || recommendationTypeName(button.type)
+    copy.append(title, meta)
+    item.append(poster, copy)
+    item.addEventListener('click', () => openSelectedVideo(contentTrigger(button)))
+    rail.appendChild(item)
+  }
+  candidatesSorted.slice(0, 16).forEach(addRecommendation)
+  const title = document.getElementById('watchRelatedTitle')
+  if (title) title.textContent = 'O‘xshash kinolar'
+  if (!candidatesSorted.length) {
+    const empty = document.createElement('p')
+    empty.className = 'watch-similar-empty'
+    empty.textContent = 'O‘xshash video topilmadi'
+    rail.appendChild(empty)
+  }
+  rail.style.scrollBehavior = 'auto'
+  rail.scrollLeft = 0
+  rail.style.scrollBehavior = ''
+  updateWatchSimilarCarousel(true)
+  requestAnimationFrame(() => updateWatchSimilarCarousel())
+}
+
+const recommendationLayoutQuery = window.matchMedia('(max-width: 600px)')
+const rerenderRecommendationsForLayout = () => {
+  document.querySelectorAll('.poster-row').forEach(row => renderPosterRowPagination(row))
+  renderDetailRecommendations(detailRecommendationSourceId)
+  renderWatchRecommendations()
+}
+if (recommendationLayoutQuery.addEventListener) {
+  recommendationLayoutQuery.addEventListener('change', rerenderRecommendationsForLayout)
+} else {
+  recommendationLayoutQuery.addListener(rerenderRecommendationsForLayout)
+}
+
+async function loadComments(contentId, videoId = '', listId = 'commentList') {
+  if (!contentId) return
+  const params = new URLSearchParams({content_id: contentId})
+  if (videoId) params.set('video_id', videoId)
+  const response = await fetch(`/api/comments?${params.toString()}`)
+  const data = await response.json()
+  const list = document.getElementById(listId)
   if (!list) return
   list.innerHTML = ''
   ;(data.comments || []).forEach(comment => {
@@ -1633,11 +4820,35 @@ document.getElementById('commentForm')?.addEventListener('submit', async event =
   const response = await fetch('/api/comments', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({content_id: window.currentContentId, text})
+    body: JSON.stringify({
+      content_id: window.currentContentId,
+      video_id: window.currentVideoId || window.currentContentId,
+      text
+    })
   })
   if (response.ok) {
     input.value = ''
-    loadComments(window.currentContentId)
+    loadComments(window.currentContentId, window.currentVideoId)
+  } else {
+    const data = await response.json()
+    alert(data.error)
+  }
+})
+
+document.getElementById('detailCommentForm')?.addEventListener('submit', async event => {
+  event.preventDefault()
+  const input = document.getElementById('detailCommentText')
+  const text = input.value.trim()
+  const contentId = window.currentContentId
+  if (!text || !contentId) return
+  const response = await fetch('/api/comments', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({content_id: contentId, video_id: contentId, text})
+  })
+  if (response.ok) {
+    input.value = ''
+    loadComments(contentId, contentId, 'detailCommentList')
   } else {
     const data = await response.json()
     alert(data.error)

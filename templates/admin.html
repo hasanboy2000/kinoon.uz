@@ -13,6 +13,7 @@
     <div class="brand">{{ kinoon_logo() }} <b>Admin Panel</b></div>
     <nav>
       <button class="active" data-panel="dashboard">⌂ <span>Boshqaruv paneli</span></button>
+      <button data-panel="shorts">▶ <span>Shorts</span></button>
       <button data-panel="movies">▦ <span>Kinolar</span></button>
       <button data-panel="serials">◫ <span>Seriallar</span></button>
       <button data-panel="anime">♧ <span>Anime</span></button>
@@ -59,6 +60,34 @@
         <article><div class="stat-icon anime">♧</div><div><b>Jami anime</b><strong>{{ stats.anime }}</strong></div></article>
         <article><div class="stat-icon tv">▱</div><div><b>Jami TV</b><strong>{{ stats.tv }}</strong></div></article>
         <article><div class="stat-icon users">●</div><div><b>Foydalanuvchilar</b><strong>{{ stats.users }}</strong></div></article>
+      </div>
+    </section>
+
+    <section class="admin-panel" id="shorts-panel">
+      <div class="panel short-admin-panel">
+        <div class="panel-title"><b>Videodan Shorts qismi tayyorlash</b></div>
+        <p>Saytdagi faol videoni tanlang va undan 1–180 soniyalik qism belgilang. Qism Shorts oynasida avtomatik davom etadi.</p>
+        <form id="shortForm">
+          <label for="shortContent">Kino, serial yoki anime</label>
+          <select id="shortContent" name="content_id" required>
+            <option value="">Kontent tanlang</option>
+            {% for item in content if item.type in ['movie', 'serial', 'anime'] and item.active and item.video_url %}
+            <option value="{{ item.id }}">{{ item.title }} — {{ item.type }}</option>
+            {% endfor %}
+          </select>
+          <label for="shortStart">Boshlanish (soniya)</label><input id="shortStart" name="start_seconds" type="number" min="0" step="1" value="0" required>
+          <label for="shortEnd">Tugash (soniya, ko‘pi bilan 180 soniya keyin)</label><input id="shortEnd" name="end_seconds" type="number" min="1" step="1" value="30" required>
+          <button type="submit" class="red-button">Shorts qo‘shish</button>
+        </form>
+        <p id="shortSaveStatus" class="empty-row" role="status"></p>
+      </div>
+      <div class="panel short-list-panel">
+        <div class="panel-title"><b>Shorts ro‘yxati</b></div>
+        <table><thead><tr><th>Kontent</th><th>Boshlanish</th><th>Tugash</th><th></th></tr></thead><tbody>
+          {% for item in shorts %}
+          <tr><td>{{ item.content_title }}</td><td>{{ item.start_seconds }}s</td><td>{{ item.end_seconds }}s</td><td><button class="short-delete" data-id="{{ item.id }}">O‘chirish</button></td></tr>
+          {% else %}<tr><td colspan="4" class="empty-row">Shorts hali qo‘shilmagan.</td></tr>{% endfor %}
+        </tbody></table>
       </div>
     </section>
 
@@ -297,7 +326,7 @@
       <div class="panel"><div class="panel-title"><b>Umumiy sozlamalar</b></div>
         <form id="settingsForm" class="bot-panel inline-settings">
           <label>7 kunlik sinov (kun)</label><input name="trial_days" type="number" min="0" value="{{ settings.trial_days or 7 }}">
-          <label>Karusel almashish vaqti (soniya)</label><input name="carousel_interval_seconds" type="number" min="10" max="3600" value="{{ settings.carousel_interval_seconds or 10 }}">
+          <label>Karusel almashish vaqti (soniya)</label><input name="carousel_interval_seconds" type="number" min="2" max="3600" value="{{ settings.carousel_interval_seconds or 2 }}">
           <label>O'zbek kanallar tekin</label><select name="free_uzbek_channels"><option value="true" {% if settings.free_uzbek_channels is not defined or settings.free_uzbek_channels %}selected{% endif %}>Ha</option><option value="false" {% if settings.free_uzbek_channels is defined and not settings.free_uzbek_channels %}selected{% endif %}>Yo'q</option></select>
           <button type="submit" class="save-button">Saqlash</button>
         </form>
@@ -343,8 +372,38 @@
       <label>Bo'lim</label><select name="type"><option value="movie">Kino</option><option value="serial">Serial</option><option value="anime">Anime</option><option value="tv">TV kanal</option></select>
       <label>Nomi</label><input name="title" required>
       <label>Yil</label><input name="year" placeholder="2026">
+      <div id="contentMinAgeField">
+        <label>Minimal yosh toifasi</label>
+        <select name="min_age"><option value="0">0+ · Umumiy</option><option value="7">7+</option><option value="12">12+</option><option value="16">16+</option><option value="18">18+</option></select>
+      </div>
       <div id="contentGenreField"><label>Janr</label><input name="genre" placeholder="Fantastika"></div>
       <label>Qisqacha ma’lumot</label><textarea name="summary" rows="3" maxlength="1000" placeholder="Kontent haqida qisqacha tavsif"></textarea>
+      <details class="content-detail-fields">
+        <summary>Batafsil ma’lumot, aktyorlar va rasmlar</summary>
+        <label>Asl nomi</label><input name="original_title" placeholder="Original title">
+        <label>Ruscha nomi</label><input name="russian_title" placeholder="Название">
+        <label>Mamlakat</label><input name="country" placeholder="AQSH, O‘zbekiston">
+        <label>Chiqqan sanasi</label><input name="release_date" type="date">
+        <label>Jahon premyerasi</label><input name="world_premiere" type="date">
+        <label>Davomiyligi</label><input name="duration" placeholder="2 soat 15 daqiqa">
+        <label>Kinopoisk reytingi (0–10)</label><input name="kp_rating" type="number" min="0" max="10" step="0.1">
+        <label>IMDb reytingi (0–10)</label><input name="imdb_rating" type="number" min="0" max="10" step="0.1">
+        <label>Rejissyor</label><input name="director" placeholder="Ism Familiya">
+        <label>Ssenariy muallifi</label><input name="writer" placeholder="Ism Familiya">
+        <label>Prodyuser</label><input name="producer" placeholder="Ism Familiya">
+        <label>Operator</label><input name="operator" placeholder="Ism Familiya">
+        <label>Montajchi</label><input name="editor" placeholder="Ism Familiya">
+        <label>Aktyorlar (har birini yangi qatordan)</label><textarea name="cast" rows="4" placeholder="Aktyor ismi&#10;Yana bir aktyor"></textarea>
+        <label>Katta fon rasmi URL</label><input name="backdrop" placeholder="https://.../backdrop.jpg">
+        <label>Bevosita yuklab olish havolasi</label><input name="download_url" type="url" placeholder="https://.../video.mp4">
+        <label>Telegram botdan yuklash havolasi</label><input name="telegram_download_url" type="url" placeholder="https://t.me/BOT?start=kontent-id">
+        <label>Google Play havolasi</label><input name="google_play_url" type="url" placeholder="https://play.google.com/store/apps/details?id=...">
+        <label>App Store havolasi</label><input name="app_store_url" type="url" placeholder="https://apps.apple.com/app/...">
+        <label>Film / serial lavhalari URL (har qatorda bittadan)</label>
+        <textarea name="screenshots" rows="5" placeholder="https://.../still-1.jpg&#10;https://.../still-2.jpg"></textarea>
+        <small>10–15 ta rasm qo‘shishingiz mumkin. Faqat foydalanishga ruxsatingiz bor rasm havolalarini kiriting.</small>
+        <small id="contentScreenshotCount" aria-live="polite">0 / 15 ta rasm</small>
+      </details>
       <div id="contentMovieLanguageField" hidden>
         <label>Kino tili</label>
         <select name="movie_language">

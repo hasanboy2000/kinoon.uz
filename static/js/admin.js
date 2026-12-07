@@ -1,5 +1,6 @@
 const panelTitles = {
   dashboard: 'Boshqaruv paneli',
+  shorts: 'Shorts',
   movies: 'Kinolar',
   serials: 'Seriallar',
   anime: 'Anime',
@@ -121,6 +122,17 @@ const contentModal = document.getElementById('contentModal')
 const contentForm = document.getElementById('contentForm')
 const contentType = contentForm?.elements.type
 const contentVideoUrl = contentForm?.elements.video_url
+const contentScreenshots = contentForm?.elements.screenshots
+const contentScreenshotCount = document.getElementById('contentScreenshotCount')
+
+function syncContentScreenshotCount() {
+  if (!contentScreenshots || !contentScreenshotCount) return
+  const count = contentScreenshots.value.split(/\r?\n/).filter(line => line.trim()).length
+  contentScreenshotCount.textContent = count > 15
+    ? `${count} / 15 ta rasm — 15 tadan oshirmang`
+    : `${count} / 15 ta rasm`
+  contentScreenshotCount.classList.toggle('over-limit', count > 15)
+}
 
 function languageFromGenre(genre) {
   const value = String(genre || '').toLowerCase()
@@ -136,6 +148,7 @@ function syncContentTypeFields() {
   const isChannel = contentType?.value === 'tv'
   const isMovie = contentType?.value === 'movie'
   document.getElementById('contentGenreField').hidden = isChannel
+  document.getElementById('contentMinAgeField').hidden = isChannel
   document.getElementById('contentTvLanguageField').hidden = !isChannel
   document.getElementById('contentMovieLanguageField').hidden = !isMovie
   contentVideoUrl.required = isChannel
@@ -204,6 +217,51 @@ document.getElementById('premiereForm')?.addEventListener('submit', async event 
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({content_ids: contentIds})
     })
+
+    document.getElementById('shortForm')?.addEventListener('submit', async event => {
+      event.preventDefault()
+      const form = event.currentTarget
+      const status = document.getElementById('shortSaveStatus')
+      const button = form.querySelector('button[type="submit"]')
+      const data = Object.fromEntries(new FormData(form).entries())
+      data.start_seconds = Number(data.start_seconds)
+      data.end_seconds = Number(data.end_seconds)
+      button.disabled = true
+      status.textContent = 'Saqlanmoqda...'
+      try {
+        const response = await fetch('/admin/shorts', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(data)
+        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error || 'Shorts saqlanmadi.')
+        location.reload()
+      } catch (error) {
+        status.textContent = error.message || 'Shorts saqlanmadi.'
+        button.disabled = false
+      }
+    })
+
+    document.querySelectorAll('.short-delete').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!window.confirm('Ushbu Shorts qismi o‘chirilsinmi?')) return
+        button.disabled = true
+        try {
+          const response = await fetch('/admin/shorts/delete', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id: button.dataset.id})
+          })
+          const result = await response.json()
+          if (!response.ok) throw new Error(result.error || 'Shorts o‘chirilmadi.')
+          button.closest('tr').remove()
+        } catch (error) {
+          button.disabled = false
+          window.alert(error.message || 'Shorts o‘chirilmadi.')
+        }
+      })
+    })
     const data = await response.json()
     if (!response.ok) throw new Error(data.error || 'Premyeralarni saqlab bo‘lmadi.')
     status.textContent = `Saqlandi: ${data.count} ta premyera.`
@@ -225,6 +283,7 @@ function openContent(row, type) {
   if (row) {
     contentForm.elements.title.value = row.title
     contentForm.elements.year.value = row.year
+    contentForm.elements.min_age.value = row.minAge || '0'
     contentForm.elements.genre.value = row.genre
     contentForm.elements.summary.value = row.summary || ''
     contentForm.elements.tv_group.value = row.type === 'tv' ? row.genre : ''
@@ -233,7 +292,28 @@ function openContent(row, type) {
     contentForm.elements.quality.value = row.quality
     contentForm.elements.sort_order.value = row.sort
     contentForm.elements.active.value = row.active
+    contentForm.elements.original_title.value = row.originalTitle || ''
+    contentForm.elements.russian_title.value = row.russianTitle || ''
+    contentForm.elements.country.value = row.country || ''
+    contentForm.elements.release_date.value = row.releaseDate || ''
+    contentForm.elements.world_premiere.value = row.worldPremiere || ''
+    contentForm.elements.duration.value = row.duration || ''
+    contentForm.elements.kp_rating.value = row.kpRating || ''
+    contentForm.elements.imdb_rating.value = row.imdbRating || ''
+    contentForm.elements.director.value = row.director || ''
+    contentForm.elements.writer.value = row.writer || ''
+    contentForm.elements.producer.value = row.producer || ''
+    contentForm.elements.operator.value = row.operator || ''
+    contentForm.elements.editor.value = row.editor || ''
+    contentForm.elements.cast.value = row.cast || ''
+    contentForm.elements.screenshots.value = row.screenshots || ''
+    contentForm.elements.backdrop.value = row.backdrop || ''
+    contentForm.elements.download_url.value = row.downloadUrl || ''
+    contentForm.elements.telegram_download_url.value = row.telegramDownloadUrl || ''
+    contentForm.elements.google_play_url.value = row.googlePlayUrl || ''
+    contentForm.elements.app_store_url.value = row.appStoreUrl || ''
   }
+  syncContentScreenshotCount()
   syncContentTypeFields()
   contentModal.hidden = false
 }
@@ -247,6 +327,12 @@ document.getElementById('closeContentModal')?.addEventListener('click', () => co
 contentForm?.addEventListener('submit', async event => {
   event.preventDefault()
   const data = Object.fromEntries(new FormData(contentForm).entries())
+  const screenshotCount = String(data.screenshots || '').split(/\r?\n/).filter(line => line.trim()).length
+  if (screenshotCount > 15) {
+    syncContentScreenshotCount()
+    contentScreenshots.focus()
+    return
+  }
   data.active = Number(data.active)
   data.sort_order = Number(data.sort_order)
   try {
@@ -255,6 +341,8 @@ contentForm?.addEventListener('submit', async event => {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(data)
     })
+
+    contentScreenshots?.addEventListener('input', syncContentScreenshotCount)
     const result = await response.json()
     if (!response.ok) throw new Error(result.error || "Kontentni saqlab bo'lmadi.")
     location.reload()
@@ -277,7 +365,28 @@ document.querySelectorAll('.row-edit').forEach(button => {
       video: row.dataset.video,
       quality: row.dataset.quality,
       sort: row.dataset.sort,
-      active: row.dataset.active
+      active: row.dataset.active,
+      minAge: row.dataset.minAge,
+      originalTitle: row.dataset.originalTitle,
+      russianTitle: row.dataset.russianTitle,
+      country: row.dataset.country,
+      releaseDate: row.dataset.releaseDate,
+      worldPremiere: row.dataset.worldPremiere,
+      duration: row.dataset.duration,
+      kpRating: row.dataset.kpRating,
+      imdbRating: row.dataset.imdbRating,
+      director: row.dataset.director,
+      writer: row.dataset.writer,
+      producer: row.dataset.producer,
+      operator: row.dataset.operator,
+      editor: row.dataset.editor,
+      cast: row.dataset.cast,
+      screenshots: row.dataset.screenshots,
+      backdrop: row.dataset.backdrop,
+      downloadUrl: row.dataset.downloadUrl,
+      telegramDownloadUrl: row.dataset.telegramDownloadUrl,
+      googlePlayUrl: row.dataset.googlePlayUrl,
+      appStoreUrl: row.dataset.appStoreUrl
     })
   })
 })

@@ -62,7 +62,7 @@ if not SETTINGS_FILE.exists():
         "telegram_link": "https://t.me/ZENVIO_Bot",
         "bot_token": "",
         "bot_username": "ZENVIO_Bot",
-        "carousel_interval_seconds": 10,
+        "carousel_interval_seconds": 2,
     }, ensure_ascii=False), encoding="utf-8")
 
 def get_settings():
@@ -247,7 +247,29 @@ def init_db():
                 video_url TEXT,
                 quality TEXT DEFAULT '4K',
                 active INTEGER DEFAULT 1,
-                sort_order INTEGER DEFAULT 0
+                sort_order INTEGER DEFAULT 0,
+                created_at TEXT,
+                min_age INTEGER NOT NULL DEFAULT 0,
+                original_title TEXT NOT NULL DEFAULT '',
+                russian_title TEXT NOT NULL DEFAULT '',
+                country TEXT NOT NULL DEFAULT '',
+                release_date TEXT NOT NULL DEFAULT '',
+                world_premiere TEXT NOT NULL DEFAULT '',
+                duration TEXT NOT NULL DEFAULT '',
+                director TEXT NOT NULL DEFAULT '',
+                writer TEXT NOT NULL DEFAULT '',
+                producer TEXT NOT NULL DEFAULT '',
+                operator TEXT NOT NULL DEFAULT '',
+                editor TEXT NOT NULL DEFAULT '',
+                cast TEXT NOT NULL DEFAULT '',
+                screenshots TEXT NOT NULL DEFAULT '',
+                backdrop TEXT NOT NULL DEFAULT '',
+                download_url TEXT NOT NULL DEFAULT '',
+                telegram_download_url TEXT NOT NULL DEFAULT '',
+                google_play_url TEXT NOT NULL DEFAULT '',
+                app_store_url TEXT NOT NULL DEFAULT '',
+                kp_rating TEXT NOT NULL DEFAULT '',
+                imdb_rating TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS plans (
                 id TEXT PRIMARY KEY,
@@ -286,8 +308,33 @@ def init_db():
                 id TEXT PRIMARY KEY,
                 account_id TEXT,
                 content_id TEXT,
+                video_id TEXT DEFAULT '',
                 text TEXT NOT NULL,
                 created_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS video_reactions (
+                id TEXT PRIMARY KEY,
+                account_key TEXT NOT NULL,
+                video_id TEXT NOT NULL,
+                reaction TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(account_key, video_id)
+            );
+            CREATE TABLE IF NOT EXISTS content_ratings (
+                id TEXT PRIMARY KEY,
+                account_key TEXT NOT NULL,
+                content_id TEXT NOT NULL,
+                rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+                created_at TEXT NOT NULL,
+                UNIQUE(account_key, content_id)
+            );
+            CREATE TABLE IF NOT EXISTS shorts (
+                id TEXT PRIMARY KEY,
+                content_id TEXT NOT NULL,
+                start_seconds INTEGER NOT NULL,
+                end_seconds INTEGER NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS contact_requests (
                 id TEXT PRIMARY KEY,
@@ -345,6 +392,45 @@ def init_db():
             db.execute("ALTER TABLE content ADD COLUMN language TEXT DEFAULT ''")
         if "summary" not in content_columns:
             db.execute("ALTER TABLE content ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+        if "created_at" not in content_columns:
+            db.execute("ALTER TABLE content ADD COLUMN created_at TEXT")
+        if "min_age" not in content_columns:
+            db.execute("ALTER TABLE content ADD COLUMN min_age INTEGER NOT NULL DEFAULT 0")
+        for column, definition in {
+            "original_title": "TEXT NOT NULL DEFAULT ''",
+            "russian_title": "TEXT NOT NULL DEFAULT ''",
+            "country": "TEXT NOT NULL DEFAULT ''",
+            "release_date": "TEXT NOT NULL DEFAULT ''",
+            "world_premiere": "TEXT NOT NULL DEFAULT ''",
+            "duration": "TEXT NOT NULL DEFAULT ''",
+            "director": "TEXT NOT NULL DEFAULT ''",
+            "writer": "TEXT NOT NULL DEFAULT ''",
+            "producer": "TEXT NOT NULL DEFAULT ''",
+            "operator": "TEXT NOT NULL DEFAULT ''",
+            "editor": "TEXT NOT NULL DEFAULT ''",
+            "cast": "TEXT NOT NULL DEFAULT ''",
+            "screenshots": "TEXT NOT NULL DEFAULT ''",
+            "backdrop": "TEXT NOT NULL DEFAULT ''",
+            "download_url": "TEXT NOT NULL DEFAULT ''",
+            "telegram_download_url": "TEXT NOT NULL DEFAULT ''",
+            "google_play_url": "TEXT NOT NULL DEFAULT ''",
+            "app_store_url": "TEXT NOT NULL DEFAULT ''",
+            "kp_rating": "TEXT NOT NULL DEFAULT ''",
+            "imdb_rating": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if column not in content_columns:
+                db.execute(f"ALTER TABLE content ADD COLUMN {column} {definition}")
+                content_columns.add(column)
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_content_ratings_content ON content_ratings(content_id)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_shorts_active_order ON shorts(active, created_at)"
+        )
+        comment_columns = {row["name"] for row in db.execute("PRAGMA table_info(comments)").fetchall()}
+        if "video_id" not in comment_columns:
+            db.execute("ALTER TABLE comments ADD COLUMN video_id TEXT DEFAULT ''")
+        db.execute("UPDATE comments SET video_id=content_id WHERE video_id='' OR video_id IS NULL")
         for item in db.execute(
             "SELECT id,genre FROM content WHERE type='tv' AND (language IS NULL OR language='')"
         ).fetchall():
@@ -505,7 +591,7 @@ def begin_provider_login(provider):
 
 
 def complete_provider_login(provider, subject, display_name=""):
-    state_key = {"Google": "google", "iCloud": "apple", "Telegram": "telegram"}.get(
+    state_key = {"Google": "google", "iCloud": "apple"}.get(
         provider, provider.casefold()
     )
     link_account_id = session.pop(f"{state_key}_link_account_id", None)
@@ -601,9 +687,24 @@ def sitemap():
     )
 
 
+def assign_catalog_codes(items):
+    used_codes = set()
+    for item in sorted(items, key=lambda value: str(value["id"])):
+        digest = hashlib.sha256(str(item["id"]).encode("utf-8")).hexdigest()
+        code = 10000 + int(digest[:12], 16) % 90000
+        while code in used_codes:
+            code = 10000 + ((code - 10000 + 1) % 90000)
+        used_codes.add(code)
+        item["catalog_code"] = str(code)
+
+
 @app.get("/")
 def home():
     settings = get_settings()
+    now = datetime.utcnow()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    week_start = (now - timedelta(days=7)).isoformat()
+    month_start = (now - timedelta(days=30)).isoformat()
     with get_db() as db:
         movies = [dict(row) for row in db.execute(
             "SELECT * FROM content WHERE type='movie' AND active=1 ORDER BY sort_order,title"
@@ -612,13 +713,42 @@ def home():
             "SELECT * FROM content WHERE type='anime' AND active=1 ORDER BY sort_order,title"
         ).fetchall()]
         view_counts = {
-            row["content_id"]: row["total"]
+            row["content_id"]: dict(row)
             for row in db.execute("""
-                SELECT v.content_id,COUNT(*) AS total
+                SELECT v.content_id, COUNT(*) AS total,
+                       SUM(CASE WHEN v.viewed_at>=? THEN 1 ELSE 0 END) AS today,
+                       SUM(CASE WHEN v.viewed_at>=? THEN 1 ELSE 0 END) AS week,
+                       SUM(CASE WHEN v.viewed_at>=? THEN 1 ELSE 0 END) AS month
                 FROM views v
                 JOIN content c ON c.id=v.content_id
-                WHERE c.active=1 AND c.type IN ('movie','anime')
+                WHERE c.active=1 AND c.type IN ('movie','serial','anime')
                 GROUP BY v.content_id
+            """, (today_start, week_start, month_start)).fetchall()
+        }
+        rating_counts = {
+            row["content_id"]: dict(row)
+            for row in db.execute("""
+                SELECT content_id, COUNT(*) AS rating_count, AVG(rating) AS rating_average
+                FROM content_ratings
+                GROUP BY content_id
+            """).fetchall()
+        }
+        comment_counts = {
+            row["content_id"]: row["total"]
+            for row in db.execute("""
+                SELECT content_id, COUNT(*) AS total
+                FROM comments
+                WHERE content_id IS NOT NULL AND content_id!=''
+                GROUP BY content_id
+            """).fetchall()
+        }
+        good_likes_counts = {
+            row["video_id"]: row["total"]
+            for row in db.execute("""
+                SELECT video_id,COUNT(*) AS total
+                FROM video_reactions
+                WHERE reaction='good'
+                GROUP BY video_id
             """).fetchall()
         }
         serials = [dict(row) for row in db.execute(
@@ -639,40 +769,73 @@ def home():
         item for item in movies
         if not movie_language_code(item.get("language") or item.get("genre"))
     ]
+    catalog_items = movies + serials + anime
+    assign_catalog_codes(catalog_items)
+    for item in catalog_items:
+        views = view_counts.get(item["id"], {})
+        rating = rating_counts.get(item["id"], {})
+        item["views_count"] = views.get("total", 0)
+        item["views_today"] = views.get("today", 0)
+        item["views_week"] = views.get("week", 0)
+        item["views_month"] = views.get("month", 0)
+        item["good_likes_count"] = good_likes_counts.get(item["id"], 0)
+        item["rating_count"] = rating.get("rating_count", 0)
+        item["rating_average"] = round(rating.get("rating_average") or 0, 1)
+        item["comments_count"] = comment_counts.get(item["id"], 0)
+    explore_items = [
+        item for item in catalog_items if item["type"] in ("movie", "serial")
+    ]
     preferred_order = {
         str(content_id): index
         for index, content_id in enumerate(settings.get("featured_content_ids", []))
     }
     homepage_media = sorted(
-        movies + anime,
+        movies + serials + anime,
         key=lambda item: (
             0 if item["id"] in preferred_order else 1,
             preferred_order.get(item["id"], 0),
-            -view_counts.get(item["id"], 0),
+            -view_counts.get(item["id"], {}).get("total", 0),
             item.get("type") or "",
             item.get("sort_order") or 0,
             item.get("title") or "",
         ),
+    )[:8]
+    recommendation_items = sorted(
+        [dict(item) for item in catalog_items],
+        key=lambda item: (-item["views_count"], item.get("title") or ""),
+    )
+    most_liked_items = sorted(
+        (dict(item) for item in explore_items),
+        key=lambda item: (
+            -item["good_likes_count"],
+            -item["views_count"],
+            item.get("title") or "",
+        ),
+    )
+    newest_items = sorted(
+        (dict(item) for item in catalog_items if item.get("created_at")),
+        key=lambda item: (item.get("created_at") or "", item.get("title") or ""),
+        reverse=True,
     )
     return render_template(
         "index.html",
         authenticated=session.get("authenticated", False),
         telegram_link=settings.get("telegram_link", ""),
-        telegram_bot_username=(
-            (os.environ.get("TELEGRAM_BOT_USERNAME") or settings.get("bot_username", "")).lstrip("@")
-            if os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token")
-            else ""
-        ),
         auth_error=session.pop("auth_error", ""),
         homepage_media=homepage_media,
-        carousel_interval=settings.get("carousel_interval_seconds", 10),
+        carousel_interval=settings.get("carousel_interval_seconds", 2),
         catalog=movies,
         movie_language_sections=movie_language_sections,
         uncategorized_movies=uncategorized_movies,
         anime=anime,
         serials=serials,
-        search_items=movies + serials + anime,
+        search_items=catalog_items,
+        recommendation_items=recommendation_items,
+        explore_items=explore_items,
+        newest_items=newest_items,
+        most_liked_items=most_liked_items,
         social_links=configured_social_links(settings),
+        contact_email=settings.get("contact_email", ""),
         google_site_verification=os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip(),
     )
 
@@ -698,6 +861,11 @@ def admin():
             """SELECT e.*, c.title AS content_title FROM episodes e
                LEFT JOIN content c ON c.id=e.content_id
                ORDER BY e.season,e.episode_number"""
+        ).fetchall()]
+        short_rows = [dict(row) for row in db.execute(
+            """SELECT s.*, c.title AS content_title FROM shorts s
+               JOIN content c ON c.id=s.content_id
+               ORDER BY s.created_at DESC"""
         ).fetchall()]
         comment_rows = [dict(row) for row in db.execute(
             """SELECT cm.*, c.title AS content_title FROM comments cm
@@ -782,7 +950,7 @@ def admin():
         anime=[item for item in content if item["type"] == "anime"],
         serials=[item for item in content if item["type"] == "serial"],
         premiere_items=sorted(
-            [item for item in content if item["type"] in ("movie", "anime") and item["active"]],
+            [item for item in content if item["type"] in ("movie", "serial", "anime") and item["active"]],
             key=lambda item: (item.get("year") or "", item.get("title") or ""),
             reverse=True,
         ),
@@ -792,6 +960,7 @@ def admin():
         payments=payments,
         accounts=accounts,
         episodes=episode_rows,
+        shorts=short_rows,
         comments=comment_rows,
         contact_requests=contact_rows,
         social_links_text="\n".join(
@@ -1015,9 +1184,9 @@ def admin_settings():
     settings["trial_days"] = int(data.get("trial_days", 7) or 7)
     if "carousel_interval_seconds" in data:
         try:
-            settings["carousel_interval_seconds"] = max(10, min(3600, int(data.get("carousel_interval_seconds", 10) or 10)))
+            settings["carousel_interval_seconds"] = max(2, min(3600, int(data.get("carousel_interval_seconds", 2) or 2)))
         except (TypeError, ValueError):
-            settings["carousel_interval_seconds"] = 10
+            settings["carousel_interval_seconds"] = 2
     settings["free_uzbek_channels"] = str(data.get("free_uzbek_channels", "true")).lower() in ("true", "1", "on")
     save_settings(settings)
     with get_db() as db:
@@ -1136,11 +1305,11 @@ def admin_homepage_premieres():
     with get_db() as db:
         valid_ids = {
             row["id"] for row in db.execute(
-                "SELECT id FROM content WHERE active=1 AND type IN ('movie','anime')"
+                "SELECT id FROM content WHERE active=1 AND type IN ('movie','serial','anime')"
             ).fetchall()
         }
     if any(item_id not in valid_ids for item_id in requested_ids):
-        return jsonify({"ok": False, "error": "Faqat faol kino yoki anime tanlang"}), 400
+        return jsonify({"ok": False, "error": "Faqat faol kino, serial yoki anime tanlang"}), 400
     settings = get_settings()
     settings["featured_content_ids"] = requested_ids
     save_settings(settings)
@@ -1159,7 +1328,7 @@ def google_login():
         "response_type": "code",
         "scope": "openid email profile",
         "state": state,
-        "prompt": "select_account",
+        "prompt": "select_account consent",
     })
     return redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{query}")
 
@@ -1348,40 +1517,6 @@ def auth_account_login():
     session["account_id"] = account["id"]
     session["provider"] = account["provider"] or "ID"
     return jsonify({"ok": True, "public_id": public_id})
-
-
-@app.post("/api/auth/telegram/verify")
-def telegram_verify():
-    data = request.get_json(silent=True) or {}
-    settings = get_settings()
-    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token", "")
-    if not bot_token:
-        return jsonify({"ok": False, "error": "Telegram bot sozlanmagan"}), 503
-    received_hash = str(data.get("hash", ""))
-    try:
-        auth_date = int(data.get("auth_date", 0))
-    except (TypeError, ValueError):
-        return jsonify({"ok": False, "error": "Telegram tasdiqlash ma’lumoti noto‘g‘ri"}), 400
-    if not received_hash or abs(int(time.time()) - auth_date) > 300:
-        return jsonify({"ok": False, "error": "Telegram tasdiqlash muddati tugagan"}), 401
-    check_data = "\n".join(
-        f"{key}={value}" for key, value in sorted(data.items()) if key != "hash"
-    )
-    secret_key = hashlib.sha256(bot_token.encode("utf-8")).digest()
-    expected_hash = hmac.new(
-        secret_key, check_data.encode("utf-8"), hashlib.sha256
-    ).hexdigest()
-    if not hmac.compare_digest(expected_hash, received_hash):
-        return jsonify({"ok": False, "error": "Telegram tasdiqlash imzosi noto‘g‘ri"}), 401
-    subject = str(data.get("id", "")).strip()
-    if not subject.isdigit():
-        return jsonify({"ok": False, "error": "Telegram foydalanuvchisi topilmadi"}), 400
-    display_name = " ".join(
-        part for part in (str(data.get("first_name", "")).strip(),
-                          str(data.get("last_name", "")).strip()) if part
-    )
-    complete_provider_login("Telegram", subject, display_name)
-    return jsonify({"ok": True})
 
 
 def telegram_bot_send_message(bot_token, chat_id, text):
@@ -1615,6 +1750,14 @@ def admin_content_save():
     if not str(data.get("title", "")).strip():
         return jsonify({"ok": False, "error": "Nomi majburiy"}), 400
     content_type = str(data.get("type", "movie")).strip()
+    try:
+        min_age = int(data.get("min_age", 0) or 0)
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Yosh toifasini tanlang"}), 400
+    if min_age not in (0, 7, 12, 16, 18):
+        return jsonify({"ok": False, "error": "Yosh toifasi 0+, 7+, 12+, 16+ yoki 18+ bo‘lishi kerak"}), 400
+    if content_type == "tv":
+        min_age = 0
     genre = str(data.get("genre", "")).strip()
     content_language = ""
     if content_type == "tv":
@@ -1630,21 +1773,65 @@ def admin_content_save():
         content_language = str(data.get("movie_language", "")).strip()
         if content_language not in MOVIE_LANGUAGE_LABELS:
             content_language = ""
+    screenshot_urls = [
+        line.strip()
+        for line in str(data.get("screenshots", "")).splitlines()
+        if line.strip()
+    ]
+    if len(screenshot_urls) > 15:
+        return jsonify({"ok": False, "error": "Ko‘pi bilan 15 ta screenshot URL kiriting"}), 400
+    details = {
+        "original_title": str(data.get("original_title", "")).strip(),
+        "russian_title": str(data.get("russian_title", "")).strip(),
+        "country": str(data.get("country", "")).strip(),
+        "release_date": str(data.get("release_date", "")).strip(),
+        "world_premiere": str(data.get("world_premiere", "")).strip(),
+        "duration": str(data.get("duration", "")).strip(),
+        "director": str(data.get("director", "")).strip(),
+        "writer": str(data.get("writer", "")).strip(),
+        "producer": str(data.get("producer", "")).strip(),
+        "operator": str(data.get("operator", "")).strip(),
+        "editor": str(data.get("editor", "")).strip(),
+        "cast": str(data.get("cast", "")).strip(),
+        "screenshots": "\n".join(screenshot_urls),
+        "backdrop": str(data.get("backdrop", "")).strip(),
+        "download_url": str(data.get("download_url", "")).strip(),
+        "telegram_download_url": str(data.get("telegram_download_url", "")).strip(),
+        "google_play_url": str(data.get("google_play_url", "")).strip(),
+        "app_store_url": str(data.get("app_store_url", "")).strip(),
+        "kp_rating": str(data.get("kp_rating", "")).strip(),
+        "imdb_rating": str(data.get("imdb_rating", "")).strip(),
+    }
     with get_db() as db:
         db.execute("""
-            INSERT INTO content (id,type,title,year,genre,summary,language,poster,video_url,quality,active,sort_order)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO content (
+                id,type,title,year,genre,summary,language,poster,video_url,quality,active,sort_order,created_at,min_age,
+                original_title,russian_title,country,release_date,world_premiere,duration,director,writer,producer,operator,editor,cast,screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url,kp_rating,imdb_rating
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 type=excluded.type,title=excluded.title,year=excluded.year,genre=excluded.genre,summary=excluded.summary,language=excluded.language,
                 poster=excluded.poster,video_url=excluded.video_url,quality=excluded.quality,
-                active=excluded.active,sort_order=excluded.sort_order
+                active=excluded.active,sort_order=excluded.sort_order,min_age=excluded.min_age,
+                original_title=excluded.original_title,russian_title=excluded.russian_title,country=excluded.country,
+                release_date=excluded.release_date,world_premiere=excluded.world_premiere,duration=excluded.duration,
+                director=excluded.director,writer=excluded.writer,producer=excluded.producer,
+                operator=excluded.operator,editor=excluded.editor,cast=excluded.cast,screenshots=excluded.screenshots,
+                backdrop=excluded.backdrop,download_url=excluded.download_url,telegram_download_url=excluded.telegram_download_url,
+                google_play_url=excluded.google_play_url,app_store_url=excluded.app_store_url,
+                kp_rating=excluded.kp_rating,imdb_rating=excluded.imdb_rating
         """, (
             content_id, content_type, str(data.get("title", "")).strip(),
             str(data.get("year", "")).strip(), genre,
             str(data.get("summary", "")).strip(), content_language,
             str(data.get("poster", "")).strip(), str(data.get("video_url", "")).strip(),
             str(data.get("quality", "4K")).strip(), int(data.get("active", 1)),
-            int(data.get("sort_order", 0)),
+            int(data.get("sort_order", 0)), datetime.utcnow().isoformat(), min_age,
+            details["original_title"], details["russian_title"], details["country"], details["release_date"],
+            details["world_premiere"], details["duration"],
+            details["director"], details["writer"], details["producer"], details["operator"],
+            details["editor"], details["cast"], details["screenshots"], details["backdrop"],
+            details["download_url"], details["telegram_download_url"], details["google_play_url"], details["app_store_url"],
+            details["kp_rating"], details["imdb_rating"],
         ))
     CHANNEL_CACHE.clear()
     return jsonify({"ok": True, "id": content_id})
@@ -1656,7 +1843,9 @@ def admin_content_delete():
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     data = request.get_json(silent=True) or {}
     with get_db() as db:
-        db.execute("DELETE FROM content WHERE id=?", (str(data.get("id", "")),))
+        content_id = str(data.get("id", ""))
+        db.execute("DELETE FROM shorts WHERE content_id=?", (content_id,))
+        db.execute("DELETE FROM content WHERE id=?", (content_id,))
     CHANNEL_CACHE.clear()
     return jsonify({"ok": True})
 
@@ -1704,13 +1893,13 @@ def admin_catalog_import():
             video_url = f"https://www.youtube-nocookie.com/embed/{video_id}"
             poster_url = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
             cursor = db.execute("""
-                INSERT INTO content (id,type,title,year,genre,language,poster,video_url,quality,active,sort_order)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO content (id,type,title,year,genre,language,poster,video_url,quality,active,sort_order,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO NOTHING
             """, (
                 item["id"], content_type, item["title"], item.get("year", ""),
                 item.get("genre", ""), item.get("language", ""), poster_url,
-                video_url, "HD", 1, sort_order,
+                video_url, "HD", 1, sort_order, datetime.utcnow().isoformat(),
             ))
             imported[content_type] += cursor.rowcount
 
@@ -1797,6 +1986,67 @@ def admin_episode_delete():
     return jsonify({"ok": True})
 
 
+@app.post("/admin/shorts")
+def admin_short_save():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    data = request.get_json(silent=True) or {}
+    content_id = str(data.get("content_id", "")).strip()
+    try:
+        start_seconds = int(data.get("start_seconds"))
+        end_seconds = int(data.get("end_seconds"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Boshlanish va tugash vaqtini soniyada kiriting"}), 400
+    if start_seconds < 0 or end_seconds <= start_seconds or end_seconds - start_seconds > 180:
+        return jsonify({"ok": False, "error": "Shorts 1–180 soniya oralig‘idagi video qismi bo‘lishi kerak"}), 400
+    short_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
+    with get_db() as db:
+        content = db.execute(
+            """SELECT id FROM content
+               WHERE id=? AND active=1 AND type IN ('movie','serial','anime')
+                 AND COALESCE(video_url,'')!=''""",
+            (content_id,),
+        ).fetchone()
+        if not content:
+            return jsonify({"ok": False, "error": "Faol video topilmadi"}), 404
+        db.execute("""
+            INSERT INTO shorts (id,content_id,start_seconds,end_seconds,active,created_at)
+            VALUES (?,?,?,?,1,?)
+            ON CONFLICT(id) DO UPDATE SET
+                content_id=excluded.content_id,start_seconds=excluded.start_seconds,
+                end_seconds=excluded.end_seconds,active=1
+        """, (
+            short_id, content_id, start_seconds, end_seconds, datetime.utcnow().isoformat(),
+        ))
+    return jsonify({"ok": True, "id": short_id})
+
+
+@app.post("/admin/shorts/delete")
+def admin_short_delete():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    data = request.get_json(silent=True) or {}
+    with get_db() as db:
+        deleted = db.execute("DELETE FROM shorts WHERE id=?", (str(data.get("id", "")),)).rowcount
+    if not deleted:
+        return jsonify({"ok": False, "error": "Shorts topilmadi"}), 404
+    return jsonify({"ok": True})
+
+
+@app.get("/api/shorts")
+def list_shorts():
+    with get_db() as db:
+        rows = db.execute("""
+            SELECT s.id,s.content_id,s.start_seconds,s.end_seconds,
+                   c.title,c.type,c.video_url,c.poster,c.summary,c.year,c.genre,c.language
+            FROM shorts s
+            JOIN content c ON c.id=s.content_id
+            WHERE s.active=1 AND c.active=1 AND COALESCE(c.video_url,'')!=''
+            ORDER BY s.created_at DESC,s.id
+        """).fetchall()
+    return jsonify({"ok": True, "shorts": [dict(row) for row in rows]})
+
+
 @app.post("/api/view")
 def record_view():
     data = request.get_json(silent=True) or {}
@@ -1822,12 +2072,14 @@ def add_comment():
         return jsonify({"ok": False, "error": "Avval tizimga kiring"}), 401
     data = request.get_json(silent=True) or {}
     text = str(data.get("text", "")).strip()
+    content_id = str(data.get("content_id", "")).strip()
+    video_id = str(data.get("video_id", "")).strip() or content_id
     if not text:
         return jsonify({"ok": False, "error": "Izoh bo'sh bo'lishi mumkin emas"}), 400
     with get_db() as db:
         db.execute(
-            "INSERT INTO comments (id,account_id,content_id,text,created_at) VALUES (?,?,?,?,?)",
-            (str(uuid.uuid4()), session.get("account_id"), str(data.get("content_id", "")).strip(),
+            "INSERT INTO comments (id,account_id,content_id,video_id,text,created_at) VALUES (?,?,?,?,?,?)",
+            (str(uuid.uuid4()), session.get("account_id"), content_id, video_id,
              text, datetime.utcnow().isoformat()),
         )
     return jsonify({"ok": True})
@@ -1848,12 +2100,155 @@ def list_episodes():
 @app.get("/api/comments")
 def list_comments():
     content_id = str(request.args.get("content_id", "")).strip()
+    video_id = str(request.args.get("video_id", "")).strip()
     with get_db() as db:
-        rows = db.execute(
-            "SELECT text,created_at FROM comments WHERE content_id=? ORDER BY created_at DESC LIMIT 100",
-            (content_id,),
-        ).fetchall()
+        if video_id:
+            rows = db.execute(
+                "SELECT text,created_at FROM comments WHERE video_id=? ORDER BY created_at DESC LIMIT 100",
+                (video_id,),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT text,created_at FROM comments WHERE content_id=? AND (video_id='' OR video_id IS NULL) ORDER BY created_at DESC LIMIT 100",
+                (content_id,),
+            ).fetchall()
     return jsonify({"ok": True, "comments": [dict(row) for row in rows]})
+
+
+def current_reaction_key():
+    key = session.get("video_reaction_key")
+    if not key:
+        key = str(uuid.uuid4())
+        session["video_reaction_key"] = key
+    return key
+
+
+@app.post("/api/reactions/toggle")
+def toggle_video_reaction():
+    data = request.get_json(silent=True) or {}
+    video_id = str(data.get("video_id", "")).strip()
+    reaction = str(data.get("reaction", "")).strip()
+    if not video_id or reaction not in {"good", "bad"}:
+        return jsonify({"ok": False, "error": "Baho ma'lumotlari noto'g'ri"}), 400
+    key = current_reaction_key()
+    with get_db() as db:
+        existing = db.execute(
+            "SELECT reaction FROM video_reactions WHERE account_key=? AND video_id=?",
+            (key, video_id),
+        ).fetchone()
+        if existing and existing["reaction"] == reaction:
+            db.execute(
+                "DELETE FROM video_reactions WHERE account_key=? AND video_id=?",
+                (key, video_id),
+            )
+            selected = ""
+        elif existing:
+            db.execute(
+                "UPDATE video_reactions SET reaction=?,created_at=? WHERE account_key=? AND video_id=?",
+                (reaction, datetime.utcnow().isoformat(), key, video_id),
+            )
+            selected = reaction
+        else:
+            db.execute(
+                "INSERT INTO video_reactions (id,account_key,video_id,reaction,created_at) VALUES (?,?,?,?,?)",
+                (str(uuid.uuid4()), key, video_id, reaction, datetime.utcnow().isoformat()),
+            )
+            selected = reaction
+        good = db.execute(
+            "SELECT COUNT(*) FROM video_reactions WHERE video_id=? AND reaction='good'",
+            (video_id,),
+        ).fetchone()[0]
+        bad = db.execute(
+            "SELECT COUNT(*) FROM video_reactions WHERE video_id=? AND reaction='bad'",
+            (video_id,),
+        ).fetchone()[0]
+    return jsonify({"ok": True, "selected": selected, "good": good, "bad": bad})
+
+
+@app.get("/api/reactions")
+def video_reactions():
+    video_id = str(request.args.get("video_id", "")).strip()
+    if not video_id:
+        return jsonify({"ok": False, "error": "Video aniqlanmadi"}), 400
+    key = current_reaction_key()
+    with get_db() as db:
+        good = db.execute(
+            "SELECT COUNT(*) FROM video_reactions WHERE video_id=? AND reaction='good'",
+            (video_id,),
+        ).fetchone()[0]
+        bad = db.execute(
+            "SELECT COUNT(*) FROM video_reactions WHERE video_id=? AND reaction='bad'",
+            (video_id,),
+        ).fetchone()[0]
+        selected_row = db.execute(
+            "SELECT reaction FROM video_reactions WHERE account_key=? AND video_id=?",
+            (key, video_id),
+        ).fetchone()
+    return jsonify({
+        "ok": True,
+        "good": good,
+        "bad": bad,
+        "selected": selected_row["reaction"] if selected_row else "",
+    })
+
+
+@app.get("/api/ratings")
+def content_rating_status():
+    content_id = str(request.args.get("content_id", "")).strip()
+    if not content_id:
+        return jsonify({"ok": False, "error": "Kontent aniqlanmadi"}), 400
+    key = current_reaction_key()
+    with get_db() as db:
+        stats = db.execute(
+            "SELECT COUNT(*) AS rating_count,AVG(rating) AS rating_average FROM content_ratings WHERE content_id=?",
+            (content_id,),
+        ).fetchone()
+        selected = db.execute(
+            "SELECT rating FROM content_ratings WHERE account_key=? AND content_id=?",
+            (key, content_id),
+        ).fetchone()
+    return jsonify({
+        "ok": True,
+        "rating_count": stats["rating_count"],
+        "rating_average": round(stats["rating_average"] or 0, 1),
+        "selected": selected["rating"] if selected else 0,
+    })
+
+
+@app.post("/api/ratings")
+def save_content_rating():
+    data = request.get_json(silent=True) or {}
+    content_id = str(data.get("content_id", "")).strip()
+    try:
+        rating = int(data.get("rating"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Yulduz bahosi 1 dan 5 gacha bo‘lishi kerak"}), 400
+    if not content_id or rating < 1 or rating > 5:
+        return jsonify({"ok": False, "error": "Yulduz bahosi 1 dan 5 gacha bo‘lishi kerak"}), 400
+    key = current_reaction_key()
+    with get_db() as db:
+        content = db.execute(
+            "SELECT id FROM content WHERE id=? AND active=1",
+            (content_id,),
+        ).fetchone()
+        if not content:
+            return jsonify({"ok": False, "error": "Faol kontent topilmadi"}), 404
+        db.execute("""
+            INSERT INTO content_ratings (id,account_key,content_id,rating,created_at)
+            VALUES (?,?,?,?,?)
+            ON CONFLICT(account_key,content_id) DO UPDATE SET
+                rating=excluded.rating,created_at=excluded.created_at
+        """, (str(uuid.uuid4()), key, content_id, rating, datetime.utcnow().isoformat()))
+        stats = db.execute(
+            "SELECT COUNT(*) AS rating_count,AVG(rating) AS rating_average FROM content_ratings WHERE content_id=?",
+            (content_id,),
+        ).fetchone()
+    return jsonify({
+        "ok": True,
+        "selected": rating,
+        "rating_count": stats["rating_count"],
+        "rating_average": round(stats["rating_average"] or 0, 1),
+    })
 
 
 @app.post("/api/payment/payme")

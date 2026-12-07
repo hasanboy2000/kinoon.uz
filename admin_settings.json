@@ -2,7 +2,7 @@
   "telegram_link": "",
   "bot_token": "",
   "bot_username": "",
-  "carousel_interval_seconds": 10,
+  "carousel_interval_seconds": 2,
   "payme_merchant": "+998770121132",
   "payme_secret": "HAsanboy1317",
   "eft_card": "5614983510032535",
