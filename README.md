@@ -49,11 +49,11 @@ Apple login uchun ommaviy domen hamda Apple Developer sozlamalari talab qilinish
 `nixpacks.toml` Railway’da `main.py` modulidagi Flask ilovasini Gunicorn bilan ishga tushiradi va production rejimini yoqadi. Railway → loyiha → service → **Variables** bo‘limida quyidagilarni sozlang; qiymatlarni Git’ga yoki chatga kiritmang:
 
 - Majburiy: `FLASK_SECRET_KEY` (kamida 32 belgili tasodifiy qiymat), `ADMIN_USERNAME`, `ADMIN_PASSWORD`.
-- Google: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=https://kinoon.uz/auth/google/callback`. Google OAuth’da Authorized JavaScript origin sifatida `https://kinoon.uz`, redirect URI sifatida `https://kinoon.uz/auth/google/callback` ni qo‘shing.
-- Apple: `APPLE_SERVICE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_REDIRECT_URI=https://kinoon.uz/auth/apple/callback`. Apple Developer sozlamalarida ham shu callback URL’ni kiriting. `.p8` kalitining matnini Railway Variables’da `APPLE_PRIVATE_KEY` sifatida saqlash mumkin; uni repoga qo‘shmang.
-- Telegram bot funksiyalari (kirish usuli emas): `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_TOKEN`; BotFather’da `kinoon.uz` domenini botga bog‘lang.
+- Google: Railway Variables’da `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=https://kinoonuz.uz/auth/google/callback` ni sozlang. Local `.env` esa lokal callback’dan foydalanadi: `http://127.0.0.1:5000/auth/google/callback`. Bitta Google OAuth Web client uchun Authorized JavaScript origins ro‘yxatiga `https://kinoonuz.uz` va `http://127.0.0.1:5000` ni, Authorized redirect URIs ro‘yxatiga `https://kinoonuz.uz/auth/google/callback` va `http://127.0.0.1:5000/auth/google/callback` ni qo‘shing. Har ikkala muhitda ham shu OAuth client’ning Client ID va Client Secret qiymatlari bo‘lishi kerak.
+- Apple: `APPLE_SERVICE_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_REDIRECT_URI=https://kinoonuz.uz/auth/apple/callback`. Apple Developer sozlamalarida ham shu callback URL’ni kiriting. `.p8` kalitining matnini Railway Variables’da `APPLE_PRIVATE_KEY` sifatida saqlash mumkin; uni repoga qo‘shmang.
+- Telegram bot funksiyalari (kirish usuli emas): `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_TOKEN`; BotFather’da `kinoonuz.uz` domenini botga bog‘lang.
 
-Asosiy domen sifatida `https://kinoon.uz` tanlangan. Skrinshotdagi joriy Railway manzili esa `https://kinoonuz.up.railway.app`; shu manzilda kirishni sinasangiz, Google origin/callback’larini `https://kinoonuz.up.railway.app` va `https://kinoonuz.up.railway.app/auth/google/callback` ga, Apple callback’ini `https://kinoonuz.up.railway.app/auth/apple/callback` ga, BotFather domenini `kinoonuz.up.railway.app` ga sozlang. `GOOGLE_REDIRECT_URI` va `APPLE_REDIRECT_URI` ham aynan sinov qilinayotgan domen bilan bir xil bo‘lishi kerak. `kinoon.uz` da sinasangiz esa yuqoridagi `kinoon.uz` qiymatlarini qo‘llang. Bitta login urinishida sayt, callback va provider sozlamalarida bir xil domenni ishlating.
+Asosiy domen `https://kinoonuz.uz`. Production’da Google va Apple redirect URI’lari hamda Google JavaScript origin aynan shu domen bilan bir xil bo‘lishi kerak; local Google callback alohida `http://127.0.0.1:5000/auth/google/callback` bo‘ladi. Railway manzilida sinasangiz, `GOOGLE_REDIRECT_URI`, `APPLE_REDIRECT_URI`, Google origin/callback va Apple callback’ni o‘sha Railway domeniga moslang. Bitta login urinishida sayt, callback va provider sozlamalarida bir xil domenni ishlating.
 
 Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
 
@@ -72,9 +72,9 @@ Passenger/WSGI orqali deploy qilinganda `npm start` kerak emas: hosting `passeng
 
 ## Google Search Console
 
-Google Search Console'da `https://kinoon.uz/` uchun **URL-prefix** property yarating va **HTML tag** tasdiqlash usulini tanlang. Google ko‘rsatgan meta tagdagi `content` qiymatini server muhitidagi `GOOGLE_SITE_VERIFICATION` ga kiriting, ilovani qayta ishga tushiring va Search Console'da **Verify** tugmasini bosing. Meta tag bosh sahifaning HTML `<head>` qismida ko‘rinadi.
+Google Search Console'da `https://kinoonuz.uz/` uchun **URL-prefix** property yarating va **HTML tag** tasdiqlash usulini tanlang. Google ko‘rsatgan meta tagdagi `content` qiymatini server muhitidagi `GOOGLE_SITE_VERIFICATION` ga kiriting, ilovani qayta ishga tushiring va Search Console'da **Verify** tugmasini bosing. Meta tag bosh sahifaning HTML `<head>` qismida ko‘rinadi.
 
-Tasdiqlangandan so‘ng Search Console'dagi **Sitemaps** bo‘limiga `https://kinoon.uz/sitemap.xml` manzilini yuboring. `https://kinoon.uz/robots.txt` sitemap manzilini ham e'lon qiladi.
+Tasdiqlangandan so‘ng Search Console'dagi **Sitemaps** bo‘limiga `https://kinoonuz.uz/sitemap.xml` manzilini yuboring. `https://kinoonuz.uz/robots.txt` sitemap manzilini ham e'lon qiladi.
 
 Telegram yordam botini admin paneldagi **Telegram bot** bo‘limidan sozlang: username, token va ommaviy HTTPS domenini kiriting, saqlang, so‘ng **Botni ishga tushirish** tugmasini bosing. Telegram `https://<domen>/telegram/webhook` manziliga murojaat qiladi; `localhost` ishlamaydi. Foydalanuvchi Profil → Sozlamalar orqali botni bir martalik havola bilan hisobiga bog‘laydi, keyin 7 xonali ID yuborib balans va oxirgi to‘lov holatini tekshiradi.
 
