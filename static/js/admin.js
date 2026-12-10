@@ -42,6 +42,23 @@ function reloadCurrentAdminPanel() {
   location.reload()
 }
 
+async function readAdminJsonResponse(response) {
+  const contentType = response.headers.get('content-type') || ''
+  if (!contentType.includes('application/json')) {
+    if (response.redirected && new URL(response.url).pathname === '/admin/login') {
+      throw new Error('Admin sessiyasi tugagan. Sahifani yangilang va qayta kiring.')
+    }
+    if (response.status === 413) {
+      throw new Error('Hosting server faylni qabul qilmadi (HTTP 413). Fayl hajmi hosting limitidan oshgan bo‘lishi mumkin.')
+    }
+    if (response.status >= 500) {
+      throw new Error(`Serverda ichki xatolik (HTTP ${response.status}). Server loglarini tekshiring.`)
+    }
+    throw new Error(`Server JSON o‘rniga HTML javobi qaytardi (HTTP ${response.status}).`)
+  }
+  return response.json()
+}
+
 async function saveSettings(form, resultId) {
   const data = Object.fromEntries(new FormData(form).entries())
   const response = await fetch('/admin/settings', {
@@ -335,7 +352,7 @@ contentForm?.addEventListener('submit', async event => {
       method: 'POST',
       body: data
     })
-    const result = await response.json()
+    const result = await readAdminJsonResponse(response)
     if (!response.ok) throw new Error(result.error || "Kontentni saqlab bo'lmadi.")
     status.textContent = 'Kontent saqlandi.'
     if (isNewContent && result.id) {
@@ -680,7 +697,7 @@ episodeForm?.addEventListener('submit', async event => {
   status.textContent = 'Saqlanmoqda...'
   try {
     const response = await fetch('/admin/episode', {method: 'POST', body: data})
-    const result = await response.json()
+    const result = await readAdminJsonResponse(response)
     if (!response.ok) throw new Error(result.error || 'Qism saqlanmadi.')
     const selectedContent = episodeContentSelect.selectedOptions[0]
     if (selectedContent?.value) {
