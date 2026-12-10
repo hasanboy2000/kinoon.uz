@@ -95,6 +95,40 @@ document.getElementById('settingsForm')?.addEventListener('submit', event => {
   event.preventDefault()
   saveSettings(event.currentTarget, 'settingsSaveResult')
 })
+document.getElementById('restoreMediaFiles')?.addEventListener('click', async event => {
+  const button = event.currentTarget
+  const input = document.getElementById('mediaRestoreFiles')
+  const status = document.getElementById('mediaRestoreStatus')
+  const files = [...input.files]
+  if (!files.length) {
+    status.textContent = 'Avval static/uploads/content papkasini tanlang.'
+    return
+  }
+
+  button.disabled = true
+  let restored = 0
+  let existing = 0
+  let skipped = 0
+  try {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index]
+      status.textContent = `Yuklanmoqda ${index + 1}/${files.length}: ${file.name}`
+      const data = new FormData()
+      data.append('media_file', file, file.name)
+      const response = await fetch('/admin/media/restore', {method: 'POST', body: data})
+      const result = await readAdminJsonResponse(response)
+      if (!response.ok) throw new Error(result.error || 'Faylni serverga ko‘chirib bo‘lmadi.')
+      if (result.restored) restored += 1
+      else if (result.already_exists) existing += 1
+      else skipped += 1
+    }
+    status.textContent = `Tugadi: ${restored} ta fayl ko‘chirildi, ${existing} tasi serverda bor, ${skipped} tasi bazada ishlatilmaydi. Saytni yangilang.`
+  } catch (error) {
+    status.textContent = `To‘xtadi (${restored} ta ko‘chirildi). ${error.message || 'Yuklash xatosi.'} Davom ettirish uchun papkani qayta tanlab tugmani bosing.`
+  } finally {
+    button.disabled = false
+  }
+})
 document.getElementById('footerSettingsForm')?.addEventListener('submit', async event => {
   event.preventDefault()
   const form = event.currentTarget
@@ -332,8 +366,8 @@ contentForm?.addEventListener('submit', async event => {
   }
   const videoFile = contentForm.elements.video_file.files[0]
   const posterFile = contentForm.elements.poster_file.files[0]
-  if (videoFile && videoFile.size > 4 * 1024 ** 3) {
-    document.getElementById('contentSaveStatus').textContent = 'Video fayli 4 GB dan oshmasligi kerak.'
+  if (videoFile && videoFile.size > 1024 ** 3) {
+    document.getElementById('contentSaveStatus').textContent = 'Video fayli 1 GB dan oshmasligi kerak.'
     return
   }
   if (posterFile && posterFile.size > 10 * 1024 ** 2) {
@@ -685,8 +719,8 @@ episodeForm?.addEventListener('submit', async event => {
   const data = new FormData(episodeForm)
   const videoFile = episodeForm.elements.video_file.files[0]
   const status = document.getElementById('episodeSaveStatus')
-  if (videoFile && videoFile.size > 4 * 1024 ** 3) {
-    status.textContent = 'Video fayli 4 GB dan oshmasligi kerak.'
+  if (videoFile && videoFile.size > 1024 ** 3) {
+    status.textContent = 'Video fayli 1 GB dan oshmasligi kerak.'
     return
   }
   data.set('season', Number(data.get('season')))

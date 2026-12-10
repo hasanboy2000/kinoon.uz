@@ -778,6 +778,53 @@ class AuthenticationTests(unittest.TestCase):
 
         self.assertEqual(saved_title, "Saqlangan anime")
 
+    def test_admin_can_restore_referenced_media_files_without_changing_urls(self):
+        poster_filename = "a" * 32 + ".jpg"
+        video_filename = "b" * 32 + ".mp4"
+        media_dir = Path(self.temp_dir.name) / "persistent-media"
+        with zenvio.get_db() as db:
+            db.execute(
+                """INSERT INTO content (id,type,title,poster,video_url)
+                   VALUES (?,?,?,?,?)""",
+                (
+                    "restore-content",
+                    "anime",
+                    "Tiklanadigan anime",
+                    f"/media/{poster_filename}",
+                    f"/media/{video_filename}",
+                ),
+            )
+
+        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", media_dir):
+            unauthorized = self.client.post("/admin/media/restore")
+            self.assertEqual(unauthorized.status_code, 403)
+
+            with self.client.session_transaction() as browser_session:
+                browser_session["admin_authenticated"] = True
+
+            for filename, contents in (
+                (poster_filename, b"poster"),
+                (video_filename, b"video"),
+            ):
+                response = self.client.post(
+                    "/admin/media/restore",
+                    data={"media_file": (io.BytesIO(contents), filename)},
+                    content_type="multipart/form-data",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.get_json()["restored"])
+                media_response = self.client.get(f"/media/{filename}")
+                self.assertEqual(media_response.get_data(), contents)
+                media_response.close()
+
+            skipped = self.client.post(
+                "/admin/media/restore",
+                data={"media_file": (io.BytesIO(b"orphan"), "c" * 32 + ".jpg")},
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(skipped.status_code, 200)
+            self.assertTrue(skipped.get_json()["skipped"])
+
     def test_admin_upload_rejects_unsupported_video_and_hides_user_payment_panels(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
@@ -804,6 +851,30 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn(b'name="telegram_url"', admin.data)
         self.assertIn(b'name="instagram_url"', admin.data)
         self.assertIn(b'name="youtube_url"', admin.data)
+
+    def test_video_upload_limit_is_one_gibibyte(self):
+        expected_limit = 1024 ** 3
+        self.assertEqual(zenvio.MAX_VIDEO_UPLOAD_BYTES, expected_limit)
+        self.assertEqual(zenvio.MEDIA_UPLOAD_LIMITS["video"], expected_limit)
+        self.assertEqual(
+            zenvio.app.config["MAX_CONTENT_LENGTH"],
+            expected_limit + zenvio.MAX_POSTER_UPLOAD_BYTES + 1024 * 1024,
+        )
+
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with patch.dict(zenvio.MEDIA_UPLOAD_LIMITS, {"video": 1}):
+            response = self.client.post(
+                "/admin/content",
+                data={
+                    "type": "movie",
+                    "title": "Hajmi katta video",
+                    "video_file": (io.BytesIO(b"video"), "movie.mp4"),
+                },
+                content_type="multipart/form-data",
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("1 GB", response.get_json()["error"])
 
     def test_admin_panels_split_content_and_select_uploaded_premium_videos(self):
         with self.client.session_transaction() as browser_session:

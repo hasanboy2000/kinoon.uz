@@ -62,8 +62,16 @@ MEDIA_UPLOAD_DIR = Path(
 ).expanduser()
 if not MEDIA_UPLOAD_DIR.is_absolute():
     MEDIA_UPLOAD_DIR = PROJECT_ROOT / MEDIA_UPLOAD_DIR
-MAX_VIDEO_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
+MAX_VIDEO_UPLOAD_BYTES = 1 * 1024 * 1024 * 1024
 MAX_POSTER_UPLOAD_BYTES = 10 * 1024 * 1024
+MEDIA_UPLOAD_EXTENSIONS = {
+    "video": {".mp4", ".webm", ".ts"},
+    "poster": {".jpg", ".jpeg", ".png", ".webp", ".avif"},
+}
+MEDIA_UPLOAD_LIMITS = {
+    "video": MAX_VIDEO_UPLOAD_BYTES,
+    "poster": MAX_POSTER_UPLOAD_BYTES,
+}
 
 app = Flask(__name__)
 app.secret_key = FLASK_SECRET_KEY or "local-development-secret-change-before-deploy"
@@ -152,24 +160,16 @@ def save_admin_media_upload(upload, media_type):
     if not upload or not upload.filename:
         return ""
 
-    extensions = {
-        "video": {".mp4", ".webm", ".ts"},
-        "poster": {".jpg", ".jpeg", ".png", ".webp", ".avif"},
-    }
-    limits = {
-        "video": MAX_VIDEO_UPLOAD_BYTES,
-        "poster": MAX_POSTER_UPLOAD_BYTES,
-    }
     extension = Path(secure_filename(upload.filename)).suffix.lower()
-    if extension not in extensions[media_type]:
-        allowed = ", ".join(sorted(extensions[media_type]))
+    if extension not in MEDIA_UPLOAD_EXTENSIONS[media_type]:
+        allowed = ", ".join(sorted(MEDIA_UPLOAD_EXTENSIONS[media_type]))
         raise ValueError(f"Fayl formati noto‘g‘ri. Ruxsat etilgan formatlar: {allowed}")
 
     upload.stream.seek(0, os.SEEK_END)
     size = upload.stream.tell()
     upload.stream.seek(0)
-    if size > limits[media_type]:
-        max_size = "4 GB" if media_type == "video" else "10 MB"
+    if size > MEDIA_UPLOAD_LIMITS[media_type]:
+        max_size = "1 GB" if media_type == "video" else "10 MB"
         raise ValueError(f"{'Video' if media_type == 'video' else 'Poster'} fayli {max_size} dan oshmasligi kerak.")
     if size == 0:
         raise ValueError("Yuklanayotgan fayl bo‘sh.")
@@ -2051,11 +2051,74 @@ def uploaded_media(filename):
     return send_from_directory(MEDIA_UPLOAD_DIR, filename)
 
 
+@app.post("/admin/media/restore")
+def admin_media_restore():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+
+    upload = request.files.get("media_file")
+    filename = upload.filename if upload else ""
+    if (
+        not filename
+        or secure_filename(filename) != filename
+        or "/" in filename
+        or "\\" in filename
+    ):
+        return jsonify({"ok": False, "error": "Fayl nomi noto‘g‘ri"}), 400
+
+    media_url = f"/media/{filename}"
+    extension = Path(filename).suffix.lower()
+    with get_db() as db:
+        is_poster = db.execute(
+            "SELECT 1 FROM content WHERE poster=? LIMIT 1", (media_url,)
+        ).fetchone()
+        is_video = db.execute(
+            """SELECT 1 FROM content WHERE video_url=?
+               UNION SELECT 1 FROM episodes WHERE video_url=? LIMIT 1""",
+            (media_url, media_url),
+        ).fetchone()
+
+    media_type = (
+        "poster"
+        if extension in MEDIA_UPLOAD_EXTENSIONS["poster"] and is_poster
+        else "video"
+        if extension in MEDIA_UPLOAD_EXTENSIONS["video"] and is_video
+        else ""
+    )
+    if not media_type:
+        return jsonify({"ok": True, "skipped": True})
+
+    upload.stream.seek(0, os.SEEK_END)
+    size = upload.stream.tell()
+    upload.stream.seek(0)
+    if size == 0:
+        return jsonify({"ok": False, "error": "Yuklanayotgan fayl bo‘sh"}), 400
+    if size > MEDIA_UPLOAD_LIMITS[media_type]:
+        max_size = "1 GB" if media_type == "video" else "10 MB"
+        return jsonify({
+            "ok": False,
+            "error": f"{'Video' if media_type == 'video' else 'Poster'} fayli {max_size} dan oshmasligi kerak",
+        }), 400
+
+    MEDIA_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    target = MEDIA_UPLOAD_DIR / filename
+    if target.exists():
+        return jsonify({"ok": True, "already_exists": True})
+
+    temporary = MEDIA_UPLOAD_DIR / f".restore-{uuid.uuid4().hex}.tmp"
+    try:
+        upload.save(temporary)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return jsonify({"ok": True, "restored": True})
+
+
 @app.errorhandler(413)
 def request_entity_too_large(_error):
     return jsonify({
         "ok": False,
-        "error": "Video fayli 4 GB, poster rasmi esa 10 MB dan oshmasligi kerak.",
+        "error": "Video fayli 1 GB, poster rasmi esa 10 MB dan oshmasligi kerak.",
     }), 413
 
 
