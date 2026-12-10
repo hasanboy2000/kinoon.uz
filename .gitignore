@@ -18,6 +18,7 @@ node_modules
 dist
 dist-ssr
 *.local
+static/uploads/content/
 
 # Editor directories and files
 .vscode/*

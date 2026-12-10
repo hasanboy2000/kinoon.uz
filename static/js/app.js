@@ -1,5 +1,19 @@
 const authModal = document.getElementById('authModal')
 let viewerAge = null
+const desktopSidebar = document.querySelector('.desktop-sidebar')
+
+if (desktopSidebar) {
+  desktopSidebar.addEventListener('wheel', event => {
+    if (window.innerWidth < 768 || event.deltaY === 0) return
+    event.preventDefault()
+    window.scrollBy({
+      top: event.deltaY,
+      left: 0,
+      behavior: 'auto'
+    })
+  }, { passive: false })
+}
+
 try {
   const storedViewerAge = window.sessionStorage.getItem('kinoon-viewer-age')
   if (storedViewerAge !== null && /^\d+$/.test(storedViewerAge)) {
@@ -95,6 +109,66 @@ document.querySelectorAll('[data-back]').forEach(button => {
   button.addEventListener('click', () => showStep(button.dataset.back))
 })
 
+const accountCreatedModal = document.getElementById('accountCreatedModal')
+const accountCreatedId = document.getElementById('accountCreatedId')
+
+function showAccountCreated(publicId) {
+  if (!accountCreatedModal || !accountCreatedId) {
+    window.alert(`Hisob yaratildi. ID raqamingiz: ${publicId}\nID va parolingizni saqlab qo‘ying.`)
+    location.reload()
+    return
+  }
+  const digits = String(publicId || '').replace(/\D/g, '').slice(0, 7).padEnd(7, '·')
+  accountCreatedId.replaceChildren()
+  Array.from(digits).forEach((digit, index) => {
+    const box = document.createElement('span')
+    box.textContent = digit
+    box.style.setProperty('--digit-delay', `${0.28 + index * 0.055}s`)
+    accountCreatedId.appendChild(box)
+  })
+  accountCreatedModal.hidden = false
+  requestAnimationFrame(() => accountCreatedModal.classList.add('is-open'))
+  authModal.hidden = true
+  document.body.style.overflow = 'hidden'
+}
+
+async function copyCreatedAccountId() {
+  const publicId = Array.from(accountCreatedId?.children || [])
+    .map(box => box.textContent)
+    .join('')
+  try {
+    await navigator.clipboard.writeText(publicId)
+    document.getElementById('copyCreatedId').textContent = 'Nusxa olindi'
+  } catch (error) {
+    const input = document.createElement('textarea')
+    input.value = publicId
+    input.style.position = 'fixed'
+    input.style.opacity = '0'
+    document.body.appendChild(input)
+    input.select()
+    document.execCommand('copy')
+    input.remove()
+    document.getElementById('copyCreatedId').textContent = 'Nusxa olindi'
+  }
+  window.setTimeout(() => {
+    const button = document.getElementById('copyCreatedId')
+    if (button) button.textContent = 'Nusxa olish'
+  }, 1800)
+}
+
+document.getElementById('copyCreatedId')?.addEventListener('click', copyCreatedAccountId)
+document.getElementById('closeCreatedModal')?.addEventListener('click', () => {
+  accountCreatedModal.classList.remove('is-open')
+  window.setTimeout(() => {
+    accountCreatedModal.hidden = true
+    document.body.style.overflow = ''
+    location.reload()
+  }, 220)
+})
+accountCreatedModal?.addEventListener('keydown', event => {
+  if (event.key === 'Escape') document.getElementById('closeCreatedModal')?.click()
+})
+
 document.getElementById('idLoginChoice')?.addEventListener('click', () => showStep('id-login'))
 document.getElementById('idRegisterChoice')?.addEventListener('click', () => showStep('account-register'))
 document.getElementById('registerFromWelcome')?.addEventListener('click', () => showStep('account-register'))
@@ -132,26 +206,27 @@ document.getElementById('setupAccount')?.addEventListener('click', async () => {
     alert(data.error)
     return
   }
-  alert(`Sizning 7 raqamli ID raqamingiz: ${data.public_id}\nUshbu ID va parolingizni saqlab qoling.`)
-  authModal.hidden = true
-  location.reload()
+  showAccountCreated(data.public_id)
 })
 
 document.getElementById('createIdAccount')?.addEventListener('click', async () => {
   const password = document.getElementById('registerPassword').value
-  const response = await fetch('/api/auth/account/register', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({password})
-  })
-  const data = await response.json()
-  if (!response.ok) {
-    alert(data.error)
-    return
+  try {
+    const response = await fetch('/api/auth/account/register', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({password})
+    })
+    const data = await response.json()
+    if (!response.ok) {
+      showErrorToast(data.error || 'Hisob yaratilmadi. Qaytadan urinib ko‘ring.')
+      return
+    }
+    showAccountCreated(data.public_id)
+  } catch (error) {
+    console.error('ID orqali hisob yaratilmadi.', error)
+    showErrorToast('Serverga ulanib bo‘lmadi. Internet ulanishini tekshirib qayta urinib ko‘ring.')
   }
-  alert(`Hisob yaratildi. ID raqamingiz: ${data.public_id}\nID va parolingizni saqlab qo‘ying.`)
-  authModal.hidden = true
-  location.reload()
 })
 
 const authError = authModal.dataset.authError
@@ -219,18 +294,128 @@ function showErrorToast(message) {
   document.body.appendChild(toast)
   window.setTimeout(() => toast.remove(), 6000)
 }
+const pendingWatchHistoryKey = 'kinoon-pending-watch-history'
+function readPendingWatchHistory() {
+  try {
+    const stored = window.localStorage.getItem(pendingWatchHistoryKey)
+    if (!stored) return []
+    const entries = JSON.parse(stored)
+    return Array.isArray(entries) ? entries.filter(entry =>
+      entry && typeof entry === 'object' &&
+      typeof entry.content_id === 'string' && entry.content_id.trim()
+    ).slice(0, 100) : []
+  } catch (error) {
+    showErrorToast('Qurilmadagi ko‘rishlar tarixini o‘qib bo‘lmadi.')
+    return []
+  }
+}
+
+function savePendingWatchHistory(entry) {
+  try {
+    const entries = readPendingWatchHistory()
+    entries.unshift(entry)
+    window.localStorage.setItem(pendingWatchHistoryKey, JSON.stringify(entries.slice(0, 100)))
+    return true
+  } catch (error) {
+    showErrorToast('Ko‘rishlar tarixini qurilmada vaqtincha saqlab bo‘lmadi.')
+    return false
+  }
+}
+
+async function recordContentView(contentId = '') {
+  const entry = {
+    content_id: String(contentId || ''),
+    viewed_at: new Date().toISOString()
+  }
+  const savedBeforeRequest = !isAuthenticated && savePendingWatchHistory(entry)
+  try {
+    const response = await fetch('/api/view', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(entry)
+    })
+    const data = await response.json()
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Ko‘rish tarixini saqlab bo‘lmadi.')
+  } catch (error) {
+    const savedLocally = isAuthenticated
+      ? savePendingWatchHistory(entry)
+      : savedBeforeRequest
+    showErrorToast(savedLocally
+      ? 'Server bilan aloqa yo‘q. Ko‘rish tarixi qurilmada saqlandi va keyin sinxronlanadi.'
+      : error.message || 'Ko‘rish tarixini saqlab bo‘lmadi.')
+  }
+}
+
+async function syncPendingWatchHistory() {
+  if (!isAuthenticated) return
+  const history = readPendingWatchHistory()
+  if (!history.length) return
+  const response = await fetch('/api/profile/sync-watch-history', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({history})
+  })
+  const data = await response.json()
+  if (!response.ok || !data.ok) {
+    throw new Error(data.error || 'Ko‘rishlar tarixini sinxronlab bo‘lmadi.')
+  }
+  window.localStorage.removeItem(pendingWatchHistoryKey)
+}
+
+if (isAuthenticated) {
+  syncPendingWatchHistory().catch(error => {
+    showErrorToast(error.message || 'Ko‘rishlar tarixini sinxronlab bo‘lmadi.')
+  })
+}
+let currentAccountProfile = {}
+let profileAvatarObjectUrl = ''
+function renderAccountAvatar(target, avatarUrl, displayName) {
+  if (!target) return
+  target.replaceChildren()
+  if (avatarUrl) {
+    const image = document.createElement('img')
+    image.src = avatarUrl
+    image.alt = ''
+    image.referrerPolicy = 'no-referrer'
+    target.appendChild(image)
+    return
+  }
+  target.textContent = String(displayName || 'H')
+    .trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toLocaleUpperCase()
+}
+
+function updateAccountProfile(profile) {
+  currentAccountProfile = {...currentAccountProfile, ...profile}
+  const displayName = currentAccountProfile.display_name || 'Husanboy'
+  const avatar = currentAccountProfile.avatar || ''
+  renderAccountAvatar(profileToggle, avatar, displayName)
+  renderAccountAvatar(document.getElementById('profilePanelAvatar'), avatar, displayName)
+  renderAccountAvatar(document.getElementById('accountSidebarAvatar'), avatar, displayName)
+  renderAccountAvatar(document.getElementById('profileAvatarPreview'), avatar, displayName)
+  document.querySelectorAll('.profile-head div:last-child b').forEach(element => {
+    element.textContent = displayName
+  })
+  const publicId = currentAccountProfile.public_id || ''
+  const provider = currentAccountProfile.provider || 'ID'
+  const profileAccount = document.getElementById('profileAccount')
+  const settingsPublicId = document.getElementById('settingsPublicId')
+  const settingsProvider = document.getElementById('settingsProvider')
+  const sidebarName = document.getElementById('accountSidebarName')
+  const securityProvider = document.getElementById('securityProvider')
+  if (profileAccount) profileAccount.textContent = publicId ? `ID: ${publicId}` : 'ID: yaratilmagan'
+  if (settingsPublicId) settingsPublicId.textContent = publicId || '—'
+  if (settingsProvider) settingsProvider.textContent = provider
+  if (securityProvider) securityProvider.textContent = provider
+  if (sidebarName) sidebarName.textContent = displayName
+  profileToggle.setAttribute('aria-label', `Profil: ${displayName}`)
+}
+
 async function refreshProfileAccount() {
   if (!isAuthenticated) return
   try {
     const data = await fetch('/api/subscription').then(response => response.json())
     if (!data.ok) return
-    document.getElementById('profileAccount').textContent = data.public_id ? `ID: ${data.public_id}` : 'ID: yaratilmagan'
-    const nameElement = document.querySelector('.profile-head div:last-child b')
-    if (nameElement) nameElement.textContent = data.display_name || 'Husanboy'
-    if (data.avatar) {
-      document.querySelector('.profile-avatar').innerHTML =
-        `<img src="${escapeHtml(data.avatar)}" alt="">`
-    }
+    updateAccountProfile(data)
   } catch (_) {}
 }
 refreshProfileAccount()
@@ -241,31 +426,61 @@ async function openAccountModal(tab = 'favorites') {
   modal.hidden = false
   document.body.style.overflow = 'hidden'
   document.querySelectorAll('[data-account-tab]').forEach(button => {
-    button.classList.toggle('active', button.dataset.accountTab === tab)
+    const active = button.dataset.accountTab === tab
+    button.classList.toggle('active', active)
+    if (active) button.setAttribute('aria-current', 'page')
+    else button.removeAttribute('aria-current')
   })
   document.querySelectorAll('.account-tab').forEach(section => section.hidden = true)
-  const tabId = tab === 'favorites' ? 'favoritesTab'
-    : tab === 'history' ? 'historyTab'
-    : 'settingsTab'
+  const tabIds = {
+    favorites: 'favoritesTab',
+    history: 'historyTab',
+    password: 'passwordTab',
+    security: 'securityTab',
+    settings: 'settingsTab'
+  }
+  const tabId = tabIds[tab] || tabIds.settings
   document.getElementById(tabId).hidden = false
+  const tabTitles = {
+    favorites: 'Sevimlilar',
+    history: 'Ko‘rishlar tarixi',
+    password: 'Parol',
+    security: 'Xavfsizlik',
+    settings: 'Profil sozlamalari'
+  }
+  document.getElementById('accountModalTitle').textContent = tabTitles[tab] || tabTitles.settings
   try {
-    const data = await fetch('/api/profile').then(response => response.json())
-    if (!data.ok) return
+    await syncPendingWatchHistory().catch(error => {
+      showErrorToast(error.message || 'Ko‘rishlar tarixini sinxronlab bo‘lmadi.')
+    })
+    const response = await fetch('/api/profile')
+    const data = await response.json()
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Profil ma’lumotlarini yuklab bo‘lmadi.')
+    updateAccountProfile(data.profile)
     document.getElementById('profileNameInput').value = data.profile.display_name || ''
-    document.getElementById('settingsPublicId').textContent = data.profile.public_id || '—'
-    document.getElementById('settingsProvider').textContent = data.profile.provider || 'ID'
     const hasPassword = Boolean(data.profile.has_password)
     document.getElementById('currentPasswordField').hidden = !hasPassword
     document.getElementById('currentAccountPassword').required = hasPassword
     document.getElementById('changeAccountPassword').textContent =
       hasPassword ? 'Parolni yangilash' : 'Parolni o‘rnatish'
+    document.getElementById('securityPasswordStatus').textContent =
+      hasPassword ? 'Yoniq' : 'O‘rnatilmagan'
     renderAccountItems('favoritesGrid', data.favorites)
     renderAccountHistory('historyGrid', data.history)
-    if (data.profile.avatar) {
-      document.querySelector('.profile-avatar').innerHTML =
-        `<img src="${escapeHtml(data.profile.avatar)}" alt="">`
+    if (!document.getElementById('profileAvatarInput').files.length) {
+      document.getElementById('profileAvatarFileName').textContent = data.profile.avatar
+        ? 'Joriy profil rasmi'
+        : 'Google profilingizdagi rasm ishlatiladi'
     }
-  } catch (_) {}
+  } catch (error) {
+    showErrorToast(error.message || 'Profil ma’lumotlarini yuklab bo‘lmadi.')
+  }
+}
+
+function escapeHtml(value) {
+  const element = document.createElement('div')
+  element.textContent = String(value ?? '')
+  return element.innerHTML
 }
 
 function renderAccountItems(gridId, items) {
@@ -285,7 +500,7 @@ function renderAccountHistory(gridId, items) {
   grid.innerHTML = items?.length ? items.map(item => `
     <button class="account-grid-item" type="button" data-content-id="${escapeHtml(item.content_id || '')}">
       ${item.poster ? `<img src="${escapeHtml(item.poster)}" alt="">` : '<div class="poster-placeholder"></div>'}
-      <strong>${escapeHtml(item.title || item.channel_name || 'Kontent')}</strong>
+      <strong>${escapeHtml(item.title || 'Kontent')}</strong>
       <small>${escapeHtml(item.viewed_at ? item.viewed_at.slice(0, 16).replace('T', ' ') : '')}</small>
     </button>
   `).join('') : '<p>Ko‘rishlar tarixi bo‘sh.</p>'
@@ -295,30 +510,6 @@ document.getElementById('openFavorites')?.addEventListener('click', () => openAc
 document.getElementById('openHistory')?.addEventListener('click', () => openAccountModal('history'))
 document.getElementById('openAccountSettings')?.addEventListener('click', () => openAccountModal('settings'))
 document.getElementById('openProfileEdit')?.addEventListener('click', () => openAccountModal('settings'))
-document.getElementById('linkTelegramBot')?.addEventListener('click', async event => {
-  const button = event.currentTarget
-  const status = document.getElementById('telegramBotLinkStatus')
-  button.disabled = true
-  status.textContent = 'Ulash havolasi tayyorlanmoqda...'
-  try {
-    const response = await fetch('/api/profile/telegram-link-code', {method: 'POST'})
-    const data = await response.json()
-    if (!response.ok) throw new Error(data.error || 'Telegram botni ulab bo‘lmadi')
-    const link = document.createElement('a')
-    link.href = data.bot_url
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.textContent = 'Telegram botni ochish'
-    status.replaceChildren(
-      document.createTextNode('Havola 10 daqiqa amal qiladi. '),
-      link
-    )
-  } catch (error) {
-    status.textContent = error.message
-  } finally {
-    button.disabled = false
-  }
-})
 document.querySelectorAll('[data-account-tab]').forEach(button => {
   button.addEventListener('click', () => openAccountModal(button.dataset.accountTab))
 })
@@ -332,20 +523,61 @@ document.getElementById('accountModal')?.addEventListener('click', event => {
 
 document.getElementById('saveProfileSettings')?.addEventListener('click', async () => {
   const name = document.getElementById('profileNameInput').value.trim()
-  await fetch('/api/profile/update', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({display_name: name})
-  })
-  const avatar = document.getElementById('profileAvatarInput').files?.[0]
-  if (avatar) {
-    const form = new FormData()
-    form.append('avatar', avatar)
-    await fetch('/api/profile/avatar', {method: 'POST', body: form})
+  const button = document.getElementById('saveProfileSettings')
+  const status = document.getElementById('profileSettingsStatus')
+  button.disabled = true
+  status.textContent = 'Saqlanmoqda...'
+  try {
+    const profileResponse = await fetch('/api/profile/update', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({display_name: name})
+    })
+    const profileData = await profileResponse.json()
+    if (!profileResponse.ok || !profileData.ok) {
+      throw new Error(profileData.error || 'Profilni saqlab bo‘lmadi.')
+    }
+    let avatar = currentAccountProfile.avatar || ''
+    const avatarFile = document.getElementById('profileAvatarInput').files?.[0]
+    if (avatarFile) {
+      const form = new FormData()
+      form.append('avatar', avatarFile)
+      const avatarResponse = await fetch('/api/profile/avatar', {method: 'POST', body: form})
+      const avatarData = await avatarResponse.json()
+      if (!avatarResponse.ok || !avatarData.ok) {
+        throw new Error(avatarData.error || 'Profil rasmini saqlab bo‘lmadi.')
+      }
+      avatar = avatarData.avatar
+    }
+    updateAccountProfile({...currentAccountProfile, display_name: name || 'Husanboy', avatar})
+    document.getElementById('profileAvatarInput').value = ''
+    document.getElementById('profileAvatarFileName').textContent = avatar
+      ? 'Joriy profil rasmi'
+      : 'Google profilingizdagi rasm ishlatiladi'
+    if (profileAvatarObjectUrl) URL.revokeObjectURL(profileAvatarObjectUrl)
+    profileAvatarObjectUrl = ''
+    status.textContent = 'Profil ma’lumotlari saqlandi.'
+    showSuccessToast('Profil saqlandi')
+  } catch (error) {
+    status.textContent = error.message || 'Profilni saqlab bo‘lmadi.'
+    showErrorToast(status.textContent)
+  } finally {
+    button.disabled = false
   }
-  location.reload()
 })
 
+document.getElementById('profileAvatarInput')?.addEventListener('change', event => {
+  const file = event.currentTarget.files?.[0]
+  if (!file) return
+  if (profileAvatarObjectUrl) URL.revokeObjectURL(profileAvatarObjectUrl)
+  profileAvatarObjectUrl = URL.createObjectURL(file)
+  renderAccountAvatar(
+    document.getElementById('profileAvatarPreview'),
+    profileAvatarObjectUrl,
+    document.getElementById('profileNameInput').value
+  )
+  document.getElementById('profileAvatarFileName').textContent = file.name
+})
 document.getElementById('changeAccountPassword')?.addEventListener('click', async () => {
   const currentPasswordInput = document.getElementById('currentAccountPassword')
   const newPasswordInput = document.getElementById('newAccountPassword')
@@ -721,11 +953,7 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
   window.currentVideoId = episodeId || contentId
   if (contentId) {
     loadVideoReactions(window.currentVideoId)
-    fetch('/api/view', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({content_id: contentId})
-    })
+    recordContentView(contentId)
     loadComments(contentId, window.currentVideoId, 'detailCommentList')
   }
 
@@ -747,10 +975,14 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
     detailInlineHls = new Hls({enableWorker: true, lowLatencyMode: true})
     detailInlineHls.loadSource(url)
     detailInlineHls.attachMedia(video)
+    detailInlineHls.on(Hls.Events.ERROR, (_event, data) => {
+      if (!data.fatal) return
+      message.textContent = 'HLS video manbasini yuklab yoki ochib bo‘lmadi.'
+      message.hidden = false
+    })
     detailInlineHls.on(Hls.Events.MANIFEST_PARSED, () => {
       video.play().catch(() => {
-        message.textContent = 'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
-        message.hidden = false
+        showVideoPlaybackMessage(video, message)
       })
     })
     return
@@ -758,9 +990,26 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
 
   video.src = url
   video.play().catch(() => {
-    message.textContent = 'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
-    message.hidden = false
+    showVideoPlaybackMessage(video, message)
   })
+}
+
+function showVideoPlaybackMessage(video, message) {
+  const mediaErrorMessages = {
+    1: 'Video ijrosi bekor qilindi. Qismni qayta tanlab ko‘ring.',
+    2: 'Videoni yuklab bo‘lmadi. Internet ulanishi yoki video manbasini tekshiring.',
+    3: 'Video fayli buzilgan yoki kodeki brauzerda qo‘llab-quvvatlanmaydi.',
+    4: 'Video formati qo‘llab-quvvatlanmaydi yoki fayl manzili topilmadi.'
+  }
+  message.textContent = mediaErrorMessages[video.error?.code] ||
+    'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
+  message.hidden = false
+}
+
+function showCurrentDetailEpisode(episode) {
+  const episodeNumber = Number(episode?.episode_number) || 1
+  const label = document.getElementById('detailEpisodeCount')
+  if (label) label.textContent = `${episodeNumber}-qism`
 }
 
 function startDetailPlayback() {
@@ -796,7 +1045,6 @@ function openContentDetail(button) {
   document.getElementById('detailTitle').textContent = title
   document.getElementById('detailTags').textContent = [
     button.dataset.genre || 'Film',
-    button.dataset.catalogCode ? `KOD ${button.dataset.catalogCode}` : '',
     'KINOON'
   ].filter(Boolean).join(' · ')
   const summary = button.dataset.summary || [
@@ -897,12 +1145,11 @@ function openContentDetail(button) {
           return
         }
         episodesSection.hidden = false
-        document.getElementById('detailEpisodeCount').textContent =
-          `${episodes.length} ta qism`
-        document.getElementById('watchVideoMeta').textContent =
-          `${document.getElementById('watchVideoMeta').textContent}${document.getElementById('watchVideoMeta').textContent ? ' · ' : ''}${episodes.length} ta qism`
         if (!button.dataset.video) {
-          detailPlayback = () => playContent(title, episodes[0].video_url, contentId, poster, episodes[0].id)
+          detailPlayback = () => {
+            showCurrentDetailEpisode(episodes[0])
+            playContent(title, episodes[0].video_url, contentId, poster, episodes[0].id)
+          }
         }
         const seasons = [...new Set(episodes.map(episode => Number(episode.season) || 1))].sort((a, b) => a - b)
         let selectedSeason = seasons[0]
@@ -916,6 +1163,7 @@ function openContentDetail(button) {
             item.innerHTML = `<span class="episode-index">${escapeHtml(String(episode.episode_number || 1))}</span><span class="episode-item-info"><b>${escapeHtml(episode.title)}</b><small>${episode.season}-mavsum · ${episode.episode_number}-qism</small></span>`
             item.addEventListener('click', () => {
               document.getElementById('detailInlineStage')?.scrollIntoView({behavior: 'smooth', block: 'center'})
+              showCurrentDetailEpisode(episode)
               playDetailVideo(title, episode.video_url, contentId, poster, episode.id)
             })
             list.appendChild(item)
@@ -1158,6 +1406,7 @@ const relatedGenreAliases = new Map(Object.entries({
     romance: ['romance', 'romantik', 'melodrama', 'мелодрама'],
     crime: ['crime', 'jinoyat', 'криминал'],
     fantasy: ['fantasy', 'fantastika', 'фэнтези'],
+    scienceFiction: ['science fiction', 'sci-fi', 'sci fi', 'ilmiy fantastika', 'научная фантастика'],
     thriller: ['thriller', 'triller', 'триллер'],
     animation: ['animation', 'anime', 'multfilm', 'мультфильм']
   }).flatMap(([canonical, names]) => names.map(name => [name, canonical])))
@@ -1198,7 +1447,6 @@ function contentTrigger(item) {
   trigger.dataset.year = item.year || ''
   trigger.dataset.contentId = item.id || ''
   trigger.dataset.contentType = item.type || 'movie'
-  trigger.dataset.catalogCode = item.catalog_code || ''
   ;[
     ['originalTitle', 'original_title'],
     ['russianTitle', 'russian_title'],
@@ -1514,6 +1762,7 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
     const currentEpisode = currentIndex >= 0 ? episodes[currentIndex] : null
     if (currentEpisode) {
       currentLabel.textContent = `Ijro etilmoqda · ${currentEpisode.season}-mavsum · ${currentEpisode.episode_number}-qism`
+      showCurrentDetailEpisode(currentEpisode)
     }
 
     if (!episodes.length) {
@@ -1619,11 +1868,7 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
   window.currentVideoId = episodeId || contentId
   if (contentId) {
     loadVideoReactions(window.currentVideoId)
-    fetch('/api/view', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({content_id: contentId})
-    })
+    recordContentView(contentId)
     loadComments(contentId, window.currentVideoId)
   }
   video.pause()
@@ -1667,6 +1912,11 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
     configureHlsQuality(hlsInstance)
     hlsInstance.loadSource(url)
     hlsInstance.attachMedia(video)
+    hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
+      if (!data.fatal) return
+      playerMessage.textContent = 'HLS video manbasini yuklab yoki ochib bo‘lmadi.'
+      playerMessage.hidden = false
+    })
     hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
       video.play().catch(() => {
         playerMessage.textContent = 'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
@@ -1697,8 +1947,7 @@ document.getElementById('detailInlineVideo')?.addEventListener('error', () => {
   const video = document.getElementById('detailInlineVideo')
   if (!video.currentSrc) return
   const message = document.getElementById('detailInlineMessage')
-  message.textContent = 'Video ochilmadi. Video havolasi yoki manba formati noto‘g‘ri bo‘lishi mumkin.'
-  message.hidden = false
+  showVideoPlaybackMessage(video, message)
 })
 document.getElementById('detailInlineVideo')?.addEventListener('canplay', () => {
   document.getElementById('detailInlineMessage').hidden = true
@@ -1708,8 +1957,7 @@ document.getElementById('videoPlayer').addEventListener('error', () => {
   const video = document.getElementById('videoPlayer')
   if (!video.currentSrc) return
   const message = document.getElementById('playerMessage')
-  message.textContent = 'Video ochilmadi. Video havolasi yoki manba formati noto‘g‘ri bo‘lishi mumkin.'
-  message.hidden = false
+  showVideoPlaybackMessage(video, message)
 })
 
 document.getElementById('videoPlayer').addEventListener('canplay', () => {
@@ -2067,7 +2315,6 @@ function showPublicView(section, preserveScroll = false) {
   document.querySelectorAll('.bottom-nav button').forEach(item => item.classList.remove('active'))
   document.querySelector(`.bottom-nav [data-section="${section}"]`)?.classList.add('active')
   document.querySelector('.bottom-nav [data-bottom-action="search"]')?.classList.toggle('active', section === 'search')
-  if (section === 'tv') loadChannels('uz')
   if (['catalog', 'serials', 'anime'].includes(section)) renderCatalogView(section)
   if (section === 'actors') loadActorDirectory()
   if (!preserveScroll && (section !== 'search' || isEnteringSection)) {
@@ -2674,7 +2921,6 @@ mobileMenu?.addEventListener('click', event => {
     lastSectionHash = `#${section}`
     if (location.hash !== lastSectionHash) location.hash = lastSectionHash
     showPublicView(section)
-    if (section === 'tv') loadChannels(currentChannelLanguage)
     return
   }
   const filterButton = event.target.closest('[data-menu-filter]')
@@ -2738,23 +2984,25 @@ function populateMobileMenuFilters() {
   const createOptions = (containerId, entries, filterName) => {
     const container = document.getElementById(containerId)
     if (!container) return
-    container.replaceChildren(...entries.map(([value, label]) => {
+    container.replaceChildren(...entries.map(([value, label, entryFilter]) => {
       const button = document.createElement('button')
       button.type = 'button'
-      button.dataset.menuFilter = filterName
+      button.dataset.menuFilter = entryFilter || filterName
       button.dataset.menuValue = value
       button.textContent = label
       return button
     }))
   }
-  const movies = filterContentByViewerAge(searchItems).filter(item => item.type === 'movie')
-  const genres = [...new Set(movies.flatMap(item =>
+  const catalogItems = filterContentByViewerAge(searchItems)
+    .filter(item => ['movie', 'serial', 'anime'].includes(item.type))
+  const languageItems = catalogItems.filter(item => ['movie', 'serial'].includes(item.type))
+  const genres = [...new Set(catalogItems.flatMap(item =>
     String(item.genre || '').split(/[,/|]/).map(genre => genre.trim()).filter(Boolean)
   ))].sort((left, right) => left.localeCompare(right, 'uz'))
-  const years = [...new Set(movies.map(item => String(item.year || '').trim()).filter(Boolean))]
+  const years = [...new Set(catalogItems.map(item => String(item.year || '').trim()).filter(Boolean))]
     .sort((left, right) => Number(right) - Number(left) || right.localeCompare(left))
   const languages = Object.entries(searchLanguageNames)
-    .filter(([code]) => movies.some(item => item.language === code))
+    .filter(([code]) => languageItems.some(item => item.language === code))
     .map(([code, label]) => [code, ({
       uz: 'O‘zbekiston · o‘zbekcha',
       ru: 'Rus tili',
@@ -2763,9 +3011,9 @@ function populateMobileMenuFilters() {
       tr: 'Turkiya · turkcha'
     })[code] || label])
   createOptions('mobileMenuMovieOptions', [
-    ['all', 'Barcha kinolar'],
-    ['newest', 'Eng yangi kinolar']
-  ], 'movie')
+    ['all', 'Barcha kino, serial va anime'],
+    ['trending', 'Hozirgi trenddagi kontent']
+  ], 'type')
   createOptions('mobileMenuGenreOptions', [
     ['all', 'Barcha janrlar'],
     ...genres.map(genre => [genre, genre])
@@ -2776,7 +3024,8 @@ function populateMobileMenuFilters() {
   ], 'year')
   createOptions('mobileMenuCountryOptions', [
     ['all', 'Barcha mamlakatlar / tillar'],
-    ...languages
+    ...languages,
+    ['translated', 'Tarjima kinolar', 'translation']
   ], 'language')
 }
 
@@ -2789,31 +3038,47 @@ function showCatalogFromMenu(filter, value) {
   searchGrid.replaceChildren()
   searchCount.textContent = ''
   searchEmpty.hidden = true
+  let nextSortMode = 'views'
   if (filter === 'genre') {
+    catalogContentTypeFilter = 'all'
     catalogGenreFilter = value
     catalogYearFilter = 'all'
     catalogLanguageFilter = 'all'
   } else if (filter === 'year') {
+    catalogContentTypeFilter = 'all'
     catalogGenreFilter = 'all'
     catalogYearFilter = value
     catalogLanguageFilter = 'all'
   } else if (filter === 'language') {
+    catalogContentTypeFilter = 'movie-serial'
     catalogGenreFilter = 'all'
     catalogYearFilter = 'all'
     catalogLanguageFilter = value
-  } else if (filter === 'sort') {
+  } else if (filter === 'translation') {
+    catalogContentTypeFilter = 'translated'
     catalogGenreFilter = 'all'
     catalogYearFilter = 'all'
     catalogLanguageFilter = 'all'
+  } else if (filter === 'type') {
+    catalogContentTypeFilter = 'all'
+    catalogGenreFilter = 'all'
+    catalogYearFilter = 'all'
+    catalogLanguageFilter = 'all'
+    if (value === 'trending') nextSortMode = 'trending'
+  } else if (filter === 'sort') {
+    catalogContentTypeFilter = 'all'
+    catalogGenreFilter = 'all'
+    catalogYearFilter = 'all'
+    catalogLanguageFilter = 'all'
+    nextSortMode = value
   } else {
+    catalogContentTypeFilter = 'movie'
     catalogGenreFilter = 'all'
     catalogYearFilter = 'all'
     catalogLanguageFilter = 'all'
   }
   const sortGroup = document.querySelector('.catalog-sort-buttons[data-catalog-section="catalog"]')
-  if (sortGroup) setCatalogSortMode(sortGroup, filter === 'sort' || (filter === 'movie' && value === 'newest')
-    ? (filter === 'movie' ? 'newest' : value)
-    : 'views')
+  if (sortGroup) setCatalogSortMode(sortGroup, nextSortMode)
   else renderCatalogSortControls()
   lastSectionHash = '#catalog'
   if (location.hash !== lastSectionHash) location.hash = lastSectionHash
@@ -2839,12 +3104,6 @@ function closeKinoonAi() {
 
 function kinoonAiMatches(query) {
   const normalized = query.trim().toLocaleLowerCase()
-  const requestedCode = normalized.match(/\b\d{4,5}\b/)?.[0]
-  if (requestedCode) {
-    const availableItems = filterContentByViewerAge(recommendationItems)
-    const byCode = availableItems.filter(item => item.catalog_code === requestedCode)
-    if (byCode.length) return {items: byCode, message: `Katalog kodi ${requestedCode} bo‘yicha topildi.`}
-  }
   if (!normalized) {
     const suggestions = [...filterContentByViewerAge(recommendationItems)].sort((left, right) =>
       (right.good_likes_count || 0) - (left.good_likes_count || 0) ||
@@ -2874,8 +3133,7 @@ function kinoonAiMatches(query) {
       item.summary,
       searchLanguageNames[item.language],
       item.language,
-      item.type,
-      item.catalog_code
+      item.type
     ].filter(Boolean).join(' ').toLocaleLowerCase()
     return tokens.some(token => searchable.includes(token))
   })
@@ -3055,6 +3313,107 @@ const curatedCollections = [
     matches: item => Array.isArray(item.languages) && new Set(item.languages).size > 1
   }
 ]
+
+const genreCollectionNames = {
+  action: 'Jangari',
+  adventure: 'Sarguzasht',
+  comedy: 'Komediya',
+  drama: 'Drama',
+  horror: 'Dahshat',
+  romance: 'Romantik',
+  crime: 'Jinoyat',
+  fantasy: 'Fentezi',
+  sciencefiction: 'Ilmiy fantastika',
+  thriller: 'Triller',
+  animation: 'Animatsion'
+}
+
+const inferredTitleGenres = [
+  {genre: 'action', matches: /\b(?:action|jangari|боевик|tomiris|myn bala|qunanbai|the elusive avengers|drive|point of entry|sotqin)\b/i},
+  {genre: 'adventure', matches: /sarguzasht|приключ|\b(?:adventure|unbelievable adventures|the elusive avengers|myn bala|prospect)\b/i},
+  {genre: 'comedy', matches: /\b(?:comedy|komediya|komedi|комедия|deliha|a christmas karen|gentlemen of fortune|kill me darling|afonya|carnival night|cici babam|hukumet kadin|mimino|turkish dance school|vizontele|the most charming and attractive|puling bo['’]?lsa|sister in law)\b/i},
+  {genre: 'drama', matches: /\b(?:drama|dorama|драма|ayol qismati|bitter sweet sour|moscow does not believe in tears|railway station for two|novda|tubanlik|jasur|uyga qaytish|afv|the long walk home|vizontele)\b/i},
+  {genre: 'horror', matches: /\b(?:horror|qo['’]?rqinchli|ужасы|mortuary)\b/i},
+  {genre: 'romance', matches: /\b(?:romance|romantik|melodrama|мелодрама|office romance|bitter sweet sour|moscow does not believe in tears|railway station for two|the most charming and attractive|sister in law)\b/i},
+  {genre: 'crime', matches: /\b(?:crime|jinoyat|криминал|point of entry|drive|sotqin|escape from terror|locksmith'?s debt)\b/i},
+  {genre: 'fantasy', matches: /\b(?:fantasy|fantastika|фэнтези|wizard|witch|dragon|sehrgar|the grimm backward|aru[a]?q)\b/i},
+  {genre: 'sciencefiction', matches: /\b(?:science fiction|sci[\s-]?fi|ilmiy fantastika|existenz|prospect)\b/i},
+  {genre: 'thriller', matches: /\b(?:thriller|triller|триллер|point of entry|escape from terror|pandemiya|mortuary)\b/i}
+]
+
+function getContentGenres(item) {
+  const savedGenres = normalizeGenres(item.genre)
+  if (savedGenres.length) return savedGenres
+  return inferredTitleGenres
+    .filter(rule => rule.matches.test(item.title || ''))
+    .map(rule => rule.genre)
+}
+
+function getGenreCollections(contentType = '') {
+  const groupedGenres = new Map()
+  filterContentByViewerAge(recommendationItems).forEach(item => {
+    if (contentType && item.type !== contentType) return
+    new Set(getContentGenres(item)).forEach(genre => {
+      const key = `${item.type}:${genre}`
+      const group = groupedGenres.get(key) || {type: item.type, genre, count: 0}
+      group.count += 1
+      groupedGenres.set(key, group)
+    })
+  })
+
+  return [...groupedGenres.values()]
+    .map(({type, genre, count}) => {
+      const genreName = genreCollectionNames[genre] ||
+        `${genre.charAt(0).toLocaleUpperCase()}${genre.slice(1)}`
+      const typeName = recommendationTypeName(type)
+      return {
+        id: `genre-${type}-${genre}`,
+        title: `${genreName} ${typeName}`,
+        description: `${genreName} janridagi ${typeName}.`,
+        count,
+        matches: item => item.type === type && getContentGenres(item).includes(genre)
+      }
+    })
+    .sort((left, right) => right.count - left.count || left.title.localeCompare(right.title))
+}
+
+function renderGenreCollectionPills(containerId, collections) {
+  const container = document.getElementById(containerId)
+  if (!container) return
+  const buttons = collections.map(collection => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'genre-collection-pill'
+    button.append(document.createTextNode(collection.title))
+    const count = document.createElement('span')
+    count.textContent = String(collection.count)
+    button.appendChild(count)
+    button.addEventListener('click', () => openCollectionPanel(collection))
+    return button
+  })
+  container.replaceChildren(...buttons)
+}
+
+function renderWatchGenreCollections(sourceButton) {
+  const section = document.getElementById('watchGenreCollectionSection')
+  const source = recommendationItems.find(item =>
+    item.id === sourceButton?.dataset.contentId
+  )
+  const collections = source
+    ? getGenreCollections(source.type).filter(collection => collection.matches(source))
+    : []
+  renderGenreCollectionPills('watchGenreCollections', collections)
+  if (section) {
+    section.hidden = collections.length === 0
+    const heading = section.querySelector('h3')
+    if (heading && source) {
+      const icon = heading.querySelector('span')
+      const typeName = ({movie: 'kino', serial: 'serial', anime: 'anime'})[source.type] || 'kino'
+      heading.replaceChildren(icon, document.createTextNode(`Shu ${typeName} kolleksiyalarda`))
+    }
+  }
+}
+
 let collectionPreviousOverflow = ''
 let activeCollectionItems = []
 let collectionPage = 1
@@ -3193,6 +3552,9 @@ document.addEventListener('keydown', event => {
 })
 
 renderCollections('homeCollections')
+const homeGenreCollections = getGenreCollections('movie')
+renderGenreCollectionPills('homeGenreCollections', homeGenreCollections)
+document.getElementById('homeGenreCollectionSection').hidden = homeGenreCollections.length === 0
 
 let shortsItems = []
 let shortsIndex = 0
@@ -3454,12 +3816,6 @@ function createSearchCard(item, attachClick = true) {
   const shade = document.createElement('div')
   shade.className = 'poster-shade'
   image.appendChild(shade)
-  if (item.catalog_code) {
-    const code = document.createElement('span')
-    code.className = 'catalog-code'
-    code.textContent = `KOD ${item.catalog_code}`
-    image.appendChild(code)
-  }
   if (item.quality) {
     const quality = document.createElement('span')
     quality.className = 'quality'
@@ -3482,7 +3838,6 @@ function createSearchCard(item, attachClick = true) {
     searchLanguageNames[item.language] || item.language || '',
     item.year || '',
     item.genre || '',
-    item.catalog_code ? `KOD ${item.catalog_code}` : '',
     item.rating_count ? `★ ${item.rating_average} (${item.rating_count})` : '☆ Hali baholanmagan',
     `👍 ${item.good_likes_count || 0}`,
     `Ko‘rish ${item.views_count || 0}`
@@ -3550,6 +3905,7 @@ function renderPosterRowPagination(row, resetPage = false) {
 let catalogLanguageFilter = 'all'
 let catalogGenreFilter = 'all'
 let catalogYearFilter = 'all'
+let catalogContentTypeFilter = 'movie'
 
 const catalogSortOptions = [
   {
@@ -3569,6 +3925,12 @@ const catalogSortOptions = [
     label: 'Reyting ⌄',
     activeLabel: 'Reyting ↓',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>'
+  },
+  {
+    value: 'trending',
+    label: 'Trend',
+    activeLabel: 'Trend ↓',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-9"/><path d="M15 6h6v6"/></svg>'
   },
   {
     value: 'views',
@@ -3642,8 +4004,17 @@ function renderCatalogView(section) {
   )
   const sortMode = sortGroup?.dataset.sortMode || 'views'
   const today = new Date().toISOString().slice(0, 10)
+  const catalogTypeFilters = {
+    all: ['movie', 'serial', 'anime'],
+    'movie-serial': ['movie', 'serial'],
+    movie: ['movie'],
+    translated: ['movie']
+  }
+  const contentTypes = section === 'catalog'
+    ? (catalogTypeFilters[catalogContentTypeFilter] || [catalogContentTypeFilter])
+    : [contentType]
   let items = filterContentByViewerAge(searchItems).filter(item =>
-    item.type === contentType &&
+    contentTypes.includes(item.type) &&
     (catalogLanguageFilter === 'all' || item.language === catalogLanguageFilter) &&
     (section !== 'catalog' ||
       ((catalogGenreFilter === 'all' || String(item.genre || '').split(/[,/|]/).map(value => value.trim()).includes(catalogGenreFilter)) &&
@@ -3655,6 +4026,9 @@ function renderCatalogView(section) {
   }
   const sorters = {
     views: (left, right) => (right.views_count || 0) - (left.views_count || 0),
+    trending: (left, right) => (right.views_month || 0) - (left.views_month || 0) ||
+      (right.views_week || 0) - (left.views_week || 0) ||
+      (right.views_count || 0) - (left.views_count || 0),
     rating: (left, right) => (right.rating_count || 0) - (left.rating_count || 0) ||
       (right.rating_average || 0) - (left.rating_average || 0),
     comments: (left, right) => (right.comments_count || 0) - (left.comments_count || 0),
@@ -3664,10 +4038,19 @@ function renderCatalogView(section) {
   }
   items.sort(sorters[sortMode] || sorters.views)
   const languageNames = {uz: 'O‘zbek', en: 'Ingliz', tr: 'Turk', kk: 'Qozoq', ru: 'Rus'}
+  const catalogTitle = catalogContentTypeFilter === 'all'
+    ? 'Barcha kino, serial va anime'
+    : catalogContentTypeFilter === 'movie-serial'
+      ? catalogLanguageFilter === 'all'
+        ? 'Barcha kinolar va seriallar'
+        : `${languageNames[catalogLanguageFilter] || ''} kino va seriallari`
+      : catalogContentTypeFilter === 'translated'
+        ? 'Tarjima kinolar'
+        : catalogLanguageFilter === 'all'
+          ? 'Barcha kinolar'
+          : `${languageNames[catalogLanguageFilter] || ''} kinolari`
   const sectionTitles = {
-    catalog: catalogLanguageFilter === 'all'
-      ? 'Barcha kinolar'
-      : `${languageNames[catalogLanguageFilter] || ''} kinolari`,
+    catalog: catalogTitle,
     serials: catalogLanguageFilter === 'all'
       ? 'Seriallar'
       : `${languageNames[catalogLanguageFilter] || ''} seriallari`,
@@ -3864,8 +4247,7 @@ function renderSearch(query, updateUrl) {
     item.language,
     searchLanguageNames[item.language],
     item.year,
-    item.type,
-    item.catalog_code
+    item.type
   ].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalizedQuery))
   searchGrid.replaceChildren(...results.map(createSearchCard))
   renderPosterRowPagination(searchGrid, true)
@@ -3974,8 +4356,11 @@ function routeFromHash() {
     return
   }
   const [sectionCandidate, language] = route.split('/')
-  const sections = ['home', 'catalog', 'serials', 'anime', 'tv', 'actors']
+  const sections = ['home', 'catalog', 'serials', 'anime', 'actors']
   const section = sections.includes(sectionCandidate) ? sectionCandidate : 'home'
+  if (sectionCandidate === 'tv') {
+    history.replaceState(null, '', '#home')
+  }
   const languageFilteredSections = ['catalog', 'serials', 'anime']
   const supportsLanguageFilter = languageFilteredSections.includes(section)
   lastSectionHash = language && supportsLanguageFilter
@@ -4009,11 +4394,6 @@ const footerPanelDefinitions = {
     text: 'Katalogdagi animelarni ko‘rish uchun anime bo‘limini oching.',
     actions: [{label: 'Anime bo‘limini ochish', section: 'anime'}]
   },
-  tv: {
-    title: 'Jonli TV',
-    text: 'Mavjud kanallarni til bo‘yicha tanlang. Ayrim oqimlar tashqi kanal manbasiga bog‘liq.',
-    actions: [{label: 'TV kanallarini ochish', section: 'tv'}]
-  },
   premieres: {
     title: 'Premyeralar',
     text: 'Bosh sahifadagi tanlangan kino va anime karuselini ko‘ring.',
@@ -4021,7 +4401,7 @@ const footerPanelDefinitions = {
   },
   about: {
     title: 'KINOON haqida',
-    text: 'KINOON — kino, serial, anime va jonli TV katalogi. Katalogdagi tashqi video manbalari tegishli provayderlar tomonidan boshqariladi.'
+    text: 'KINOON — kino, serial va anime katalogi. Katalogdagi tashqi video manbalari tegishli provayderlar tomonidan boshqariladi.'
   },
   help: {
     title: 'Yordam markazi',
@@ -4034,7 +4414,7 @@ const footerPanelDefinitions = {
   },
   'faq-playback': {
     title: 'Video ochilmayapti',
-    text: 'Internet aloqasini tekshiring va videoni qayta oching. Jonli TV oqimlari tashqi manbaga, hududiy cheklovlarga va provayder mavjudligiga bog‘liq. Muammo davom etsa, kanal nomi va qurilmangizni murojaatda yozing.',
+    text: 'Internet aloqasini tekshiring va videoni qayta oching. Muammo davom etsa, kontent nomi va qurilmangizni murojaatda yozing.',
     actions: [{label: 'Muammo haqida yozish', panel: 'contact'}]
   },
   'faq-catalog': {
@@ -4225,7 +4605,6 @@ footerPanelContent.addEventListener('click', event => {
     lastSectionHash = `#${section}`
     if (location.hash !== lastSectionHash) location.hash = lastSectionHash
     showPublicView(section)
-    if (section === 'tv') loadChannels(currentChannelLanguage)
     if (section === 'home') {
       window.setTimeout(() => document.getElementById('premiereCarousel')?.scrollIntoView({behavior: 'smooth'}), 0)
     }
@@ -4296,332 +4675,7 @@ document.querySelectorAll('.category-tabs button').forEach(button => {
   })
 })
 
-const channelGrid = document.getElementById('channelGrid')
-const homeChannelGrid = document.getElementById('homeChannelGrid')
-let currentChannelLanguage = 'uz'
-let currentChannels = []
-let visibleChannelCount = 48
-
-async function loadChannels(language = 'uz') {
-  currentChannelLanguage = language
-  visibleChannelCount = 48
-  ;[channelGrid, homeChannelGrid].filter(Boolean).forEach(grid => {
-    grid.innerHTML = '<p class="loading-channels">Kanallar yuklanmoqda...</p>'
-  })
-  try {
-    const response = await fetch(`/api/channels?lang=${encodeURIComponent(language)}`)
-    const data = await response.json()
-    if (!response.ok) throw new Error(data.error || 'Kanallarni yuklab bo‘lmadi.')
-
-    currentChannels = data.channels
-    if (data.channels.length) {
-      if (channelGrid) renderChannelCards(channelGrid, data.channels)
-      if (homeChannelGrid) renderChannelCards(homeChannelGrid, data.channels.slice(0, 6))
-    } else {
-      ;[channelGrid, homeChannelGrid].filter(Boolean).forEach(grid => {
-        grid.innerHTML = '<p class="loading-channels">Bu tilda hozircha kanal qo‘shilmagan.</p>'
-      })
-    }
-  } catch (error) {
-    ;[channelGrid, homeChannelGrid].filter(Boolean).forEach(grid => {
-      grid.innerHTML = `<p class="loading-channels">${navigator.onLine
-        ? 'Kanallarni yuklab bo‘lmadi. Internet aloqasini tekshiring.'
-        : 'Internet aloqasida muammo bor. Ulanishni tekshiring.'}</p>`
-    })
-  }
-}
-
-function renderChannelCards(grid, channels) {
-  grid.innerHTML = ''
-  const isFullChannelGrid = grid === channelGrid
-  channels.slice(0, isFullChannelGrid ? visibleChannelCount : 6).forEach(channel => {
-    const card = document.createElement('button')
-    card.className = 'channel-card'
-    card.innerHTML = `
-      <div class="channel-logo">${channelLogoMarkup(channel)}</div>
-      <strong>${escapeHtml(channel.name)}</strong>
-      <small>${escapeHtml(channel.group || channel.language)}</small>
-      <b>● Jonli</b>
-    `
-    configureChannelLogo(card.querySelector('.channel-logo'))
-    card.addEventListener('click', () => openChannel(channel))
-    grid.appendChild(card)
-  })
-  if (isFullChannelGrid && channels.length > visibleChannelCount) {
-    const moreButton = document.createElement('button')
-    moreButton.className = 'channel-more-button'
-    moreButton.type = 'button'
-    moreButton.textContent = `Yana ${Math.min(48, channels.length - visibleChannelCount)} ta kanal`
-    moreButton.addEventListener('click', () => {
-      visibleChannelCount += 48
-      renderChannelCards(channelGrid, currentChannels)
-    })
-    grid.appendChild(moreButton)
-  }
-}
-
-function escapeHtml(value) {
-  const element = document.createElement('div')
-  element.textContent = String(value)
-  return element.innerHTML
-}
-
-function channelLogoMarkup(channel) {
-  const name = String(channel.name || 'TV')
-  const lowerName = name.toLowerCase()
-
-  if (lowerName.includes('zor tv') || lowerName.includes('zor-tv')) {
-    return `<img src="/static/img/zor-tv.svg" alt="${escapeHtml(name)}">`
-  }
-  if (channel.logo) {
-    return `<img src="${escapeHtml(channel.logo)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
-  }
-
-  const words = name.replace(/[^A-Za-zА-Яа-яЎўҚқҒғҲҳ0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean)
-  const initials = words.slice(0, 2).map(word => word[0]).join('').toUpperCase() || 'TV'
-  return `<span class="channel-fallback">${escapeHtml(initials)}</span>`
-}
-
-function configureChannelLogo(element) {
-  const image = element.querySelector('img')
-  if (!image) return
-  const fallback = document.createElement('span')
-  fallback.className = 'channel-fallback'
-  fallback.setAttribute('aria-hidden', 'true')
-  const words = (image.alt || 'TV')
-    .replace(/[^A-Za-zА-Яа-яЎўҚқҒғҲҳ0-9\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-  fallback.textContent = words.slice(0, 2).map(word => word[0]).join('').toUpperCase() || 'TV'
-  element.prepend(fallback)
-
-  const showFallback = () => image.remove()
-  const useLogo = () => fallback.remove()
-  image.addEventListener('error', showFallback, {once: true})
-  image.addEventListener('load', useLogo, {once: true})
-  if (image.complete) {
-    if (image.naturalWidth) useLogo()
-    else showFallback()
-  }
-}
-
-function openChannel(channel) {
-  openChannelDetail(channel)
-}
-
-function openChannelDetail(channel) {
-  renderContentMetadata({dataset: {}})
-  renderDetailDownloadLinks({dataset: {}})
-  window.currentContentId = ''
-  window.currentVideoId = ''
-  document.getElementById('detailCommentList').replaceChildren()
-  document.getElementById('episodeSeasons').replaceChildren()
-  document.getElementById('episodeSeasons').hidden = true
-  document.getElementById('detailHeroBackdrop').hidden = true
-  document.getElementById('detailBackdrop').removeAttribute('src')
-  document.querySelector('.detail-episodes-section').hidden = true
-  document.getElementById('detailTitle').textContent = channel.name
-  document.getElementById('detailTags').textContent = `${channel.group || channel.language} · Jonli TV`
-  document.getElementById('detailSummary').textContent =
-    channel.group || channel.language || 'Jonli efir'
-  const channelPoster = document.getElementById('detailPoster')
-  const channelPosterWrap = channelPoster.closest('.detail-video-wrap')
-  if (channel.logo) {
-    channelPoster.src = channel.logo
-    channelPosterWrap.classList.remove('no-poster')
-  } else {
-    channelPoster.removeAttribute('src')
-    channelPosterWrap.classList.add('no-poster')
-  }
-  document.getElementById('episodeList').innerHTML = '<p>Jonli kanal — epizodlar mavjud emas</p>'
-  document.getElementById('detailPlaybackMessage').hidden = true
-  document.getElementById('detailModal').hidden = false
-  moveFooterTo(document.querySelector('.detail-panel'))
-  document.body.style.overflow = 'hidden'
-
-  detailPlayback = () => openChannelPlayer(channel)
-
-  const grid = document.getElementById('relatedGrid')
-  grid.replaceChildren()
-  const moreGrid = document.getElementById('detailMoreGrid')
-  if (moreGrid) moreGrid.replaceChildren()
-  const pagination = document.getElementById('detailRecommendationPagination')
-  if (pagination) pagination.replaceChildren()
-  document.getElementById('relatedTitle').textContent = 'Boshqa TV kanallar'
-  const moreTitle = document.getElementById('detailMoreTitle')
-  if (moreTitle) moreTitle.hidden = true
-  currentChannels
-    .filter(item => item.name !== channel.name)
-    .slice(0, 30)
-    .forEach(item => {
-      const card = document.createElement('button')
-      card.className = 'poster'
-      const relatedLogo = channelLogoMarkup(item)
-      card.innerHTML = `
-        <div class="poster-image">
-          ${relatedLogo.startsWith('<span')
-            ? `<div class="channel-detail-fallback"><span>${escapeHtml(item.name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() || 'TV')}</span></div>`
-            : relatedLogo}
-          <div class="poster-shade"></div><span class="quality">LIVE</span>
-        </div>
-        <div class="poster-meta"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.group || item.language)}</small></div>
-      `
-      configureChannelLogo(card.querySelector('.poster-image'))
-      card.addEventListener('click', () => openChannelDetail(item))
-      if (grid.children.length < 6) grid.appendChild(card)
-      else if (moreGrid) moreGrid.appendChild(card)
-    })
-}
-
-function openChannelPlayer(channel) {
-  activeWatchContent = null
-  watchEpisodeRequest += 1
-  document.getElementById('watchInfo').hidden = true
-  document.getElementById('watchContentDetails').hidden = true
-  document.getElementById('watchSidebar').hidden = true
-  document.getElementById('watchSimilarSection').hidden = true
-  document.querySelector('.player-comments').hidden = true
-  renderWatchTelegramBanner(null)
-  document.getElementById('playerTitle').textContent = channel.name
-  fetch('/api/view', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({channel_name:channel.name})
-  })
-  const video = document.getElementById('videoPlayer')
-  const embedHost = document.getElementById('videoEmbedHost')
-  qualitySelect.hidden = true
-  document.getElementById('playerMessage').hidden = true
-  embedHost.replaceChildren()
-  embedHost.hidden = true
-  video.hidden = false
-  video.pause()
-  video.currentTime = 0
-  video.preload = 'auto'
-  if (channel.logo) video.poster = channel.logo
-  else video.removeAttribute('poster')
-  video.removeAttribute('src')
-  video.load()
-  video.onerror = () => {
-    const message = document.getElementById('playerMessage')
-    message.textContent = navigator.onLine
-      ? 'Kanal oqimiga ulanib bo‘lmadi. Internet aloqasini yoki kanal manbasini tekshiring.'
-      : 'Internet aloqasida muammo bor. Ulanishni tekshirib qayta urinib ko‘ring.'
-    message.hidden = false
-  }
-  playerModal.hidden = false
-
-  if (hlsInstance) {
-    hlsInstance.destroy()
-    hlsInstance = null
-  }
-
-  const proxiedUrl = `/api/channel_proxy?url=${encodeURIComponent(channel.url)}`
-  const isHls = /\.m3u8(?:$|[?])/i.test(channel.url)
-
-  if (isHls && window.Hls?.isSupported()) {
-    let networkRecoveryAttempts = 0
-    let mediaRecoveryAttempts = 0
-    hlsInstance = new Hls({
-      enableWorker: true,
-      lowLatencyMode: true,
-      liveSyncDuration: 3,
-      liveMaxLatencyDuration: 8,
-      backBufferLength: 10,
-      maxBufferLength: 20,
-      capLevelToPlayerSize: false
-    })
-    const channelHls = hlsInstance
-    let playbackStarted = false
-    configureHlsQuality(channelHls)
-    channelHls.on(Hls.Events.LEVEL_LOADED, (event, data) => {
-      if (hlsInstance !== channelHls) return
-      if (!data.details.live) {
-        channelHls.destroy()
-        hlsInstance = null
-        video.pause()
-        video.removeAttribute('src')
-        video.load()
-        const message = document.getElementById('playerMessage')
-        message.textContent = 'Bu manba jonli efir emas — qisqa reklama yoki yozib olingan video. Rasmiy jonli efir manbasi kerak.'
-        message.hidden = false
-        return
-      }
-      if (playbackStarted) return
-      playbackStarted = true
-      video.play().catch(() => {
-        const message = document.getElementById('playerMessage')
-        message.textContent = 'Kanalni boshlash uchun pleerdagi ▶ tugmasini bosing.'
-        message.hidden = false
-      })
-    })
-    channelHls.on(Hls.Events.ERROR, (event, data) => {
-      if (!data.fatal) return
-      const message = document.getElementById('playerMessage')
-      if (hlsInstance !== channelHls) return
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveryAttempts < 1 && navigator.onLine) {
-        networkRecoveryAttempts += 1
-        window.setTimeout(() => {
-          if (hlsInstance === channelHls) channelHls.startLoad(-1)
-        }, 300)
-        return
-      }
-      if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 1) {
-        mediaRecoveryAttempts += 1
-        channelHls.recoverMediaError()
-        return
-      }
-      let sourceStatus = 0
-      let sourceError = ''
-      try {
-        const responseData = JSON.parse(data.response?.text || '{}')
-        sourceStatus = Number(responseData.source_status)
-        sourceError = responseData.error_code || ''
-      } catch (error) {
-        sourceStatus = 0
-      }
-      message.textContent = sourceStatus === 403
-        ? 'Kanal manbasi ulanishni rad etdi (HTTP 403). Ishlaydigan, ruxsatli kanal URL manbasi kerak.'
-        : sourceStatus === 404
-          ? 'Kanal manbasida bu oqim topilmadi (HTTP 404). URLni yangilang.'
-          : sourceError === 'timeout'
-            ? 'Kanal manbasiga ulanish vaqti tugadi. Admin panelda boshqa ishlaydigan manbani tanlang.'
-          : navigator.onLine
-            ? 'Kanal manbasiga ulanib bo‘lmadi. Internet aloqasini yoki kanal manbasini tekshiring.'
-            : 'Internet aloqasida muammo bor. Ulanishni tekshirib qayta urinib ko‘ring.'
-      message.hidden = false
-    })
-    channelHls.loadSource(proxiedUrl)
-    channelHls.attachMedia(video)
-  } else if (isHls && video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = proxiedUrl
-    video.play().catch(() => {
-      const message = document.getElementById('playerMessage')
-      message.textContent = 'Kanalni boshlash uchun pleerdagi ▶ tugmasini bosing.'
-      message.hidden = false
-    })
-  } else {
-    video.src = proxiedUrl
-    video.play().catch(() => {
-      const message = document.getElementById('playerMessage')
-      message.textContent = 'Kanalni boshlash uchun pleerdagi ▶ tugmasini bosing.'
-      message.hidden = false
-    })
-  }
-}
-
-document.querySelectorAll('.channel-tabs button').forEach(button => {
-  button.addEventListener('click', () => {
-    document.querySelectorAll('.channel-tabs button').forEach(item => item.classList.remove('active'))
-    button.classList.add('active')
-    loadChannels(button.dataset.language)
-  })
-})
-
-document.getElementById('reloadChannels').addEventListener('click', () => loadChannels(currentChannelLanguage))
 routeFromHash()
-if (!location.hash.startsWith('#tv')) loadChannels('uz')
 
 async function loadVideoReactions(videoId) {
   if (!videoId) return
@@ -4708,6 +4762,7 @@ function buildWatchRecommendations(sourceButton) {
   if (!rail) return
   watchRecommendationSourceId = sourceButton?.dataset.contentId || ''
   watchSimilarActivePage = 0
+  renderWatchGenreCollections(sourceButton)
   renderWatchRecommendations()
 }
 

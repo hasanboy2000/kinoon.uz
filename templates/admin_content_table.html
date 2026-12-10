@@ -1,15 +1,29 @@
-<table>
-  <thead><tr><th>Nomi</th><th>Guruh / Til</th><th>Yosh</th><th>Sifat</th><th>Holat</th><th></th></tr></thead>
+<table{% if table_id|default(false) %} id="{{ table_id }}"{% endif %}>
+  <thead><tr><th>Nomi</th>{% if show_content_type|default(false) %}<th>Bo‘lim</th>{% endif %}<th>Guruh / Til</th><th>Yosh</th><th>Sifat</th><th>Holat</th>{% if show_video_link|default(false) %}<th>Video</th>{% endif %}<th></th></tr></thead>
   <tbody>
-  {% for item in rows %}
+  {% for item in rows if item.type in ['movie', 'serial', 'anime'] %}
   <tr data-id="{{ item.id }}" data-type="{{ item.type }}" data-title="{{ item.title }}" data-year="{{ item.year or '' }}" data-genre="{{ item.genre or '' }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-poster="{{ item.poster or '' }}" data-video="{{ item.video_url or '' }}" data-quality="{{ item.quality }}" data-sort="{{ item.sort_order }}" data-active="{{ item.active }}" data-min-age="{{ item.min_age or 0 }}" data-original-title="{{ item.original_title or '' }}" data-russian-title="{{ item.russian_title or '' }}" data-country="{{ item.country or '' }}" data-release-date="{{ item.release_date or '' }}" data-world-premiere="{{ item.world_premiere or '' }}" data-duration="{{ item.duration or '' }}" data-kp-rating="{{ item.kp_rating or '' }}" data-imdb-rating="{{ item.imdb_rating or '' }}" data-director="{{ item.director or '' }}" data-writer="{{ item.writer or '' }}" data-producer="{{ item.producer or '' }}" data-operator="{{ item.operator or '' }}" data-editor="{{ item.editor or '' }}" data-cast="{{ item.cast or '' }}" data-screenshots="{{ item.screenshots or '' }}" data-backdrop="{{ item.backdrop or '' }}" data-download-url="{{ item.download_url or '' }}" data-telegram-download-url="{{ item.telegram_download_url or '' }}" data-google-play-url="{{ item.google_play_url or '' }}" data-app-store-url="{{ item.app_store_url or '' }}">
     <td>{% if item.poster %}<img src="{{ item.poster }}" alt="" loading="lazy" decoding="async">{% else %}<span class="admin-poster-fallback">{{ item.title[:1] }}</span>{% endif %}<b>{{ item.title }}</b></td>
-    <td>{{ item.genre or item.language_label or '-' }}{% if item.type == 'tv' and item.genre and item.language_label %}<br><small>{{ item.language_label }}</small>{% endif %}</td><td>{{ item.min_age or 0 }}+</td><td>{{ item.quality }}</td>
+    {% if show_content_type|default(false) %}<td>{{ {'movie': 'Kino', 'serial': 'Serial', 'anime': 'Anime'}.get(item.type, item.type) }}</td>{% endif %}
+    <td>{{ item.genre or item.language_label or '-' }}</td><td>{{ item.min_age or 0 }}+</td><td>{{ item.quality }}</td>
     <td><span class="{{ 'status' if item.active else 'inactive' }}">● {{ 'Faol' if item.active else 'Nofaol' }}</span></td>
+    {% if show_video_link|default(false) %}<td>{% if item.video_url %}<a href="{{ item.video_url }}" target="_blank" rel="noopener noreferrer">Ko‘rish</a>{% else %}-{% endif %}</td>{% endif %}
     <td><button class="row-edit" data-id="{{ item.id }}">✎</button> <button class="row-delete" data-id="{{ item.id }}">⊗</button></td>
   </tr>
   {% else %}
-  <tr><td colspan="6" class="empty-row">Kontent hali qo'shilmagan.</td></tr>
+  <tr><td colspan="{{ 8 if show_content_type|default(false) and show_video_link|default(false) else 7 if show_content_type|default(false) or show_video_link|default(false) else 6 }}" class="empty-row">Kontent hali qo'shilmagan.</td></tr>
   {% endfor %}
+  {% if show_episodes|default(false) %}
+    {% for episode in episodes %}
+    <tr data-content-id="{{ episode.content_id }}">
+      <td><b>{{ episode.content_title or 'O‘chirilgan kontent' }} — {{ episode.title }}</b></td>
+      <td>{{ 'Serial qismi' if episode.content_type == 'serial' else 'Anime qismi' if episode.content_type == 'anime' else 'Qism' }}</td>
+      <td>{{ episode.content_title or '-' }}</td><td>-</td><td>-</td>
+      <td><span class="{{ 'status' if episode.content_active else 'inactive' }}">● {{ 'Faol' if episode.content_active else 'Nofaol' }}</span></td>
+      <td>{% if episode.video_url %}<a href="{{ episode.video_url }}" target="_blank" rel="noopener noreferrer">Ko‘rish</a>{% else %}-{% endif %}</td>
+      <td><button class="episode-delete" data-id="{{ episode.id }}">⊗</button></td>
+    </tr>
+    {% endfor %}
+  {% endif %}
   </tbody>
 </table>

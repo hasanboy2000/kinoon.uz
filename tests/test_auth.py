@@ -47,6 +47,7 @@ class AuthenticationTests(unittest.TestCase):
                     language TEXT DEFAULT '',
                     poster TEXT,
                     video_url TEXT,
+                    premium INTEGER NOT NULL DEFAULT 0,
                     quality TEXT DEFAULT '4K',
                     active INTEGER DEFAULT 1,
                     sort_order INTEGER DEFAULT 0,
@@ -128,6 +129,12 @@ class AuthenticationTests(unittest.TestCase):
                     channel_name TEXT,
                     viewed_at TEXT NOT NULL
                 );
+                CREATE TABLE favorites (
+                    id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    content_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE plans (
                     id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -184,26 +191,63 @@ class AuthenticationTests(unittest.TestCase):
         zenvio.app.config["TESTING"] = True
         self.client = zenvio.app.test_client()
 
-    def test_catalog_codes_are_stable_unique_and_five_digits(self):
-        catalog = [{"id": "movie-one"}, {"id": "serial-two"}, {"id": "anime-three"}]
+    def test_homepage_does_not_generate_or_render_catalog_codes(self):
+        with zenvio.get_db() as db:
+            db.executemany(
+                "INSERT INTO content (id,type,title,active) VALUES (?,?,?,1)",
+                [
+                    ("code-check-movie", "movie", "Kodsiz kino"),
+                    ("code-check-serial", "serial", "Kodsiz serial"),
+                    ("code-check-anime", "anime", "Kodsiz anime"),
+                ],
+            )
+        response = self.client.get("/")
 
-        zenvio.assign_catalog_codes(catalog)
-        first_assignment = {item["id"]: item["catalog_code"] for item in catalog}
-        zenvio.assign_catalog_codes(catalog)
-
-        self.assertEqual(
-            len(set(first_assignment.values())),
-            len(catalog),
-        )
-        self.assertTrue(all(re.fullmatch(r"\d{5}", code) for code in first_assignment.values()))
-        self.assertEqual(
-            first_assignment,
-            {item["id"]: item["catalog_code"] for item in catalog},
-        )
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertNotIn("KOD ", html)
+        self.assertNotIn("catalog-code", html)
+        self.assertNotIn("data-catalog-code", html)
 
     def tearDown(self):
         zenvio.DB_FILE = self.original_db_file
         self.temp_dir.cleanup()
+
+    def test_admin_lists_all_video_types_and_deletes_content_with_episodes(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,summary,active) VALUES (?,?,?,?,?)",
+                ("movie-one", "movie", "Sinov kino", "", 1),
+            )
+            db.execute(
+                "INSERT INTO content (id,type,title,summary,active) VALUES (?,?,?,?,?)",
+                ("serial-one", "serial", "Sinov serial", "", 1),
+            )
+            db.execute(
+                """INSERT INTO episodes
+                   (id,content_id,title,season,episode_number,video_url,sort_order)
+                   VALUES (?,?,?,?,?,?,?)""",
+                ("episode-one", "serial-one", "Birinchi qism", 1, 1, "/media/episode.mp4", 1),
+            )
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        page = self.client.get("/admin")
+        page_text = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Barcha videolar", page_text)
+        self.assertIn("Sinov kino", page_text)
+        self.assertIn("Sinov serial — Birinchi qism", page_text)
+
+        response = self.client.post("/admin/content/delete", json={"id": "serial-one"})
+        self.assertEqual(response.status_code, 200)
+        with zenvio.get_db() as db:
+            self.assertIsNone(db.execute(
+                "SELECT id FROM content WHERE id='serial-one'"
+            ).fetchone())
+            self.assertIsNone(db.execute(
+                "SELECT id FROM episodes WHERE id='episode-one'"
+            ).fetchone())
 
     def test_search_console_sitemap_and_robots_are_available(self):
         robots = self.client.get("/robots.txt")
@@ -255,6 +299,69 @@ class AuthenticationTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             self.assertEqual(session["auth_error"], "oauth_state_invalid")
 
+    def test_google_oauth_callback_saves_google_profile_picture(self):
+        picture_url = "https://lh3.googleusercontent.com/a/test-profile"
+        environment = {
+            "GOOGLE_CLIENT_ID": "test-google-client",
+            "GOOGLE_CLIENT_SECRET": "test-google-secret",
+            "GOOGLE_REDIRECT_URI": "http://127.0.0.1:5000/auth/google/callback",
+        }
+        with self.client.session_transaction() as browser_session:
+            browser_session["google_oauth_state"] = "valid-state"
+            browser_session["google_link_account_id"] = None
+
+        with patch.dict(os.environ, environment, clear=False):
+            with patch.object(
+                zenvio, "post_form_json", return_value={"access_token": "test-access-token"}
+            ), patch.object(
+                zenvio,
+                "get_json",
+                return_value={
+                    "sub": "google-user-123",
+                    "name": "Google User",
+                    "picture": picture_url,
+                },
+            ):
+                response = self.client.get(
+                    "/auth/google/callback?code=test-code&state=valid-state"
+                )
+
+        self.assertEqual(response.status_code, 302)
+        with self.client.session_transaction() as browser_session:
+            account_id = browser_session["account_id"]
+        with zenvio.get_db() as db:
+            account = db.execute(
+                "SELECT avatar FROM accounts WHERE id=?",
+                (account_id,),
+            ).fetchone()
+        self.assertEqual(account["avatar"], picture_url)
+        self.assertEqual(
+            zenvio.google_profile_picture_url("http://lh3.googleusercontent.com/photo"),
+            "",
+        )
+
+    def test_profile_avatar_rejects_files_over_five_megabytes(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["authenticated"] = True
+            browser_session["provider"] = "Google"
+        response = self.client.post(
+            "/api/profile/avatar",
+            data={
+                "avatar": (
+                    io.BytesIO(b"x" * (5 * 1024 * 1024 + 1)),
+                    "profile.png",
+                    "image/png",
+                )
+            },
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(
+            response.get_json()["error"],
+            "Rasm hajmi 5 MB dan oshmasin",
+        )
+
     def test_apple_oauth_reports_missing_configuration(self):
         environment = {
             "APPLE_SERVICE_ID": "",
@@ -289,6 +396,29 @@ class AuthenticationTests(unittest.TestCase):
             '<meta name="google-site-verification" content="test-verification-token">',
             response.get_data(as_text=True),
         )
+
+    def test_homepage_renders_brand_icons_for_social_links(self):
+        settings = {
+            "featured_content_ids": [],
+            "telegram_link": "",
+            "bot_username": "",
+            "bot_token": "",
+            "carousel_interval_seconds": 20,
+            "social_links": [
+                {"name": "Telegram", "url": "https://t.me/kinoon"},
+                {"name": "Instagram", "url": "https://instagram.com/kinoon"},
+                {"name": "YouTube", "url": "https://youtube.com/@kinoon"},
+            ],
+        }
+        with patch.object(zenvio, "get_settings", return_value=settings):
+            response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        for network in ("telegram", "instagram", "youtube"):
+            self.assertIn(f"home-social-icon is-{network}", html)
+            self.assertIn(f"footer-social-icon is-{network}", html)
+        self.assertEqual(html.count('class="social-brand-svg"'), 6)
 
     def test_login_methods_include_google_and_id_but_not_apple_or_telegram(self):
         settings = {
@@ -414,6 +544,292 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(saved["social_links"][0]["name"], "YouTube")
         self.assertEqual(saved["social_links"][1]["url"], "https://instagram.com/kinoon")
 
+    def test_admin_can_save_separate_social_links_and_preserve_other_links(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        existing_settings = {
+            "social_links": [
+                {"name": "Telegram", "url": "https://t.me/old"},
+                {"name": "TikTok", "url": "https://tiktok.com/@kinoon"},
+            ],
+        }
+        with patch.object(zenvio, "get_settings", return_value=existing_settings):
+            with patch.object(zenvio, "save_settings") as save_settings:
+                response = self.client.post("/admin/footer-settings", json={
+                    "telegram_url": "https://t.me/kinoon",
+                    "instagram_url": "https://instagram.com/kinoon",
+                    "youtube_url": "https://youtube.com/@kinoon",
+                    "other_social_links": "",
+                    "contact_email": "owner@example.com",
+                })
+                invalid_response = self.client.post("/admin/footer-settings", json={
+                    "telegram_url": "javascript:alert(1)",
+                    "instagram_url": "",
+                    "youtube_url": "",
+                    "other_social_links": "",
+                    "contact_email": "owner@example.com",
+                })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(invalid_response.status_code, 400)
+        save_settings.assert_called_once()
+        saved_links = save_settings.call_args.args[0]["social_links"]
+        self.assertEqual(
+            saved_links,
+            [
+                {"name": "Telegram", "url": "https://t.me/kinoon"},
+                {"name": "Instagram", "url": "https://instagram.com/kinoon"},
+                {"name": "YouTube", "url": "https://youtube.com/@kinoon"},
+            ],
+        )
+
+    def test_admin_episode_table_has_edit_and_delete_actions(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        anime_response = self.client.post("/admin/content", json={
+            "type": "anime",
+            "title": "Tahrirlanadigan anime",
+            "active": 1,
+        })
+        episode_response = self.client.post("/admin/episode", json={
+            "content_id": anime_response.get_json()["id"],
+            "title": "Tahrirlanadigan qism",
+            "season": 12,
+            "episode_number": 7,
+            "video_url": "https://example.com/episode.mp4",
+            "sort_order": 7,
+        })
+        self.assertEqual(episode_response.status_code, 200)
+        episodes = self.client.get(
+            f"/api/episodes?content_id={anime_response.get_json()['id']}"
+        ).get_json()["episodes"]
+        self.assertEqual(episodes[0]["season"], 12)
+        admin = self.client.get("/admin")
+        self.assertEqual(admin.status_code, 200)
+        html = admin.get_data(as_text=True)
+        self.assertIn('class="episode-edit"', html)
+        self.assertIn('aria-label=', html)
+        self.assertIn('class="episode-delete"', html)
+        self.assertIn('id="episodeModalTitle"', html)
+
+    def test_admin_remuxes_transport_stream_uploads_disguised_as_mp4(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        media_dir = Path(self.temp_dir.name) / "media"
+        transport_stream = bytearray(564)
+        for offset in (0, 188, 376):
+            transport_stream[offset] = 0x47
+
+        def fake_ffmpeg(command, **_kwargs):
+            Path(command[-1]).write_bytes(b"remuxed-mp4")
+
+        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", media_dir), patch.object(
+            zenvio.subprocess, "run", side_effect=fake_ffmpeg
+        ) as run_ffmpeg:
+            response = self.client.post(
+                "/admin/content",
+                data={
+                    "type": "anime",
+                    "title": "MPEG-TS upload",
+                    "video_file": (io.BytesIO(transport_stream), "episode.ts"),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(response.status_code, 200)
+            content_id = response.get_json()["id"]
+            with zenvio.get_db() as db:
+                video_url = db.execute(
+                    "SELECT video_url FROM content WHERE id=?", (content_id,)
+                ).fetchone()["video_url"]
+            media_response = self.client.get(video_url)
+            self.assertEqual(media_response.get_data(), b"remuxed-mp4")
+            self.assertTrue(video_url.endswith(".mp4"))
+            media_response.close()
+
+        command = run_ffmpeg.call_args.args[0]
+        self.assertIn("-c", command)
+        self.assertIn("copy", command)
+
+    def test_admin_groups_episodes_by_parent_and_separates_content_types(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.executemany(
+                "INSERT INTO content (id,type,title,summary,active) VALUES (?,?,?,?,1)",
+                [
+                    ("anime-one", "anime", "Birinchi anime", ""),
+                    ("anime-two", "anime", "Ikkinchi anime", ""),
+                    ("serial-one", "serial", "Birinchi serial", ""),
+                    ("movie-one", "movie", "Birinchi kino", ""),
+                ],
+            )
+            db.executemany(
+                """INSERT INTO episodes
+                   (id,content_id,title,season,episode_number) VALUES (?,?,?,?,?)""",
+                [
+                    ("anime-episode-one", "anime-one", "1-qism", 1, 1),
+                    ("anime-episode-two", "anime-two", "1-qism", 1, 1),
+                    ("serial-episode-one", "serial-one", "1-qism", 1, 1),
+                    ("movie-episode-one", "movie-one", "1-qism", 1, 1),
+                ],
+            )
+
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('id="movie-episodes-panel"', html)
+        self.assertIn('class="episode-group-heading"', html)
+        for title in ("Birinchi anime", "Ikkinchi anime", "Birinchi serial", "Birinchi kino"):
+            self.assertIn(title, html)
+        self.assertIn('data-type="anime" data-content-id="anime-one"', html)
+        self.assertIn('data-type="anime" data-content-id="anime-two"', html)
+        self.assertIn('data-type="serial" data-content-id="serial-one"', html)
+        self.assertIn('data-type="movie" data-content-id="movie-one"', html)
+        self.assertIn('value="anime-one" data-type="anime"', html)
+        self.assertIn('value="serial-one" data-type="serial"', html)
+        self.assertIn('value="movie-one" data-type="movie"', html)
+
+    def test_admin_can_save_anime_with_uploaded_media_and_add_episode(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        media_dir = Path(self.temp_dir.name) / "media"
+
+        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", media_dir):
+            content_response = self.client.post(
+                "/admin/content",
+                data={
+                    "type": "anime",
+                    "title": "Hech kim ishonmaydigan ma'buda",
+                    "video_url": "",
+                    "poster": "",
+                    "video_file": (io.BytesIO(b"video-data"), "movie.mp4"),
+                    "poster_file": (io.BytesIO(b"poster-data"), "poster.png"),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(content_response.status_code, 200)
+            content_id = content_response.get_json()["id"]
+
+            with zenvio.get_db() as db:
+                content = db.execute(
+                    "SELECT type,title,video_url,poster FROM content WHERE id=?",
+                    (content_id,),
+                ).fetchone()
+            self.assertEqual(content["type"], "anime")
+            self.assertEqual(content["title"], "Hech kim ishonmaydigan ma'buda")
+            self.assertTrue(content["video_url"].startswith("/media/"))
+            self.assertTrue(content["poster"].startswith("/media/"))
+            video_response = self.client.get(content["video_url"])
+            self.assertEqual(video_response.get_data(), b"video-data")
+            video_response.close()
+
+            episode_response = self.client.post(
+                "/admin/episode",
+                data={
+                    "content_id": content_id,
+                    "title": "1-qism",
+                    "season": "1",
+                    "episode_number": "1",
+                    "video_url": "",
+                    "video_file": (io.BytesIO(b"episode-data"), "episode.webm"),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(episode_response.status_code, 200)
+            with zenvio.get_db() as db:
+                episode = db.execute(
+                    "SELECT video_url FROM episodes WHERE id=?",
+                    (episode_response.get_json()["id"],),
+                ).fetchone()
+            episode_response = self.client.get(episode["video_url"])
+            self.assertEqual(episode_response.get_data(), b"episode-data")
+            episode_response.close()
+
+    def test_admin_upload_rejects_unsupported_video_and_hides_user_payment_panels(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        rejected = self.client.post(
+            "/admin/content",
+            data={
+                "type": "movie",
+                "title": "Unsupported file",
+                "video_file": (io.BytesIO(b"not-a-video"), "video.exe"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("format", rejected.get_json()["error"].lower())
+
+        admin = self.client.get("/admin")
+        self.assertEqual(admin.status_code, 200)
+        self.assertNotIn(b'data-panel="users"', admin.data)
+        self.assertNotIn(b'data-panel="payments"', admin.data)
+        self.assertNotIn(b'id="users-panel"', admin.data)
+        self.assertNotIn(b'id="payments-panel"', admin.data)
+        self.assertNotIn(b'id="paymentCardForm"', admin.data)
+        self.assertIn(b'name="telegram_url"', admin.data)
+        self.assertIn(b'name="instagram_url"', admin.data)
+        self.assertIn(b'name="youtube_url"', admin.data)
+
+    def test_admin_panels_split_content_and_select_uploaded_premium_videos(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.executemany(
+                """INSERT INTO content (id,type,title,language,video_url)
+                   VALUES (?,?,?,?,?)""",
+                [
+                    ("movie-tr", "movie", "Turk film", "tr", "/media/turk.mp4"),
+                    ("anime-file", "anime", "Anime fayli", "", "/media/anime.mp4"),
+                    ("remote-movie", "movie", "Masofaviy video", "tr", "https://example.com/movie.mp4"),
+                ],
+            )
+            db.execute(
+                """INSERT INTO episodes (id,content_id,title,video_url)
+                   VALUES ('serial-episode','serial-1','1-qism','/media/episode.mp4')"""
+            )
+            db.execute(
+                """INSERT INTO content (id,type,title) VALUES ('serial-1','serial','Serial')"""
+            )
+
+        admin = self.client.get("/admin")
+        self.assertEqual(admin.status_code, 200)
+        for panel_id in (
+            "movies-tr-panel",
+            "movies-kk-panel",
+            "movies-uz-panel",
+            "movies-en-panel",
+            "movies-ru-panel",
+            "serial-episodes-panel",
+            "anime-panel",
+            "premium-panel",
+        ):
+            self.assertIn(f'id="{panel_id}"'.encode(), admin.data)
+        anime_panel = admin.data.split(b'id="anime-panel"', 1)[1].split(b"</section>", 1)[0]
+        self.assertIn(b"Anime qismlari", anime_panel)
+        self.assertIn(b'value="movie-tr"', admin.data)
+        self.assertIn(b'value="anime-file"', admin.data)
+        self.assertNotIn(b'name="content_ids" value="remote-movie"', admin.data)
+
+        saved = self.client.post(
+            "/admin/premium-content",
+            json={"content_ids": ["movie-tr", "anime-file"]},
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.get_json()["count"], 2)
+        rejected = self.client.post(
+            "/admin/premium-content",
+            json={"content_ids": ["remote-movie"]},
+        )
+        self.assertEqual(rejected.status_code, 400)
+        with zenvio.get_db() as db:
+            premium_ids = {
+                row["id"]
+                for row in db.execute("SELECT id FROM content WHERE premium=1").fetchall()
+            }
+        self.assertEqual(premium_ids, {"movie-tr", "anime-file"})
+
     def test_contact_requests_can_only_be_deleted_by_admin(self):
         request_id = "contact-request-1"
         with zenvio.get_db() as db:
@@ -492,160 +908,109 @@ class AuthenticationTests(unittest.TestCase):
         ):
             self.assertEqual(self.client.get(poster_url).status_code, 404)
 
-    def test_admin_channel_list_is_paginated_and_not_rendered_in_full(self):
+    def test_live_tv_routes_and_admin_ui_are_removed(self):
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        for label in (b"Onlayn TV", b"Jonli TV", b"data-section=\"tv\""):
+            self.assertNotIn(label, home.data)
+
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        admin = self.client.get("/admin")
+        self.assertEqual(admin.status_code, 200)
+        for label in (b"TV kanallar", b"TV kanal", b"channelCatalog"):
+            self.assertNotIn(label, admin.data)
+
+        for method, endpoint in (
+            (self.client.get, "/api/channels"),
+            (self.client.get, "/api/channel_proxy"),
+            (self.client.get, "/admin/channels/managed"),
+            (self.client.get, "/admin/channels/catalog"),
+            (self.client.post, "/admin/channels/check"),
+        ):
+            self.assertEqual(method(endpoint).status_code, 404)
+
+        rejected = self.client.post(
+            "/admin/content",
+            json={"type": "tv", "title": "Cannot add live TV"},
+        )
+        self.assertEqual(rejected.status_code, 400)
+
+    def test_live_tv_purge_removes_channel_data_but_preserves_other_content(self):
+        account_id = self.create_payment_account()
         with zenvio.get_db() as db:
-            for index in range(55):
-                db.execute(
-                    """INSERT INTO content
-                       (id,type,title,language,video_url,active,sort_order)
-                       VALUES (?,?,?,?,?,?,?)""",
-                    (
-                        f"tv-{index}", "tv", f"Test channel {index:02d}", "uz",
-                        f"https://stream.example/{index}.m3u8", 1, index,
-                    ),
-                )
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS comments (
-                    id TEXT PRIMARY KEY,
-                    content_id TEXT,
-                    text TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-            """)
-        with self.client.session_transaction() as browser_session:
-            browser_session["admin_authenticated"] = True
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("legacy-tv", "tv", "Legacy channel"),
+            )
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("regular-movie", "movie", "Regular movie"),
+            )
+            db.execute(
+                "INSERT INTO views (id,account_id,content_id,channel_name,viewed_at) VALUES (?,?,?,?,?)",
+                ("tv-view", account_id, "legacy-tv", "Legacy channel", "2026-01-01"),
+            )
+            db.execute(
+                "INSERT INTO views (id,account_id,content_id,channel_name,viewed_at) VALUES (?,?,?,?,?)",
+                ("orphan-channel-view", account_id, "", "Old external channel", "2026-01-02"),
+            )
+            db.execute(
+                "INSERT INTO views (id,account_id,content_id,viewed_at) VALUES (?,?,?,?)",
+                ("movie-view", account_id, "regular-movie", "2026-01-03"),
+            )
+            db.execute(
+                "INSERT INTO watch_history (id,account_id,content_id,channel_name,viewed_at) VALUES (?,?,?,?,?)",
+                ("tv-history", account_id, "legacy-tv", "Legacy channel", "2026-01-01"),
+            )
+            db.execute(
+                "INSERT INTO watch_history (id,account_id,content_id,viewed_at) VALUES (?,?,?,?)",
+                ("movie-history", account_id, "regular-movie", "2026-01-03"),
+            )
+            db.execute(
+                "INSERT INTO favorites (id,account_id,content_id,created_at) VALUES (?,?,?,?)",
+                ("tv-favorite", account_id, "legacy-tv", "2026-01-01"),
+            )
+            db.execute(
+                "INSERT INTO favorites (id,account_id,content_id,created_at) VALUES (?,?,?,?)",
+                ("movie-favorite", account_id, "regular-movie", "2026-01-03"),
+            )
+            db.execute(
+                "INSERT INTO comments (id,account_id,content_id,video_id,text,created_at) VALUES (?,?,?,?,?,?)",
+                ("tv-comment", account_id, "legacy-tv", "legacy-tv", "Old comment", "2026-01-01"),
+            )
+            db.execute(
+                "INSERT INTO video_reactions (id,account_key,video_id,reaction,created_at) VALUES (?,?,?,?,?)",
+                ("tv-reaction", account_id, "legacy-tv", "good", "2026-01-01"),
+            )
+            db.execute(
+                "INSERT INTO content_ratings (id,account_key,content_id,rating,created_at) VALUES (?,?,?,?,?)",
+                ("tv-rating", account_id, "legacy-tv", 5, "2026-01-01"),
+            )
+            db.execute(
+                "INSERT INTO episodes (id,content_id,title) VALUES (?,?,?)",
+                ("tv-episode", "legacy-tv", "Old episode"),
+            )
+            db.execute(
+                "INSERT INTO shorts (id,content_id,start_seconds,end_seconds,created_at) VALUES (?,?,?,?,?)",
+                ("tv-short", "legacy-tv", 0, 10, "2026-01-01"),
+            )
 
-        page = self.client.get("/admin")
-        first_page = self.client.get("/admin/channels/managed?lang=uz&page=1")
-        second_page = self.client.get("/admin/channels/managed?lang=uz&page=2")
+            zenvio.purge_live_tv_content(db)
 
-        self.assertEqual(page.status_code, 200)
-        self.assertLess(len(page.data), 500_000)
-        self.assertNotIn(b"Test channel 00", page.data)
-        self.assertEqual(first_page.get_json()["total"], 55)
-        self.assertEqual(len(first_page.get_json()["channels"]), 50)
-        self.assertEqual(first_page.get_json()["pages"], 2)
-        self.assertEqual(len(second_page.get_json()["channels"]), 5)
-
-    def test_admin_channel_check_requires_admin_and_checks_hls_playlist(self):
-        url = "https://stream.example/live/index.m3u8"
-        self.assertEqual(
-            self.client.post("/admin/channels/check", json={"url": url}).status_code,
-            403,
-        )
-        with self.client.session_transaction() as browser_session:
-            browser_session["admin_authenticated"] = True
-
-        upstream = io.BytesIO(b"#EXTM3U\n#EXTINF:6,\nsegment.ts\n")
-        upstream.headers = {"Content-Type": "application/vnd.apple.mpegurl"}
-        upstream.getcode = lambda: 200
-        with patch.object(zenvio, "safe_remote_url", return_value=url):
-            with patch.object(zenvio, "urlopen", return_value=upstream) as open_source:
-                response = self.client.post("/admin/channels/check", json={"url": url})
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.get_json()["available"])
-        self.assertEqual(response.get_json()["status"], 200)
-        self.assertEqual(
-            open_source.call_args.kwargs["timeout"],
-            zenvio.CHANNEL_PROXY_TIMEOUT_SECONDS,
-        )
-        self.assertTrue(upstream.closed)
-
-    def test_channel_proxy_returns_a_fast_timeout_error(self):
-        source_url = "https://stream.example/live/index.m3u8"
-        with patch.object(zenvio, "safe_remote_url", return_value=source_url):
-            with patch.object(zenvio, "urlopen", side_effect=TimeoutError):
-                response = self.client.get(
-                    f"/api/channel_proxy?url={quote(source_url, safe='')}"
-                )
-
-        self.assertEqual(response.status_code, 504)
-        self.assertEqual(response.get_json()["error_code"], "timeout")
-
-    def test_channel_proxy_streams_binary_segments_and_closes_upstream(self):
-        class FakeUpstream(io.BytesIO):
-            def __init__(self, body):
-                super().__init__(body)
-                self.headers = {
-                    "Content-Type": "video/mp2t",
-                    "Content-Length": str(len(body)),
-                    "Content-Range": f"bytes 0-{len(body) - 1}/{len(body)}",
-                    "Accept-Ranges": "bytes",
-                }
-                self.read_sizes = []
-
-            def read(self, size=-1):
-                self.read_sizes.append(size)
-                return super().read(size)
-
-            def getcode(self):
-                return 206
-
-        body = b"x" * 100_000
-        upstream = FakeUpstream(body)
-        with patch.object(zenvio, "safe_remote_url", return_value="https://cdn.example/live.ts"):
-            with patch.object(zenvio, "urlopen", return_value=upstream) as open_source:
-                response = self.client.get(
-                    "/api/channel_proxy?url=https%3A%2F%2Fcdn.example%2Flive.ts"
-                )
-
-        self.assertEqual(response.status_code, 206)
-        self.assertEqual(response.data, body)
-        self.assertEqual(response.headers["Content-Range"], f"bytes 0-{len(body) - 1}/{len(body)}")
-        self.assertEqual(upstream.read_sizes[0], 16)
-        self.assertTrue(all(size == 64 * 1024 for size in upstream.read_sizes[1:]))
-        self.assertTrue(upstream.closed)
-        self.assertEqual(
-            open_source.call_args.kwargs["timeout"],
-            zenvio.CHANNEL_PROXY_TIMEOUT_SECONDS,
-        )
-
-    def test_channel_proxy_rewrites_hls_manifest_urls(self):
-        class FakeUpstream(io.BytesIO):
-            def __init__(self):
-                super().__init__(b"#EXTM3U\nsegment.ts\n")
-                self.headers = {"Content-Type": "application/vnd.apple.mpegurl"}
-
-            def getcode(self):
-                return 200
-
-            def geturl(self):
-                return "https://cdn.example/actual/live/index.m3u8"
-
-        with patch.object(zenvio, "safe_remote_url", return_value="https://cdn.example/live/index.m3u8"):
-            with patch.object(zenvio, "urlopen", return_value=FakeUpstream()):
-                response = self.client.get(
-                    "/api/channel_proxy?url=https%3A%2F%2Fcdn.example%2Flive%2Findex.m3u8"
-                )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"#EXTM3U", response.data)
-        self.assertIn(b"/api/channel_proxy?url=", response.data)
-        self.assertIn(b"segment.ts", response.data)
-        proxy_uri = next(
-            line for line in response.get_data(as_text=True).splitlines()
-            if "/api/channel_proxy?url=" in line
-        )
-        self.assertEqual(
-            parse_qs(urlparse(proxy_uri).query)["url"][0],
-            "https://cdn.example/actual/live/segment.ts",
-        )
-
-    def test_channel_proxy_preserves_percent_encoded_source_url(self):
-        source_url = "https://cdn.example/live%2Fsegment.m3u8?token=a%2Bb%3D"
-        upstream = io.BytesIO(b"#EXTM3U\n")
-        upstream.headers = {"Content-Type": "application/vnd.apple.mpegurl"}
-        upstream.getcode = lambda: 200
-        upstream.geturl = lambda: source_url
-        with patch.object(zenvio, "safe_remote_url", return_value=source_url) as validate_url:
-            with patch.object(zenvio, "urlopen", return_value=upstream):
-                response = self.client.get(
-                    f"/api/channel_proxy?url={quote(source_url, safe='')}"
-                )
-
-        self.assertEqual(response.status_code, 200)
-        validate_url.assert_called_once_with(source_url)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM content WHERE type='tv'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM views WHERE id LIKE 'tv-%' OR id='orphan-channel-view'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM watch_history WHERE id='tv-history'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM favorites WHERE id='tv-favorite'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM comments WHERE id='tv-comment'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM video_reactions WHERE id='tv-reaction'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM content_ratings WHERE id='tv-rating'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM episodes WHERE id='tv-episode'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM shorts WHERE id='tv-short'").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM content WHERE id='regular-movie'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM views WHERE id='movie-view'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM watch_history WHERE id='movie-history'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM favorites WHERE id='movie-favorite'").fetchone()[0], 1)
 
     def post_order_webhook(self, order_id, amount, transaction_id):
         with patch.object(
@@ -1390,6 +1755,11 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('id="skipIntro"', html)
 
     def test_guest_view_is_recorded_without_account_watch_history(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("guest-movie", "movie", "Guest movie"),
+            )
         response = self.client.post("/api/view", json={"content_id": "guest-movie"})
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.get_json()["ok"])
@@ -1403,6 +1773,41 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIsNone(view["account_id"])
         self.assertEqual(view["content_id"], "guest-movie")
         self.assertEqual(history_count, 0)
+
+    def test_guest_watch_history_syncs_to_signed_in_account(self):
+        unauthorized = self.client.post(
+            "/api/profile/sync-watch-history",
+            json={"history": [{"content_id": "guest-movie", "viewed_at": "2026-12-07T10:00:00Z"}]},
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+
+        self.create_payment_account()
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("guest-movie", "movie", "Guest movie"),
+            )
+
+        history = [
+            {"content_id": "guest-movie", "viewed_at": "2026-12-07T10:00:00Z"},
+            {"channel_name": "Legacy TV", "viewed_at": "2026-12-07T10:00:00Z"},
+        ]
+        response = self.client.post(
+            "/api/profile/sync-watch-history",
+            json={"history": history},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["imported"], 1)
+
+        duplicate = self.client.post(
+            "/api/profile/sync-watch-history",
+            json={"history": history},
+        )
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertEqual(duplicate.get_json()["imported"], 0)
+
+        profile = self.client.get("/api/profile").get_json()
+        self.assertEqual(profile["history"][0]["title"], "Guest movie")
 
     def test_telegram_login_verification_endpoint_is_removed(self):
         response = self.client.post("/api/auth/telegram/verify", json={})

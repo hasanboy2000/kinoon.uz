@@ -1,13 +1,22 @@
+{% macro social_icon(name) -%}
+{% set social_name = name|lower %}
+{% if 'telegram' in social_name %}
+<svg class="social-brand-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21.7 3.4 18.5 20c-.2 1.1-.9 1.4-1.8.8l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1 9.3-8.4c.4-.4-.1-.6-.6-.2L6 13.4l-4.9-1.6c-1.1-.3-1.1-1.1.2-1.6L20 2.6c.9-.3 1.7.2 1.7.8z" fill="currentColor"/></svg>
+{% elif 'instagram' in social_name %}
+<svg class="social-brand-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.7" cy="6.5" r="1.2" fill="currentColor"/></svg>
+{% elif 'youtube' in social_name %}
+<svg class="social-brand-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2C.5 9.1.5 12 .5 12s0 2.9.5 4.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-4.8.5-4.8s0-2.9-.5-4.8Z" fill="currentColor"/><path d="m10 15.5 5.2-3.5L10 8.5v7Z" fill="#fff"/></svg>
+{% elif 'tiktok' in social_name %}♫{% elif 'facebook' in social_name %}f{% elif 'whatsapp' in social_name %}☎{% elif 'discord' in social_name %}◉{% elif 'twitter' in social_name or social_name == 'x' %}𝕏{% elif 'linkedin' in social_name %}in{% else %}{{ name[:1]|upper }}{% endif %}
+{%- endmacro %}
 {% macro poster_grid(items, content_type, empty_message, limit=0) %}
 {% set visible_items = items[:limit] if limit else items %}
 <div class="poster-row">
   {% for item in visible_items %}
-  <button class="poster video-card" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-poster="{{ item.poster or '' }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}" data-catalog-code="{{ item.catalog_code }}" data-language-tags="{{ item.language or item.genre }}" data-min-age="{{ item.min_age or 0 }}" data-original-title="{{ item.original_title or '' }}" data-russian-title="{{ item.russian_title or '' }}" data-country="{{ item.country or '' }}" data-release-date="{{ item.release_date or '' }}" data-world-premiere="{{ item.world_premiere or '' }}" data-duration="{{ item.duration or '' }}" data-director="{{ item.director or '' }}" data-writer="{{ item.writer or '' }}" data-producer="{{ item.producer or '' }}" data-operator="{{ item.operator or '' }}" data-editor="{{ item.editor or '' }}" data-cast="{{ item.cast or '' }}" data-screenshots="{{ item.screenshots or '' }}" data-backdrop="{{ item.backdrop or '' }}" data-download-url="{{ item.download_url or '' }}" data-telegram-download-url="{{ item.telegram_download_url or '' }}" data-google-play-url="{{ item.google_play_url or '' }}" data-app-store-url="{{ item.app_store_url or '' }}" data-kp-rating="{{ item.kp_rating or '' }}" data-imdb-rating="{{ item.imdb_rating or '' }}">
+  <button class="poster video-card" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-poster="{{ item.poster or '' }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}" data-language-tags="{{ item.language or item.genre }}" data-min-age="{{ item.min_age or 0 }}" data-original-title="{{ item.original_title or '' }}" data-russian-title="{{ item.russian_title or '' }}" data-country="{{ item.country or '' }}" data-release-date="{{ item.release_date or '' }}" data-world-premiere="{{ item.world_premiere or '' }}" data-duration="{{ item.duration or '' }}" data-director="{{ item.director or '' }}" data-writer="{{ item.writer or '' }}" data-producer="{{ item.producer or '' }}" data-operator="{{ item.operator or '' }}" data-editor="{{ item.editor or '' }}" data-cast="{{ item.cast or '' }}" data-screenshots="{{ item.screenshots or '' }}" data-backdrop="{{ item.backdrop or '' }}" data-download-url="{{ item.download_url or '' }}" data-telegram-download-url="{{ item.telegram_download_url or '' }}" data-google-play-url="{{ item.google_play_url or '' }}" data-app-store-url="{{ item.app_store_url or '' }}" data-kp-rating="{{ item.kp_rating or '' }}" data-imdb-rating="{{ item.imdb_rating or '' }}">
     <div class="poster-image">
       {% if item.poster %}<img src="{{ item.poster }}" alt="{{ item.title }}" loading="lazy">{% else %}<div class="poster-placeholder">{{ item.title[:1] }}</div>{% endif %}
       <div class="poster-shade"></div>
       {% if item.quality %}<span class="quality">{{ item.quality }}</span>{% endif %}
-      {% if item.catalog_code %}<span class="catalog-code">KOD {{ item.catalog_code }}</span>{% endif %}
       {% if item.min_age and item.min_age > 0 %}<span class="age-rating">{{ item.min_age }}+</span>{% endif %}
     </div>
     <div class="poster-meta">
@@ -30,8 +39,8 @@
     <p class="anime-featured-label">Siz uchun tanlangan · {{ label }}</p>
     <h2>{{ item.title }}</h2>
     <p class="anime-featured-summary">{{ item.summary or ((item.genre or label) ~ ' · Til: ' ~ {'uz': 'O‘zbekcha', 'ru': 'Ruscha', 'en': 'Inglizcha', 'kk': 'Qozoqcha', 'tr': 'Turkcha'}.get(item.language, item.language or 'Belgilanmagan') ~ '. Tomosha qilish uchun videoni oching.') }}</p>
-    <p class="anime-featured-meta">{{ item.year }}{% if item.year and item.genre %} · {% endif %}{{ item.genre }}{% if item.language %} · {{ {'uz': 'O‘zbekcha', 'ru': 'Ruscha', 'en': 'Inglizcha', 'kk': 'Qozoqcha', 'tr': 'Turkcha'}.get(item.language, item.language) }}{% endif %}{% if item.catalog_code %} · KOD {{ item.catalog_code }}{% endif %}</p>
-    <button class="anime-featured-play" type="button" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-poster="{{ item.poster or '' }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}" data-catalog-code="{{ item.catalog_code }}" data-min-age="{{ item.min_age or 0 }}" data-original-title="{{ item.original_title or '' }}" data-russian-title="{{ item.russian_title or '' }}" data-country="{{ item.country or '' }}" data-release-date="{{ item.release_date or '' }}" data-world-premiere="{{ item.world_premiere or '' }}" data-duration="{{ item.duration or '' }}" data-director="{{ item.director or '' }}" data-writer="{{ item.writer or '' }}" data-producer="{{ item.producer or '' }}" data-operator="{{ item.operator or '' }}" data-editor="{{ item.editor or '' }}" data-cast="{{ item.cast or '' }}" data-screenshots="{{ item.screenshots or '' }}" data-backdrop="{{ item.backdrop or '' }}" data-download-url="{{ item.download_url or '' }}" data-telegram-download-url="{{ item.telegram_download_url or '' }}" data-google-play-url="{{ item.google_play_url or '' }}" data-app-store-url="{{ item.app_store_url or '' }}" data-kp-rating="{{ item.kp_rating or '' }}" data-imdb-rating="{{ item.imdb_rating or '' }}">▶ Tomosha qilish</button>
+    <p class="anime-featured-meta">{{ item.year }}{% if item.year and item.genre %} · {% endif %}{{ item.genre }}{% if item.language %} · {{ {'uz': 'O‘zbekcha', 'ru': 'Ruscha', 'en': 'Inglizcha', 'kk': 'Qozoqcha', 'tr': 'Turkcha'}.get(item.language, item.language) }}{% endif %}</p>
+    <button class="anime-featured-play" type="button" data-player="{{ item.title }}" data-video="{{ item.video_url }}" data-poster="{{ item.poster or '' }}" data-genre="{{ item.genre }}" data-summary="{{ item.summary or '' }}" data-language="{{ item.language or '' }}" data-year="{{ item.year or '' }}" data-content-id="{{ item.id }}" data-content-type="{{ content_type }}" data-min-age="{{ item.min_age or 0 }}" data-original-title="{{ item.original_title or '' }}" data-russian-title="{{ item.russian_title or '' }}" data-country="{{ item.country or '' }}" data-release-date="{{ item.release_date or '' }}" data-world-premiere="{{ item.world_premiere or '' }}" data-duration="{{ item.duration or '' }}" data-director="{{ item.director or '' }}" data-writer="{{ item.writer or '' }}" data-producer="{{ item.producer or '' }}" data-operator="{{ item.operator or '' }}" data-editor="{{ item.editor or '' }}" data-cast="{{ item.cast or '' }}" data-screenshots="{{ item.screenshots or '' }}" data-backdrop="{{ item.backdrop or '' }}" data-download-url="{{ item.download_url or '' }}" data-telegram-download-url="{{ item.telegram_download_url or '' }}" data-google-play-url="{{ item.google_play_url or '' }}" data-app-store-url="{{ item.app_store_url or '' }}" data-kp-rating="{{ item.kp_rating or '' }}" data-imdb-rating="{{ item.imdb_rating or '' }}">▶ Tomosha qilish</button>
   </div>
 </section>
 {% endmacro %}
@@ -87,7 +96,6 @@
             <button type="button" data-sidebar-action="shorts"><span aria-hidden="true">★</span>Treylerlar</button>
           </div>
         </details>
-        <button type="button" data-section="tv"><span aria-hidden="true">▣</span>Onlayn TV</button>
         <button type="button" data-mobile-menu-premieres><span aria-hidden="true">▦</span>Premyeralar</button>
         <button type="button" data-open-all-collection><span aria-hidden="true">◉</span>Kolleksiyalar <span class="desktop-sidebar-caret">⌄</span></button>
       </nav>
@@ -101,7 +109,6 @@
         <button data-section="catalog">Kino</button>
         <button data-section="serials">Seriallar</button>
         <button data-section="anime">Anime</button>
-        <button data-section="tv">TV</button>
         <button type="button" class="ai-nav-button" data-open-ai>KINOON AI</button>
       </nav>
       <div class="header-actions">
@@ -123,7 +130,7 @@
     <aside class="mobile-menu" id="mobileMenu" hidden>
       <section class="mobile-menu-panel" role="dialog" aria-modal="true" aria-labelledby="mobileMenuTitle">
         <div class="mobile-menu-heading">
-          <strong id="mobileMenuTitle">KINOON katalogi</strong>
+          <div class="mobile-menu-brand brand" id="mobileMenuTitle">{{ kinoon_logo() }}</div>
           <button id="closeMobileMenu" type="button" aria-label="Menyuni yopish">×</button>
         </div>
         <div class="mobile-menu-content">
@@ -134,7 +141,6 @@
             </details>
             <button class="mobile-menu-row" type="button" data-mobile-menu-section="serials">Seriallar</button>
             <button class="mobile-menu-row" type="button" data-mobile-menu-section="anime">Anime</button>
-            <button class="mobile-menu-row" type="button" data-mobile-menu-section="tv">Jonli TV</button>
             <details class="mobile-menu-group">
               <summary>Janr<span aria-hidden="true">⌄</span></summary>
               <div class="mobile-menu-options" id="mobileMenuGenreOptions"></div>
@@ -147,7 +153,7 @@
               <summary>Mamlakat / til<span aria-hidden="true">⌄</span></summary>
               <div class="mobile-menu-options" id="mobileMenuCountryOptions"></div>
             </details>
-            <button class="mobile-menu-row" type="button" data-mobile-menu-newest>Kino yangiliklari</button>
+            <button class="mobile-menu-row" type="button" data-mobile-menu-newest>Yangi yuklanganlar</button>
           </div>
           <div class="mobile-menu-links" aria-label="KINOON bo‘limlari">
             <button type="button" data-mobile-menu-featured><span aria-hidden="true">♟</span>Eksklyuziv filmlar</button>
@@ -163,14 +169,13 @@
     <aside class="profile-panel" id="profilePanel" role="dialog" aria-label="Profil menyusi" {% if not authenticated %}hidden{% endif %}>
       <button class="close-profile" id="closeProfile">×</button>
       <div class="profile-head">
-        <div class="profile-avatar">H</div>
+        <div class="profile-avatar" id="profilePanelAvatar">H</div>
         <div><b>Husanboy</b><small id="profileAccount">ID: —</small></div>
       </div>
       <button id="openProfileEdit">👤 Profilni tahrirlash</button>
       <button id="openFavorites">☆ Sevimlilar</button>
       <button id="openHistory">◷ Ko'rishlar tarixi</button>
       <button id="openAccountSettings">⚙ Sozlamalar</button>
-      <button type="button" data-open-ai>✦ KINOON AI tavsiyalari</button>
       <button class="logout" id="logoutButton">Chiqish</button>
     </aside>
 
@@ -236,10 +241,9 @@
           <div class="home-social-grid">
             {% for social in social_links %}
             {% set social_name = social.name|lower %}
+            {% set icon_platform = 'telegram' if 'telegram' in social_name else 'instagram' if 'instagram' in social_name else 'youtube' if 'youtube' in social_name else '' %}
             <a class="home-social-link" href="{{ social.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ social.name }} sahifasini ochish">
-              <span class="home-social-icon" aria-hidden="true">
-                {% if 'telegram' in social_name %}➤{% elif 'youtube' in social_name %}▶{% elif 'tiktok' in social_name %}♫{% elif 'instagram' in social_name %}◎{% else %}{{ social.name[:1]|upper }}{% endif %}
-              </span>
+              <span class="home-social-icon{% if icon_platform %} is-{{ icon_platform }}{% endif %}" aria-hidden="true">{{ social_icon(social.name) }}</span>
               <strong>{{ social.name }}</strong>
               <span class="home-social-arrow" aria-hidden="true">↗</span>
             </a>
@@ -276,14 +280,14 @@
           {{ poster_grid(anime, 'anime', 'Hozircha anime qo‘shilmagan.', 6) }}
         </section>
 
-        <section class="home-shelf home-tv-preview content-panel">
-          <div class="section-heading"><h2>Jonli TV</h2><button data-section="tv">Barcha kanallar →</button></div>
-          <div class="channel-grid home-channel-grid" id="homeChannelGrid"><p class="loading-channels">Kanallar yuklanmoqda...</p></div>
-        </section>
-
         <section class="home-shelf content-panel topic-filter-section">
           <div class="section-heading"><div><h2>Mavzular bo‘yicha saralash</h2><p>Janrni tanlab, mos videolarni ko‘ring</p></div></div>
           <div id="topicFilters" class="topic-filter-list"></div>
+        </section>
+
+        <section class="home-shelf content-panel genre-collection-shelf" id="homeGenreCollectionSection">
+          <div class="section-heading"><div><h2>Kinolar janrlar bo‘yicha</h2><p>Katalogdagi janrlarni tanlang</p></div></div>
+          <div id="homeGenreCollections" class="genre-collection-pills"></div>
         </section>
       </section>
 
@@ -405,23 +409,6 @@
         <div class="poster-row catalog-browse-grid" id="animeBrowseGrid"></div>
       </section>
 
-      <section class="content-section tv-section public-view" data-view="tv" id="tv">
-        <div class="section-heading">
-          <h2>Jonli TV kanallar</h2>
-          <button id="reloadChannels">Yangilash ↻</button>
-        </div>
-        <div class="channel-tabs">
-          <button class="active" data-language="uz">O'zbek</button>
-          <button data-language="tr">Turk</button>
-          <button data-language="ko">Koreys</button>
-          <button data-language="en">Ingliz</button>
-          <button data-language="kk">Qozoq</button>
-          <button data-language="ru">Rus</button>
-        </div>
-        <div class="channel-grid" id="channelGrid">
-          <p class="loading-channels">Kanallar yuklanmoqda...</p>
-        </div>
-      </section>
     </main>
 
     <footer class="site-footer" data-telegram-url="{{ telegram_link }}" data-contact-email="{{ contact_email }}">
@@ -440,8 +427,9 @@
           <div class="footer-socials" aria-label="Ijtimoiy tarmoqlar">
             {% for social in social_links %}
             {% set social_name = social.name|lower %}
+            {% set icon_platform = 'telegram' if 'telegram' in social_name else 'instagram' if 'instagram' in social_name else 'youtube' if 'youtube' in social_name else '' %}
             <a class="footer-social-link" href="{{ social.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ social.name }}">
-              <span aria-hidden="true">{% if 'telegram' in social_name %}➤{% elif 'youtube' in social_name %}▶{% elif 'tiktok' in social_name %}♫{% elif 'instagram' in social_name %}◎{% else %}{{ social.name[:1]|upper }}{% endif %}</span>
+              <span class="footer-social-icon{% if icon_platform %} is-{{ icon_platform }}{% endif %}" aria-hidden="true">{{ social_icon(social.name) }}</span>
               <strong>{{ social.name }}</strong>
             </a>
             {% else %}
@@ -594,32 +582,86 @@
   </template>
 
   <div class="account-modal-backdrop" id="accountModal" hidden>
-    <section class="account-modal">
-      <button class="account-modal-close" id="closeAccountModal" type="button">×</button>
-      <div class="account-modal-body">
-        <section class="account-tab" id="favoritesTab" hidden><h2>Sevimlilar</h2><div class="account-grid" id="favoritesGrid"></div></section>
-        <section class="account-tab" id="historyTab" hidden><h2>Ko'rishlar tarixi</h2><div class="account-grid" id="historyGrid"></div></section>
-        <section class="account-tab" id="settingsTab" hidden>
-          <h2>Profil sozlamalari</h2>
-          <div class="account-security">
-            <div><span>ID raqam</span><strong id="settingsPublicId">—</strong></div>
-            <div><span>Kirish usuli</span><strong id="settingsProvider">—</strong></div>
+    <section class="account-modal" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+      <header class="account-modal-header">
+        <div>
+          <span class="account-modal-eyebrow">HISOB BOSHQARUVI</span>
+          <h1 id="accountModalTitle">Profil sozlamalari</h1>
+        </div>
+        <button class="account-modal-close" id="closeAccountModal" type="button" aria-label="Profil sozlamalarini yopish">×</button>
+      </header>
+      <div class="account-modal-layout">
+        <aside class="account-sidebar">
+          <div class="account-sidebar-profile">
+            <div class="account-sidebar-avatar" id="accountSidebarAvatar">H</div>
+            <div class="account-sidebar-identity">
+              <strong id="accountSidebarName">Husanboy</strong>
+              <span>ID: <b id="settingsPublicId">—</b></span>
+              <span id="settingsProvider">ID orqali</span>
+            </div>
           </div>
-          <button class="account-save" id="linkTelegramBot" type="button">Telegram botni bog‘lash</button>
-          <p id="telegramBotLinkStatus" role="status"></p>
-          <div id="currentPasswordField">
-            <label for="currentAccountPassword">Eski parol</label>
-            <input id="currentAccountPassword" type="password" autocomplete="current-password" maxlength="64" placeholder="Amaldagi parol">
+          <nav class="account-nav" aria-label="Profil bo‘limlari">
+            <button type="button" data-account-tab="settings" class="active" aria-current="page"><span aria-hidden="true">◉</span>Profil</button>
+            <button type="button" data-account-tab="password"><span aria-hidden="true">⌑</span>Parol</button>
+            <button type="button" data-account-tab="security"><span aria-hidden="true">◇</span>Xavfsizlik</button>
+            <button type="button" data-account-tab="favorites"><span aria-hidden="true">♡</span>Sevimlilar</button>
+            <button type="button" data-account-tab="history"><span aria-hidden="true">◷</span>Ko‘rishlar tarixi</button>
+          </nav>
+          <div class="account-session-card">
+            <span class="account-session-dot" aria-hidden="true"></span>
+            <div><strong>Faol sessiya</strong><small>Ushbu qurilmada</small></div>
           </div>
-          <label for="newAccountPassword">Yangi parol</label><input id="newAccountPassword" type="password" autocomplete="new-password" minlength="4" maxlength="64" placeholder="Kamida 4 ta belgi">
-          <button class="account-save" id="changeAccountPassword" type="button">Parolni yangilash</button>
-          <h3>Xavfsizlik</h3>
-          <div class="security-row"><span>Bu qurilma</span><strong>Faol sessiya</strong></div>
-          <div class="security-row"><span>Parol himoyasi</span><strong>Yoniq</strong></div>
-          <label>Profil nomi</label><input id="profileNameInput" maxlength="40">
-          <label>Profil rasmi</label><input id="profileAvatarInput" type="file" accept="image/jpeg,image/png,image/webp">
-          <button class="account-save" id="saveProfileSettings" type="button">Saqlash</button>
-        </section>
+        </aside>
+        <main class="account-modal-body">
+          <section class="account-tab" id="favoritesTab" hidden>
+            <h2>Sevimlilar</h2>
+            <div class="account-grid" id="favoritesGrid"></div>
+          </section>
+          <section class="account-tab" id="historyTab" hidden>
+            <h2>Ko‘rishlar tarixi</h2>
+            <div class="account-grid" id="historyGrid"></div>
+          </section>
+          <section class="account-tab" id="settingsTab" hidden>
+            <h2>Profil sozlamalari</h2>
+            <p class="account-tab-description">Profil ma’lumotlari va rasmingizni boshqaring.</p>
+            <div class="account-form-card">
+              <label for="profileNameInput">Profil nomi</label>
+              <input id="profileNameInput" maxlength="40" autocomplete="name" placeholder="Ismingiz">
+              <label>Profil rasmi</label>
+              <div class="account-avatar-upload-row">
+                <div class="account-avatar-preview" id="profileAvatarPreview" aria-hidden="true">H</div>
+                <div class="account-avatar-upload-copy">
+                  <input id="profileAvatarInput" class="account-file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profileAvatarHelp">
+                  <label class="account-avatar-upload" for="profileAvatarInput">Rasm yuklash uchun bosing</label>
+                  <small id="profileAvatarHelp">JPG, PNG yoki WEBP · 5 MB gacha</small>
+                  <small id="profileAvatarFileName" aria-live="polite">Google profilingizdagi rasm ishlatiladi</small>
+                </div>
+              </div>
+              <p class="account-form-status" id="profileSettingsStatus" role="status" aria-live="polite"></p>
+              <button class="account-save" id="saveProfileSettings" type="button">Saqlash</button>
+            </div>
+          </section>
+          <section class="account-tab" id="passwordTab" hidden>
+            <h2>Parol</h2>
+            <p class="account-tab-description">Hisobingizni himoya qilish uchun parol o‘rnating yoki yangilang.</p>
+            <div id="currentPasswordField">
+              <label for="currentAccountPassword">Eski parol</label>
+              <input id="currentAccountPassword" type="password" autocomplete="current-password" maxlength="64" placeholder="Amaldagi parol">
+            </div>
+            <label for="newAccountPassword">Yangi parol</label>
+            <input id="newAccountPassword" type="password" autocomplete="new-password" minlength="4" maxlength="64" placeholder="Kamida 4 ta belgi">
+            <button class="account-save" id="changeAccountPassword" type="button">Parolni yangilash</button>
+          </section>
+          <section class="account-tab" id="securityTab" hidden>
+            <h3>Xavfsizlik</h3>
+            <p class="account-tab-description">Kirish usuli va hisobingiz himoyasi.</p>
+            <div class="account-security-list">
+              <div class="security-row"><span>Kirish usuli</span><strong id="securityProvider">—</strong></div>
+              <div class="security-row"><span>Parol himoyasi</span><strong id="securityPasswordStatus">—</strong></div>
+              <div class="security-row"><span>Bu qurilma</span><strong class="account-security-active">Faol sessiya</strong></div>
+            </div>
+          </section>
+        </main>
       </div>
     </section>
   </div>
@@ -663,6 +705,21 @@
         <button class="auth-primary" id="createIdAccount">Hisob yaratish</button>
       </div>
     </div>
+  </div>
+
+  <div class="account-created-backdrop" id="accountCreatedModal" hidden>
+    <section class="account-created-card" role="dialog" aria-modal="true" aria-labelledby="accountCreatedTitle">
+      <div class="account-created-panel">
+        <div class="account-created-check" aria-hidden="true">✓</div>
+        <h2 id="accountCreatedTitle">Hisob yaratildi</h2>
+        <p>ID va parolingizni saqlab qo‘ying</p>
+        <div class="account-created-id" id="accountCreatedId" aria-label="Hisob ID raqami"></div>
+        <div class="account-created-actions">
+          <button type="button" id="copyCreatedId">Nusxa olish</button>
+          <button type="button" id="closeCreatedModal">Tushundim</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <div class="player-backdrop" id="playerModal" hidden>
@@ -726,6 +783,10 @@
         <div id="watchEpisodes" class="watch-episode-list"></div>
         <p class="watch-episodes-message" id="watchEpisodesMessage" role="status"></p>
       </aside>
+      <section class="watch-genre-collection-section" id="watchGenreCollectionSection" hidden>
+        <h3><span aria-hidden="true">☷</span> Shu kino kolleksiyalarda</h3>
+        <div id="watchGenreCollections" class="genre-collection-pills"></div>
+      </section>
       <section class="watch-similar-section" id="watchSimilarSection">
         <div class="watch-similar-heading">
           <div class="watch-similar-heading-copy">

@@ -1,0 +1,117 @@
+<div class="video-manager" id="allVideosManager">
+  <div class="video-manager-toolbar">
+    <label class="video-search">
+      <span class="sr-only">Video nomini qidiring</span>
+      <input id="videoSearch" type="search" placeholder="Video nomini qidiring..." autocomplete="off">
+    </label>
+    <button type="button" class="red-button open-content video-add-button" data-type="movie">＋ Qo‘shish</button>
+    <div class="video-filter-list" role="group" aria-label="Video turini filtrlash">
+      <button type="button" class="video-filter-button active" data-video-filter="all" aria-pressed="true">Hammasi</button>
+      <button type="button" class="video-filter-button" data-video-filter="movie" aria-pressed="false">Kino</button>
+      <button type="button" class="video-filter-button" data-video-filter="serial" aria-pressed="false">Serial</button>
+      <button type="button" class="video-filter-button" data-video-filter="anime" aria-pressed="false">Anime</button>
+      <button type="button" class="video-filter-button" data-video-filter="episode" aria-pressed="false">Qism</button>
+      <button type="button" class="video-filter-button" data-video-filter="inactive" aria-pressed="false">Nofaol</button>
+    </div>
+  </div>
+
+  <div class="video-list" id="allVideosList">
+    {% for item in content if item.type in ['movie', 'serial', 'anime'] %}
+    <article
+      class="video-list-row"
+      data-video-row
+      data-content-row
+      data-id="{{ item.id }}"
+      data-type="{{ item.type }}"
+      data-video-kind="{{ item.type }}"
+      data-display-type="{{ {'movie': 'Kino', 'serial': 'Serial', 'anime': 'Anime'}.get(item.type, item.type) }}"
+      data-active="{{ item.active }}"
+      data-title="{{ item.title }}"
+      data-year="{{ item.year or '' }}"
+      data-genre="{{ item.genre or '' }}"
+      data-summary="{{ item.summary or '' }}"
+      data-language="{{ item.language or '' }}"
+      data-poster="{{ item.poster or '' }}"
+      data-video="{{ item.video_url or '' }}"
+      data-quality="{{ item.quality or '' }}"
+      data-sort="{{ item.sort_order or 0 }}"
+      data-min-age="{{ item.min_age or 0 }}"
+      data-original-title="{{ item.original_title or '' }}"
+      data-russian-title="{{ item.russian_title or '' }}"
+      data-country="{{ item.country or '' }}"
+      data-release-date="{{ item.release_date or '' }}"
+      data-world-premiere="{{ item.world_premiere or '' }}"
+      data-duration="{{ item.duration or '' }}"
+      data-kp-rating="{{ item.kp_rating or '' }}"
+      data-imdb-rating="{{ item.imdb_rating or '' }}"
+      data-director="{{ item.director or '' }}"
+      data-writer="{{ item.writer or '' }}"
+      data-producer="{{ item.producer or '' }}"
+      data-operator="{{ item.operator or '' }}"
+      data-editor="{{ item.editor or '' }}"
+      data-cast="{{ item.cast or '' }}"
+      data-screenshots="{{ item.screenshots or '' }}"
+      data-backdrop="{{ item.backdrop or '' }}"
+      data-download-url="{{ item.download_url or '' }}"
+      data-telegram-download-url="{{ item.telegram_download_url or '' }}"
+      data-google-play-url="{{ item.google_play_url or '' }}"
+      data-app-store-url="{{ item.app_store_url or '' }}"
+      data-search="{{ item.title }} {{ item.type }} {{ item.year or '' }} {{ item.genre or '' }} {{ item.language or '' }}">
+      <input class="video-list-checkbox" type="checkbox" aria-label="{{ item.title }} tanlash">
+      {% if item.poster %}
+      <img class="video-list-poster" src="{{ item.poster }}" alt="" loading="lazy" decoding="async">
+      {% else %}
+      <span class="video-list-poster-fallback">{{ item.title[:1] }}</span>
+      {% endif %}
+      <div class="video-list-info">
+        <b>{{ item.title }}</b>
+        <small>{{ {'movie': 'Kino', 'serial': 'Serial', 'anime': 'Anime'}.get(item.type, item.type) }} · {{ item.min_age or 0 }}+ · {{ item.quality or 'HD' }}</small>
+      </div>
+      <span class="video-list-status {{ 'is-active' if item.active else 'is-inactive' }}">{{ 'Faol' if item.active else 'Nofaol' }}</span>
+      <div class="video-list-actions">
+        <button type="button" class="video-edit-button row-edit" data-id="{{ item.id }}">Tahrir</button>
+        <button type="button" class="video-delete-button row-delete" data-id="{{ item.id }}">O‘chir</button>
+      </div>
+    </article>
+    {% endfor %}
+
+    {% for episode in episodes %}
+    <article
+      class="video-list-row"
+      data-video-row
+      data-episode-row
+      data-id="{{ episode.id }}"
+      data-episode-id="{{ episode.id }}"
+      data-content-id="{{ episode.content_id }}"
+      data-content-title="{{ episode.content_title or '' }}"
+      data-content-type="{{ episode.content_type or '' }}"
+      data-video-kind="episode"
+      data-display-type="Qism"
+      data-active="{{ episode.content_active or 0 }}"
+      data-title="{{ episode.title }}"
+      data-season="{{ episode.season or 1 }}"
+      data-episode-number="{{ episode.episode_number or 1 }}"
+      data-video="{{ episode.video_url or '' }}"
+      data-sort="{{ episode.sort_order or 0 }}"
+      data-poster="{{ episode.content_poster or '' }}"
+      data-search="{{ episode.content_title or '' }} {{ episode.title }} {{ episode.season or 1 }} {{ episode.episode_number or 1 }} qism">
+      <input class="video-list-checkbox" type="checkbox" aria-label="{{ episode.content_title or 'Kontent' }} {{ episode.title }} tanlash">
+      {% if episode.content_poster %}
+      <img class="video-list-poster" src="{{ episode.content_poster }}" alt="" loading="lazy" decoding="async">
+      {% else %}
+      <span class="video-list-poster-fallback">{{ (episode.content_title or episode.title)[:1] }}</span>
+      {% endif %}
+      <div class="video-list-info">
+        <b>{{ episode.content_title or 'Kontent' }} — {{ episode.title }}</b>
+        <small>Qism · {{ episode.season or 1 }}-mavsum · {{ episode.episode_number or 1 }}-qism · {{ episode.content_quality or 'HD' }}</small>
+      </div>
+      <span class="video-list-status {{ 'is-active' if episode.content_active else 'is-inactive' }}">{{ 'Faol' if episode.content_active else 'Nofaol' }}</span>
+      <div class="video-list-actions">
+        <button type="button" class="video-edit-button episode-edit" data-id="{{ episode.id }}">Tahrir</button>
+        <button type="button" class="video-delete-button episode-delete" data-id="{{ episode.id }}">O‘chir</button>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="video-list-empty" id="videoListEmpty" hidden></p>
+</div>

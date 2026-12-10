@@ -4,24 +4,23 @@ import uuid
 import base64
 import os
 import re
-import ipaddress
-import socket
 import hashlib
 import secrets
 import hmac
 import smtplib
+import subprocess
 import time
 from contextlib import contextmanager
-from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from werkzeug.utils import secure_filename
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urljoin, urlparse
+from urllib.parse import quote, urlencode, urlparse
 from datetime import datetime, timedelta
 
+import imageio_ffmpeg
 import jwt
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
@@ -53,8 +52,20 @@ if IS_PRODUCTION:
             "Production FLASK_SECRET_KEY must be a non-placeholder value of at least 32 characters."
         )
 
+PROJECT_ROOT = Path(__file__).resolve().parent
+MEDIA_UPLOAD_DIR = Path(
+    os.environ.get("MEDIA_UPLOAD_DIR")
+    or PROJECT_ROOT / "static" / "uploads" / "content"
+).expanduser()
+if not MEDIA_UPLOAD_DIR.is_absolute():
+    MEDIA_UPLOAD_DIR = PROJECT_ROOT / MEDIA_UPLOAD_DIR
+MAX_VIDEO_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
+MAX_POSTER_UPLOAD_BYTES = 10 * 1024 * 1024
+
 app = Flask(__name__)
 app.secret_key = FLASK_SECRET_KEY or "local-development-secret-change-before-deploy"
+app.config["TEMPLATES_AUTO_RELOAD"] = not IS_PRODUCTION
+app.config["MAX_CONTENT_LENGTH"] = MAX_VIDEO_UPLOAD_BYTES + MAX_POSTER_UPLOAD_BYTES + 1024 * 1024
 SETTINGS_FILE = Path(__file__).resolve().parent / "admin_settings.json"
 OFFICIAL_CATALOG_FILE = Path(__file__).resolve().parent / "official_youtube_catalog.json"
 if not SETTINGS_FILE.exists():
@@ -99,6 +110,13 @@ def parse_social_links(value):
     return links
 
 
+SOCIAL_PLATFORM_FIELDS = (
+    ("telegram_url", "Telegram"),
+    ("instagram_url", "Instagram"),
+    ("youtube_url", "YouTube"),
+)
+
+
 def configured_social_links(settings):
     configured = settings.get("social_links", [])
     if not isinstance(configured, list):
@@ -112,6 +130,104 @@ def configured_social_links(settings):
         except ValueError:
             continue
     return links
+
+
+def social_links_for_admin(settings):
+    links = configured_social_links(settings)
+    platform_urls = {name.casefold(): "" for _, name in SOCIAL_PLATFORM_FIELDS}
+    other_links = []
+    for item in links:
+        name = item["name"].casefold()
+        if name in platform_urls and not platform_urls[name]:
+            platform_urls[name] = item["url"]
+        elif name not in platform_urls:
+            other_links.append(item)
+    return platform_urls, other_links
+
+
+def save_admin_media_upload(upload, media_type):
+    if not upload or not upload.filename:
+        return ""
+
+    extensions = {
+        "video": {".mp4", ".webm", ".ts"},
+        "poster": {".jpg", ".jpeg", ".png", ".webp", ".avif"},
+    }
+    limits = {
+        "video": MAX_VIDEO_UPLOAD_BYTES,
+        "poster": MAX_POSTER_UPLOAD_BYTES,
+    }
+    extension = Path(secure_filename(upload.filename)).suffix.lower()
+    if extension not in extensions[media_type]:
+        allowed = ", ".join(sorted(extensions[media_type]))
+        raise ValueError(f"Fayl formati noto‘g‘ri. Ruxsat etilgan formatlar: {allowed}")
+
+    upload.stream.seek(0, os.SEEK_END)
+    size = upload.stream.tell()
+    upload.stream.seek(0)
+    if size > limits[media_type]:
+        max_size = "4 GB" if media_type == "video" else "10 MB"
+        raise ValueError(f"{'Video' if media_type == 'video' else 'Poster'} fayli {max_size} dan oshmasligi kerak.")
+    if size == 0:
+        raise ValueError("Yuklanayotgan fayl bo‘sh.")
+
+    MEDIA_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{uuid.uuid4().hex}{extension}"
+    target = MEDIA_UPLOAD_DIR / filename
+    upload.save(target)
+    if media_type == "video":
+        with target.open("rb") as stream:
+            header = stream.read(564)
+        sync_offset = next(
+            (
+                offset
+                for stride, offset in ((188, 0), (192, 4))
+                if len(header) >= offset + stride * 2 + 1
+                and header[offset] == 0x47
+                and header[offset + stride] == 0x47
+                and header[offset + stride * 2] == 0x47
+            ),
+            None,
+        )
+        if sync_offset is not None:
+            normalized = target.with_name(f"{target.stem}.normalized.mp4")
+            mp4_target = target.with_suffix(".mp4")
+            try:
+                subprocess.run(
+                    [
+                        imageio_ffmpeg.get_ffmpeg_exe(),
+                        "-y",
+                        "-v",
+                        "error",
+                        "-i",
+                        str(target),
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "0:a?",
+                        "-c",
+                        "copy",
+                        "-movflags",
+                        "+faststart",
+                        str(normalized),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                os.replace(normalized, mp4_target)
+                if mp4_target != target:
+                    target.unlink()
+                target = mp4_target
+                filename = target.name
+            except (OSError, subprocess.CalledProcessError) as error:
+                target.unlink(missing_ok=True)
+                normalized.unlink(missing_ok=True)
+                raise ValueError(
+                    "Video MPEG-TS formatida ekan va MP4 ga o‘tkazib bo‘lmadi. "
+                    "Iltimos, MP4 yoki WebM formatidagi videoni yuklang."
+                ) from error
+    return f"/media/{filename}"
 
 
 def hash_password(password):
@@ -137,22 +253,6 @@ def create_unique_public_id(db):
 
 DB_FILE = Path(__file__).resolve().parent / "zenvio.db"
 
-CHANNEL_LANGUAGE_LABELS = {
-    "uz": "O'zbek",
-    "tr": "Turk",
-    "en": "Ingliz",
-    "ru": "Rus",
-    "ko": "Koreys",
-    "kk": "Qozoq",
-}
-CHANNEL_LANGUAGE_FILES = {
-    "uz": "uzb",
-    "tr": "tur",
-    "ko": "kor",
-    "en": "eng",
-    "ru": "rus",
-    "kk": "kaz",
-}
 MOVIE_LANGUAGE_LABELS = {
     "tr": "Turkcha",
     "uz": "O‘zbekcha",
@@ -185,21 +285,6 @@ def movie_language_code(value):
     return ""
 
 
-def channel_language_code(value):
-    language = str(value or "").casefold()
-    if re.search(r"\b(kazakh|qazaq|qozoq|kaz|kk)\b", language) or "қазақ" in language:
-        return "kk"
-    if re.search(r"\b(turk|turkcha|turkish|tur|tr)\b", language) or "türk" in language:
-        return "tr"
-    if re.search(r"\b(kore|koreys|korean|ko)\b", language) or "한국" in language:
-        return "ko"
-    if re.search(r"\b(ingliz|english|eng|en)\b", language):
-        return "en"
-    if re.search(r"\b(rus|russian|ru)\b", language) or "рус" in language:
-        return "ru"
-    return "uz"
-
-
 @contextmanager
 def get_db():
     connection = sqlite3.connect(DB_FILE)
@@ -213,6 +298,27 @@ def get_db():
         connection.commit()
     finally:
         connection.close()
+
+
+def purge_live_tv_content(db):
+    tv_content_ids = "SELECT id FROM content WHERE type='tv'"
+    db.execute(
+        f"DELETE FROM comments WHERE content_id IN ({tv_content_ids}) OR video_id IN ({tv_content_ids})"
+    )
+    db.execute(f"DELETE FROM video_reactions WHERE video_id IN ({tv_content_ids})")
+    db.execute(f"DELETE FROM content_ratings WHERE content_id IN ({tv_content_ids})")
+    db.execute(f"DELETE FROM favorites WHERE content_id IN ({tv_content_ids})")
+    db.execute(f"DELETE FROM episodes WHERE content_id IN ({tv_content_ids})")
+    db.execute(f"DELETE FROM shorts WHERE content_id IN ({tv_content_ids})")
+    db.execute(
+        f"""DELETE FROM views
+            WHERE content_id IN ({tv_content_ids}) OR COALESCE(channel_name,'')<>''"""
+    )
+    db.execute(
+        f"""DELETE FROM watch_history
+            WHERE content_id IN ({tv_content_ids}) OR COALESCE(channel_name,'')<>''"""
+    )
+    db.execute("DELETE FROM content WHERE type='tv'")
 
 
 def init_db():
@@ -245,6 +351,7 @@ def init_db():
                 language TEXT DEFAULT '',
                 poster TEXT,
                 video_url TEXT,
+                premium INTEGER NOT NULL DEFAULT 0,
                 quality TEXT DEFAULT '4K',
                 active INTEGER DEFAULT 1,
                 sort_order INTEGER DEFAULT 0,
@@ -417,6 +524,7 @@ def init_db():
             "app_store_url": "TEXT NOT NULL DEFAULT ''",
             "kp_rating": "TEXT NOT NULL DEFAULT ''",
             "imdb_rating": "TEXT NOT NULL DEFAULT ''",
+            "premium": "INTEGER NOT NULL DEFAULT 0",
         }.items():
             if column not in content_columns:
                 db.execute(f"ALTER TABLE content ADD COLUMN {column} {definition}")
@@ -431,18 +539,12 @@ def init_db():
         if "video_id" not in comment_columns:
             db.execute("ALTER TABLE comments ADD COLUMN video_id TEXT DEFAULT ''")
         db.execute("UPDATE comments SET video_id=content_id WHERE video_id='' OR video_id IS NULL")
-        for item in db.execute(
-            "SELECT id,genre FROM content WHERE type='tv' AND (language IS NULL OR language='')"
-        ).fetchall():
-            db.execute(
-                "UPDATE content SET language=? WHERE id=?",
-                (channel_language_code(item["genre"]), item["id"]),
-            )
-
         reset_marker = Path(__file__).resolve().parent / ".demo-content-reset"
         if not reset_marker.exists():
             db.execute("DELETE FROM content")
             reset_marker.write_text("reset", encoding="utf-8")
+
+        purge_live_tv_content(db)
 
         count = db.execute("SELECT COUNT(*) FROM plans").fetchone()[0]
         if not count:
@@ -590,7 +692,7 @@ def begin_provider_login(provider):
     return state
 
 
-def complete_provider_login(provider, subject, display_name=""):
+def complete_provider_login(provider, subject, display_name="", picture_url=""):
     state_key = {"Google": "google", "iCloud": "apple"}.get(
         provider, provider.casefold()
     )
@@ -599,6 +701,12 @@ def complete_provider_login(provider, subject, display_name=""):
         provider, subject, display_name, link_account_id=link_account_id
     )
     account_id = account["id"]
+    if picture_url and not account["avatar"]:
+        with get_db() as db:
+            db.execute(
+                "UPDATE accounts SET avatar=? WHERE id=? AND (avatar IS NULL OR avatar='')",
+                (picture_url, account_id),
+            )
     session.clear()
     session["authenticated"] = True
     session["account_id"] = account_id
@@ -608,6 +716,22 @@ def complete_provider_login(provider, subject, display_name=""):
 def provider_error(code):
     session["auth_error"] = code
     return redirect(url_for("home"))
+
+
+def google_profile_picture_url(value):
+    picture_url = str(value or "").strip()
+    parsed = urlparse(picture_url)
+    hostname = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not parsed.path
+        or not (
+            hostname == "googleusercontent.com"
+            or hostname.endswith(".googleusercontent.com")
+        )
+    ):
+        return ""
+    return picture_url[:2048]
 
 
 def post_form_json(url, data):
@@ -687,17 +811,6 @@ def sitemap():
     )
 
 
-def assign_catalog_codes(items):
-    used_codes = set()
-    for item in sorted(items, key=lambda value: str(value["id"])):
-        digest = hashlib.sha256(str(item["id"]).encode("utf-8")).hexdigest()
-        code = 10000 + int(digest[:12], 16) % 90000
-        while code in used_codes:
-            code = 10000 + ((code - 10000 + 1) % 90000)
-        used_codes.add(code)
-        item["catalog_code"] = str(code)
-
-
 @app.get("/")
 def home():
     settings = get_settings()
@@ -770,7 +883,6 @@ def home():
         if not movie_language_code(item.get("language") or item.get("genre"))
     ]
     catalog_items = movies + serials + anime
-    assign_catalog_codes(catalog_items)
     for item in catalog_items:
         views = view_counts.get(item["id"], {})
         rating = rating_counts.get(item["id"], {})
@@ -847,18 +959,14 @@ def admin():
     settings = get_settings()
     with get_db() as db:
         content = [dict(row) for row in db.execute(
-            "SELECT * FROM content WHERE type!='tv' ORDER BY type,sort_order,title"
+            "SELECT * FROM content ORDER BY type,sort_order,title"
         ).fetchall()]
         premiere_ids = settings.get("featured_content_ids", [])
-        plans = [dict(row) for row in db.execute("SELECT * FROM plans ORDER BY days").fetchall()]
-        payments = [dict(row) for row in db.execute(
-            """SELECT p.*, a.public_id AS account_public_id, a.display_name AS account_name
-               FROM payments p LEFT JOIN accounts a ON a.id=p.account_id
-               ORDER BY p.created_at DESC"""
-        ).fetchall()]
-        accounts = [dict(row) for row in db.execute("SELECT * FROM accounts ORDER BY created_at DESC").fetchall()]
         episode_rows = [dict(row) for row in db.execute(
-            """SELECT e.*, c.title AS content_title FROM episodes e
+            """SELECT e.*, c.title AS content_title, c.type AS content_type,
+                      c.active AS content_active, c.poster AS content_poster,
+                      c.min_age AS content_min_age, c.quality AS content_quality
+               FROM episodes e
                LEFT JOIN content c ON c.id=e.content_id
                ORDER BY e.season,e.episode_number"""
         ).fetchall()]
@@ -879,22 +987,19 @@ def admin():
             "movies": db.execute("SELECT COUNT(*) FROM content WHERE type='movie' AND active=1").fetchone()[0],
             "serials": db.execute("SELECT COUNT(*) FROM content WHERE type='serial' AND active=1").fetchone()[0],
             "anime": db.execute("SELECT COUNT(*) FROM content WHERE type='anime' AND active=1").fetchone()[0],
-            "tv": db.execute("SELECT COUNT(*) FROM content WHERE type='tv' AND active=1").fetchone()[0],
-            "users": db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0],
-            "paid_users": db.execute("SELECT COUNT(*) FROM accounts WHERE subscription_status='paid'").fetchone()[0],
             "views": db.execute("SELECT COUNT(*) FROM views").fetchone()[0],
-            "payments": db.execute("SELECT COUNT(*) FROM payments").fetchone()[0],
             "comments": db.execute("SELECT COUNT(*) FROM comments").fetchone()[0],
         }
         top_views = [dict(row) for row in db.execute(
-            """SELECT COALESCE(c.title,v.channel_name,'Nomalum') AS name, COUNT(*) AS total
+            """SELECT COALESCE(c.title,'Nomalum') AS name, COUNT(*) AS total
                FROM views v LEFT JOIN content c ON c.id=v.content_id
+               WHERE c.id IS NOT NULL AND c.type IN ('movie','serial','anime')
                GROUP BY name ORDER BY total DESC LIMIT 10"""
         ).fetchall()]
         least_views = [dict(row) for row in db.execute(
-            """SELECT COALESCE(c.title,v.channel_name,'Nomalum') AS name, COUNT(*) AS total
+            """SELECT COALESCE(c.title,'Nomalum') AS name, COUNT(*) AS total
                FROM views v LEFT JOIN content c ON c.id=v.content_id
-               WHERE COALESCE(c.title,v.channel_name,'') != ''
+               WHERE c.id IS NOT NULL AND c.type IN ('movie','serial','anime')
                GROUP BY name ORDER BY total ASC LIMIT 10"""
         ).fetchall()]
         daily_views = [dict(row) for row in db.execute(
@@ -906,25 +1011,8 @@ def admin():
             ((datetime.utcnow() - timedelta(days=6)).isoformat(),),
         ).fetchall()]
 
-        language_views = []
-        for code, label in CHANNEL_LANGUAGE_LABELS.items():
-            language_count = db.execute(
-                """SELECT COUNT(*) FROM views v
-                   JOIN content c ON c.id=v.content_id
-                   WHERE c.type='tv' AND c.language=?""",
-                (code,),
-            ).fetchone()[0]
-            if language_count == 0:
-                language_count = db.execute(
-                    """SELECT COUNT(*) FROM views v
-                       JOIN content c ON c.id=v.content_id
-                       WHERE c.type='tv' AND c.genre LIKE ?""",
-                    (f"%{label}%",),
-                ).fetchone()[0]
-            language_views.append({"code": code, "label": label, "total": language_count})
-
         catalog_language_stats = []
-        for code, label in CHANNEL_LANGUAGE_LABELS.items():
+        for code, label in MOVIE_LANGUAGE_LABELS.items():
             counts = {}
             for content_type in ("movie", "serial", "anime"):
                 count = db.execute(
@@ -938,17 +1026,43 @@ def admin():
 
         analytics = {
             "daily_views": daily_views,
-            "language_views": language_views,
             "top_views": top_views,
             "least_views": least_views,
             "catalog_language_stats": catalog_language_stats,
         }
+    movie_sections = [
+        {
+            "code": code,
+            "label": MOVIE_LANGUAGE_LABELS[code],
+            "items": [
+                item for item in content
+                if item["type"] == "movie"
+                and movie_language_code(item.get("language") or item.get("genre")) == code
+            ],
+        }
+        for code in ("tr", "kk", "uz", "en", "ru")
+    ]
+    movie_sections.append({
+        "code": "other",
+        "label": "Boshqa / til belgilanmagan",
+        "items": [
+            item for item in content
+            if item["type"] == "movie"
+            and not movie_language_code(item.get("language") or item.get("genre"))
+        ],
+    })
+    social_urls, other_social_links = social_links_for_admin(settings)
     return render_template(
         "admin.html",
         settings=settings,
-        catalog=[item for item in content if item["type"] == "movie"],
+        movie_sections=movie_sections,
         anime=[item for item in content if item["type"] == "anime"],
         serials=[item for item in content if item["type"] == "serial"],
+        uploaded_video_items=[
+            item for item in content
+            if item["type"] in ("movie", "serial", "anime")
+            and str(item.get("video_url") or "").startswith("/media/")
+        ],
         premiere_items=sorted(
             [item for item in content if item["type"] in ("movie", "serial", "anime") and item["active"]],
             key=lambda item: (item.get("year") or "", item.get("title") or ""),
@@ -956,15 +1070,13 @@ def admin():
         ),
         premiere_ids=premiere_ids,
         content=content,
-        plans=plans,
-        payments=payments,
-        accounts=accounts,
         episodes=episode_rows,
         shorts=short_rows,
         comments=comment_rows,
         contact_requests=contact_rows,
+        social_urls=social_urls,
         social_links_text="\n".join(
-            f"{item['name']} | {item['url']}" for item in configured_social_links(settings)
+            f"{item['name']} | {item['url']}" for item in other_social_links
         ),
         stats=stats,
         top_views=top_views,
@@ -1187,7 +1299,6 @@ def admin_settings():
             settings["carousel_interval_seconds"] = max(2, min(3600, int(data.get("carousel_interval_seconds", 2) or 2)))
         except (TypeError, ValueError):
             settings["carousel_interval_seconds"] = 2
-    settings["free_uzbek_channels"] = str(data.get("free_uzbek_channels", "true")).lower() in ("true", "1", "on")
     save_settings(settings)
     with get_db() as db:
         premium_fields = {
@@ -1212,10 +1323,41 @@ def admin_footer_settings():
     if not session.get("admin_authenticated"):
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     data = request.get_json(silent=True) or request.form
-    try:
-        social_links = parse_social_links(data.get("social_links", ""))
-    except ValueError as error:
-        return jsonify({"ok": False, "error": str(error)}), 400
+    settings = get_settings()
+    existing_links = configured_social_links(settings)
+    platform_urls = {
+        item["name"].casefold(): item["url"]
+        for item in existing_links
+        if item["name"].casefold() in {name.casefold() for _, name in SOCIAL_PLATFORM_FIELDS}
+    }
+    if any(field in data for field, _ in SOCIAL_PLATFORM_FIELDS) or "other_social_links" in data:
+        links_to_save = []
+        for field, name in SOCIAL_PLATFORM_FIELDS:
+            url = str(data.get(field, platform_urls.get(name.casefold(), ""))).strip()
+            if url:
+                links_to_save.append(f"{name} | {url}")
+        if "other_social_links" in data:
+            links_to_save.extend(str(data.get("other_social_links", "")).splitlines())
+        else:
+            links_to_save.extend(
+                f"{item['name']} | {item['url']}"
+                for item in existing_links
+                if item["name"].casefold() not in {
+                    platform.casefold() for _, platform in SOCIAL_PLATFORM_FIELDS
+                }
+            )
+        try:
+            social_links = parse_social_links("\n".join(links_to_save))
+        except ValueError as error:
+            return jsonify({"ok": False, "error": str(error)}), 400
+    elif "social_links" in data:
+        try:
+            social_links = parse_social_links(data.get("social_links", ""))
+        except ValueError as error:
+            return jsonify({"ok": False, "error": str(error)}), 400
+    else:
+        social_links = existing_links
+
     contact_email = str(data.get("contact_email", "")).strip()
     if contact_email and (
         len(contact_email) > 254
@@ -1223,7 +1365,6 @@ def admin_footer_settings():
     ):
         return jsonify({"ok": False, "error": "Murojaat email manzili noto‘g‘ri."}), 400
 
-    settings = get_settings()
     settings["social_links"] = social_links
     settings["contact_email"] = contact_email
     save_settings(settings)
@@ -1369,7 +1510,12 @@ def google_callback():
     subject = str(user.get("sub", "")).strip()
     if not subject:
         return provider_error("provider_auth_failed")
-    complete_provider_login("Google", subject, str(user.get("name", "")))
+    complete_provider_login(
+        "Google",
+        subject,
+        str(user.get("name", "")),
+        google_profile_picture_url(user.get("picture")),
+    )
     return redirect(url_for("home"))
 
 
@@ -1745,31 +1891,22 @@ def subscription_status():
 def admin_content_save():
     if not session.get("admin_authenticated"):
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-    data = request.get_json(silent=True) or {}
+    data = request.form.to_dict() if request.mimetype == "multipart/form-data" else request.get_json(silent=True) or {}
     content_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
     if not str(data.get("title", "")).strip():
         return jsonify({"ok": False, "error": "Nomi majburiy"}), 400
     content_type = str(data.get("type", "movie")).strip()
+    if content_type not in {"movie", "serial", "anime"}:
+        return jsonify({"ok": False, "error": "Kontent bo‘limi noto‘g‘ri"}), 400
     try:
         min_age = int(data.get("min_age", 0) or 0)
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Yosh toifasini tanlang"}), 400
     if min_age not in (0, 7, 12, 16, 18):
         return jsonify({"ok": False, "error": "Yosh toifasi 0+, 7+, 12+, 16+ yoki 18+ bo‘lishi kerak"}), 400
-    if content_type == "tv":
-        min_age = 0
     genre = str(data.get("genre", "")).strip()
     content_language = ""
-    if content_type == "tv":
-        content_language = str(data.get("tv_language", "")).strip()
-        if content_language not in CHANNEL_LANGUAGE_LABELS:
-            content_language = channel_language_code(genre)
-        genre = str(data.get("tv_group", genre)).strip()
-        if genre.casefold() in {label.casefold() for label in CHANNEL_LANGUAGE_LABELS.values()}:
-            genre = ""
-        if not str(data.get("video_url", "")).strip():
-            return jsonify({"ok": False, "error": "Kanal havolasi majburiy"}), 400
-    elif content_type == "movie":
+    if content_type == "movie":
         content_language = str(data.get("movie_language", "")).strip()
         if content_language not in MOVIE_LANGUAGE_LABELS:
             content_language = ""
@@ -1780,6 +1917,15 @@ def admin_content_save():
     ]
     if len(screenshot_urls) > 15:
         return jsonify({"ok": False, "error": "Ko‘pi bilan 15 ta screenshot URL kiriting"}), 400
+    try:
+        poster_upload = save_admin_media_upload(request.files.get("poster_file"), "poster")
+        video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
+    except ValueError as error:
+        return jsonify({"ok": False, "error": str(error)}), 400
+    if poster_upload:
+        data["poster"] = poster_upload
+    if video_upload:
+        data["video_url"] = video_upload
     details = {
         "original_title": str(data.get("original_title", "")).strip(),
         "russian_title": str(data.get("russian_title", "")).strip(),
@@ -1833,8 +1979,62 @@ def admin_content_save():
             details["download_url"], details["telegram_download_url"], details["google_play_url"], details["app_store_url"],
             details["kp_rating"], details["imdb_rating"],
         ))
-    CHANNEL_CACHE.clear()
     return jsonify({"ok": True, "id": content_id})
+
+
+@app.post("/admin/premium-content")
+def admin_premium_content_save():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("content_ids"), list):
+        return jsonify({"ok": False, "error": "Video tanlovi noto‘g‘ri"}), 400
+
+    content_ids = []
+    for content_id in data["content_ids"]:
+        if not isinstance(content_id, str) or not content_id.strip():
+            return jsonify({"ok": False, "error": "Video tanlovi noto‘g‘ri"}), 400
+        if content_id not in content_ids:
+            content_ids.append(content_id)
+
+    with get_db() as db:
+        uploaded_ids = {
+            row["id"] for row in db.execute("""
+                SELECT id FROM content
+                WHERE type IN ('movie','serial','anime')
+                  AND COALESCE(video_url,'') LIKE '/media/%'
+            """).fetchall()
+        }
+        if not set(content_ids).issubset(uploaded_ids):
+            return jsonify({
+                "ok": False,
+                "error": "Faqat yuklangan video fayllarini tanlash mumkin",
+            }), 400
+        db.execute("""
+            UPDATE content SET premium=0
+            WHERE type IN ('movie','serial','anime')
+              AND COALESCE(video_url,'') LIKE '/media/%'
+        """)
+        db.executemany(
+            """UPDATE content SET premium=1
+               WHERE id=? AND type IN ('movie','serial','anime')
+                 AND COALESCE(video_url,'') LIKE '/media/%'""",
+            [(content_id,) for content_id in content_ids],
+        )
+    return jsonify({"ok": True, "count": len(content_ids)})
+
+
+@app.get("/media/<path:filename>")
+def uploaded_media(filename):
+    return send_from_directory(MEDIA_UPLOAD_DIR, filename)
+
+
+@app.errorhandler(413)
+def request_entity_too_large(_error):
+    return jsonify({
+        "ok": False,
+        "error": "Video fayli 4 GB, poster rasmi esa 10 MB dan oshmasligi kerak.",
+    }), 413
 
 
 @app.post("/admin/content/delete")
@@ -1842,11 +2042,15 @@ def admin_content_delete():
     if not session.get("admin_authenticated"):
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     data = request.get_json(silent=True) or {}
+    content_id = str(data.get("id", "")).strip()
+    if not content_id:
+        return jsonify({"ok": False, "error": "Kontent tanlanmadi"}), 400
     with get_db() as db:
-        content_id = str(data.get("id", ""))
+        db.execute("DELETE FROM episodes WHERE content_id=?", (content_id,))
         db.execute("DELETE FROM shorts WHERE content_id=?", (content_id,))
-        db.execute("DELETE FROM content WHERE id=?", (content_id,))
-    CHANNEL_CACHE.clear()
+        deleted = db.execute("DELETE FROM content WHERE id=?", (content_id,))
+    if deleted.rowcount == 0:
+        return jsonify({"ok": False, "error": "Kontent topilmadi"}), 404
     return jsonify({"ok": True})
 
 
@@ -1926,7 +2130,6 @@ def admin_catalog_import():
             ))
             imported["episodes"] += cursor.rowcount
 
-    CHANNEL_CACHE.clear()
     settings = get_settings()
     settings["catalog_import_completed"] = True
     settings["catalog_import_version"] = 1
@@ -1956,10 +2159,16 @@ def admin_plan_save():
 def admin_episode_save():
     if not session.get("admin_authenticated"):
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-    data = request.get_json(silent=True) or {}
+    data = request.form.to_dict() if request.mimetype == "multipart/form-data" else request.get_json(silent=True) or {}
     episode_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
     if not str(data.get("content_id", "")).strip():
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
+    try:
+        video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
+    except ValueError as error:
+        return jsonify({"ok": False, "error": str(error)}), 400
+    if video_upload:
+        data["video_url"] = video_upload
     with get_db() as db:
         db.execute("""
             INSERT INTO episodes (id,content_id,title,season,episode_number,video_url,sort_order)
@@ -1981,8 +2190,13 @@ def admin_episode_delete():
     if not session.get("admin_authenticated"):
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     data = request.get_json(silent=True) or {}
+    episode_id = str(data.get("id", "")).strip()
+    if not episode_id:
+        return jsonify({"ok": False, "error": "Qism tanlanmadi"}), 400
     with get_db() as db:
-        db.execute("DELETE FROM episodes WHERE id=?", (str(data.get("id", "")),))
+        deleted = db.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
+    if deleted.rowcount == 0:
+        return jsonify({"ok": False, "error": "Qism topilmadi"}), 404
     return jsonify({"ok": True})
 
 
@@ -2050,20 +2264,82 @@ def list_shorts():
 @app.post("/api/view")
 def record_view():
     data = request.get_json(silent=True) or {}
+    content_id = str(data.get("content_id", "")).strip()
+    if not content_id:
+        return jsonify({"ok": False, "error": "Kontent topilmadi"}), 400
+    with get_db() as db:
+        content = db.execute(
+            "SELECT type FROM content WHERE id=?",
+            (content_id,),
+        ).fetchone()
+        if not content or content["type"] not in {"movie", "serial", "anime"}:
+            return jsonify({"ok": False, "error": "Kontent topilmadi"}), 404
+
     account_id = session.get("account_id")
     with get_db() as db:
         db.execute(
-            "INSERT INTO views (id,account_id,content_id,channel_name,viewed_at) VALUES (?,?,?,?,?)",
-            (str(uuid.uuid4()), account_id, str(data.get("content_id", "")).strip(),
-             str(data.get("channel_name", "")).strip(), datetime.utcnow().isoformat()),
+            "INSERT INTO views (id,account_id,content_id,viewed_at) VALUES (?,?,?,?)",
+            (str(uuid.uuid4()), account_id, content_id, datetime.utcnow().isoformat()),
         )
         if account_id:
             db.execute(
-                "INSERT INTO watch_history (id,account_id,content_id,channel_name,viewed_at) VALUES (?,?,?,?,?)",
-                (str(uuid.uuid4()), account_id, str(data.get("content_id", "")).strip(),
-                 str(data.get("channel_name", "")).strip(), datetime.utcnow().isoformat()),
+                "INSERT INTO watch_history (id,account_id,content_id,viewed_at) VALUES (?,?,?,?)",
+                (str(uuid.uuid4()), account_id, content_id, datetime.utcnow().isoformat()),
             )
     return jsonify({"ok": True})
+
+
+@app.post("/api/profile/sync-watch-history")
+def sync_watch_history():
+    if not session.get("authenticated"):
+        return jsonify({"ok": False, "error": "Avval tizimga kiring"}), 401
+    data = request.get_json(silent=True) or {}
+    entries = data.get("history")
+    if not isinstance(entries, list) or len(entries) > 100:
+        return jsonify({"ok": False, "error": "Ko‘rishlar tarixi noto‘g‘ri"}), 400
+
+    normalized_entries = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return jsonify({"ok": False, "error": "Ko‘rishlar tarixi noto‘g‘ri"}), 400
+        content_id = str(entry.get("content_id", "")).strip()
+        viewed_at = str(entry.get("viewed_at", "")).strip()
+        if len(content_id) > 200:
+            return jsonify({"ok": False, "error": "Ko‘rishlar tarixi noto‘g‘ri"}), 400
+        if not content_id:
+            continue
+        try:
+            datetime.fromisoformat(viewed_at.replace("Z", "+00:00"))
+        except ValueError:
+            viewed_at = datetime.utcnow().isoformat()
+        normalized_entries.append((content_id, viewed_at))
+
+    account = get_or_create_account(session.get("provider", ""))
+    imported = 0
+    with get_db() as db:
+        for content_id, viewed_at in normalized_entries:
+            content = db.execute(
+                "SELECT type FROM content WHERE id=?",
+                (content_id,),
+            ).fetchone()
+            if not content or content["type"] not in {"movie", "serial", "anime"}:
+                continue
+            existing = db.execute(
+                """SELECT 1 FROM watch_history
+                   WHERE account_id=? AND COALESCE(content_id,'')=?
+                     AND COALESCE(channel_name,'')='' AND viewed_at=? LIMIT 1""",
+                (account["id"], content_id, viewed_at),
+            ).fetchone()
+            if existing:
+                continue
+            db.execute(
+                """INSERT INTO watch_history
+                   (id,account_id,content_id,viewed_at)
+                   VALUES (?,?,?,?)""",
+                (str(uuid.uuid4()), account["id"], content_id, viewed_at),
+            )
+            imported += 1
+    return jsonify({"ok": True, "imported": imported})
 
 
 @app.post("/api/comments")
@@ -2706,7 +2982,7 @@ def profile_data():
         """, (account_id,)).fetchall()
         history_rows = db.execute("""
             SELECT h.*, c.title,c.type,c.poster,c.genre,c.year,c.video_url
-            FROM watch_history h LEFT JOIN content c ON c.id=h.content_id
+            FROM watch_history h JOIN content c ON c.id=h.content_id
             WHERE h.account_id=? ORDER BY h.viewed_at DESC LIMIT 100
         """, (account_id,)).fetchall()
         transactions = db.execute(
@@ -2805,11 +3081,16 @@ def profile_avatar():
         return jsonify({"ok": False, "error": "Rasm tanlanmadi"}), 400
     if uploaded.mimetype not in ("image/jpeg", "image/png", "image/webp"):
         return jsonify({"ok": False, "error": "JPG, PNG yoki WEBP yuklang"}), 400
+    avatar_data = uploaded.read(5 * 1024 * 1024 + 1)
+    if len(avatar_data) > 5 * 1024 * 1024:
+        return jsonify({"ok": False, "error": "Rasm hajmi 5 MB dan oshmasin"}), 413
+    if not avatar_data:
+        return jsonify({"ok": False, "error": "Rasm fayli bo‘sh"}), 400
     account = get_or_create_account(session.get("provider", ""))
     upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "avatars"
     upload_dir.mkdir(parents=True, exist_ok=True)
     filename = f"{account['id']}_{secure_filename(uploaded.filename)}"
-    upload_dir.joinpath(filename).write_bytes(uploaded.read())
+    upload_dir.joinpath(filename).write_bytes(avatar_data)
     avatar_url = f"/static/uploads/avatars/{quote(filename)}"
     with get_db() as db:
         db.execute("UPDATE accounts SET avatar=? WHERE id=?", (avatar_url, account["id"]))
@@ -2954,527 +3235,6 @@ def payment_approve():
     return jsonify({"ok": True, "status": "paid"})
 
 
-CHANNEL_CACHE = {}
-CHANNEL_CACHE_TTL_SECONDS = 300
-CHANNEL_CATALOG_CACHE = {}
-CHANNEL_CATALOG_CACHE_TTL_SECONDS = 900
-def load_channel_catalog(language):
-    cached = CHANNEL_CATALOG_CACHE.get(language)
-    if cached and time.monotonic() - cached["time"] < CHANNEL_CATALOG_CACHE_TTL_SECONDS:
-        return [dict(channel) for channel in cached["channels"]]
-
-    language_file = CHANNEL_LANGUAGE_FILES[language]
-    with urlopen(
-        f"https://iptv-org.github.io/iptv/languages/{language_file}.m3u",
-        timeout=8,
-    ) as response:
-        playlist = response.read().decode("utf-8", errors="replace")
-
-    channels = []
-    current = None
-    blocked_terms = ("18+", "18 plus", "adult", "xxx", "porn", "bcs", "british crime")
-    for line in playlist.splitlines():
-        line = line.strip()
-        if line.startswith("#EXTINF"):
-            current = {
-                "name": line.rsplit(",", 1)[-1].strip() or "Nomsiz kanal",
-                "logo": "",
-                "group": "",
-            }
-            for key, field in (("tvg-logo=", "logo"), ("group-title=", "group")):
-                marker_index = line.find(key)
-                if marker_index < 0:
-                    continue
-                start = marker_index + len(key)
-                quote = line[start:start + 1]
-                if quote in ("'", '"'):
-                    end = line.find(quote, start + 1)
-                    current[field] = line[start + 1:end] if end >= 0 else ""
-                else:
-                    end = line.find(" ", start)
-                    current[field] = line[start:end if end >= 0 else None]
-        elif line and not line.startswith("#") and current:
-            current["url"] = line
-            name = current["name"].lower()
-            parsed_url = urlparse(line)
-            if (
-                parsed_url.scheme in ("http", "https")
-                and parsed_url.hostname
-                and not any(term in name for term in blocked_terms)
-            ):
-                channels.append(current)
-            current = None
-
-    unique = []
-    seen = set()
-    for channel in channels:
-        key = (channel["name"].casefold(), channel["url"])
-        if key not in seen:
-            seen.add(key)
-            unique.append(channel)
-    CHANNEL_CATALOG_CACHE[language] = {
-        "time": time.monotonic(),
-        "channels": [dict(channel) for channel in unique],
-    }
-    return unique
-
-
-def save_catalog_channel(db, channel, language):
-    existing = db.execute(
-        "SELECT id,genre,language FROM content WHERE type='tv' AND video_url=?",
-        (channel["url"],),
-    ).fetchone()
-    group = str(channel.get("group", "")).strip()
-    if existing:
-        channel_id = existing["id"]
-        db.execute(
-            "UPDATE content SET active=1,genre=?,language=? WHERE id=?",
-            (
-                group or existing["genre"] or "",
-                existing["language"] or language,
-                channel_id,
-            ),
-        )
-        return channel_id, False
-
-    channel_id = str(uuid.uuid4())
-    db.execute(
-        """INSERT INTO content
-           (id,type,title,year,genre,language,poster,video_url,quality,active,sort_order)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-        (
-            channel_id, "tv", channel["name"], "",
-            group, language, str(channel.get("logo", "")).strip(),
-            channel["url"], "HD", 1, 0,
-        ),
-    )
-    return channel_id, True
-
-
-@app.get("/admin/channels/catalog")
-def admin_channel_catalog():
-    if not session.get("admin_authenticated"):
-        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-    language = str(request.args.get("lang", "")).strip().lower()
-    if language not in CHANNEL_LANGUAGE_FILES:
-        return jsonify({"ok": False, "error": "Noto'g'ri kanal tili"}), 400
-    try:
-        catalog = load_channel_catalog(language)
-    except OSError as error:
-        return jsonify({"ok": False, "error": f"Kanal katalogini yuklab bo'lmadi: {error}"}), 502
-
-    with get_db() as db:
-        saved = {
-            row["video_url"]: bool(row["active"])
-            for row in db.execute(
-                "SELECT video_url,active FROM content WHERE type='tv' AND video_url IS NOT NULL"
-            ).fetchall()
-        }
-    for channel in catalog:
-        channel["added"] = saved.get(channel["url"], False)
-        channel["existing"] = channel["url"] in saved
-    return jsonify({"ok": True, "channels": catalog, "count": len(catalog)})
-
-
-@app.post("/admin/channels/import")
-def admin_channel_import():
-    if not session.get("admin_authenticated"):
-        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-    data = request.get_json(silent=True) or {}
-    language = str(data.get("language", "")).strip().lower()
-    if language not in CHANNEL_LANGUAGE_FILES:
-        return jsonify({"ok": False, "error": "Noto'g'ri kanal tili"}), 400
-    try:
-        catalog = load_channel_catalog(language)
-    except OSError as error:
-        return jsonify({"ok": False, "error": f"Kanal katalogini yuklab bo'lmadi: {error}"}), 502
-
-    added = 0
-    with get_db() as db:
-        for channel in catalog:
-            _, was_added = save_catalog_channel(db, channel, language)
-            added += int(was_added)
-    CHANNEL_CACHE.clear()
-    return jsonify({"ok": True, "total": len(catalog), "added": added})
-
-
-@app.post("/admin/channels/import-all")
-def admin_channel_import_all():
-    if not session.get("admin_authenticated"):
-        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-
-    catalogs = {}
-    try:
-        with ThreadPoolExecutor(max_workers=len(CHANNEL_LANGUAGE_FILES)) as executor:
-            futures = {
-                language: executor.submit(load_channel_catalog, language)
-                for language in CHANNEL_LANGUAGE_FILES
-            }
-            for language, future in futures.items():
-                catalogs[language] = future.result()
-    except OSError as error:
-        return jsonify({"ok": False, "error": f"Kanal kataloglarini yuklab bo'lmadi: {error}"}), 502
-
-    added = 0
-    counts = {}
-    with get_db() as db:
-        for language, catalog in catalogs.items():
-            counts[language] = len(catalog)
-            for channel in catalog:
-                _, was_added = save_catalog_channel(db, channel, language)
-                added += int(was_added)
-    CHANNEL_CACHE.clear()
-    return jsonify({"ok": True, "counts": counts, "added": added})
-
-
-@app.post("/admin/channels/add")
-def admin_channel_add():
-    if not session.get("admin_authenticated"):
-        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-    data = request.get_json(silent=True) or {}
-    title = str(data.get("name", "")).strip()
-    video_url = str(data.get("url", "")).strip()
-    language = str(data.get("language", "")).strip().lower()
-    parsed_url = urlparse(video_url)
-    if not title or not video_url:
-        return jsonify({"ok": False, "error": "Kanal nomi va havolasi majburiy"}), 400
-    if language not in CHANNEL_LANGUAGE_LABELS:
-        return jsonify({"ok": False, "error": "Noto'g'ri kanal tili"}), 400
-    if parsed_url.scheme not in ("http", "https") or not parsed_url.hostname:
-        return jsonify({"ok": False, "error": "Kanal havolasi http yoki https bo'lishi kerak"}), 400
-
-    with get_db() as db:
-        channel_id, _ = save_catalog_channel(db, {
-            "name": title,
-            "url": video_url,
-            "logo": data.get("logo", ""),
-            "group": data.get("group", ""),
-        }, language)
-    CHANNEL_CACHE.clear()
-    return jsonify({"ok": True, "id": channel_id})
-
-
-@app.get("/admin/channels/managed")
-def admin_managed_channels():
-    if not session.get("admin_authenticated"):
-        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-    language = str(request.args.get("lang", "all")).strip().lower()
-    if language != "all" and language not in CHANNEL_LANGUAGE_FILES:
-        return jsonify({"ok": False, "error": "Noto'g'ri kanal tili"}), 400
-    try:
-        page = max(1, int(request.args.get("page", "1")))
-    except ValueError:
-        return jsonify({"ok": False, "error": "Sahifa raqami noto'g'ri"}), 400
-    query = str(request.args.get("q", "")).strip().casefold()[:100]
-    page_size = 50
-
-    with get_db() as db:
-        rows = [dict(row) for row in db.execute(
-            "SELECT * FROM content WHERE type='tv' ORDER BY title"
-        ).fetchall()]
-
-    channels = []
-    for row in rows:
-        code = channel_language_code(row.get("language") or row.get("genre"))
-        searchable = f"{row.get('title', '')} {row.get('genre', '')} {row.get('video_url', '')}".casefold()
-        if language != "all" and code != language:
-            continue
-        if query and query not in searchable:
-            continue
-        row["language_label"] = CHANNEL_LANGUAGE_LABELS[code]
-        channels.append(row)
-
-    total = len(channels)
-    pages = max(1, (total + page_size - 1) // page_size)
-    page = min(page, pages)
-    start = (page - 1) * page_size
-    return jsonify({
-        "ok": True,
-        "channels": channels[start:start + page_size],
-        "page": page,
-        "pages": pages,
-        "total": total,
-    })
-
-
-@app.get("/api/channels")
-def channels():
-    language = str(request.args.get("lang", "all")).strip().lower()
-    if language != "all" and language not in CHANNEL_LANGUAGE_FILES:
-        return jsonify({"ok": False, "error": "Noto'g'ri kanal tili"}), 400
-    cached = CHANNEL_CACHE.get(language)
-    if cached and (datetime.utcnow() - cached["time"]).total_seconds() < CHANNEL_CACHE_TTL_SECONDS:
-        return jsonify({"ok": True, "channels": cached["channels"]})
-
-    public_language_codes = {
-        "uz": "uzb",
-        "tr": "tur",
-        "ko": "kor",
-        "en": "eng",
-        "ru": "rus",
-        "kk": "kaz",
-    }
-    with get_db() as db:
-        saved_channels = [dict(row) for row in db.execute(
-            "SELECT * FROM content WHERE type='tv' AND active=1 ORDER BY sort_order,title"
-        ).fetchall()]
-
-    result = []
-    blocked_terms = ("18+", "18 plus", "adult", "xxx", "porn", "bcs", "british crime")
-    for channel in saved_channels:
-        code = channel_language_code(channel.get("language") or channel.get("genre"))
-        if language != "all" and code != language:
-            continue
-        if not channel.get("video_url"):
-            continue
-        if any(term in (channel.get("title") or "").lower() for term in blocked_terms):
-            continue
-        result.append({
-            "name": channel["title"],
-            "logo": channel.get("poster") or "",
-            "group": channel.get("genre") or CHANNEL_LANGUAGE_LABELS[code],
-            "url": channel["video_url"],
-            "language": public_language_codes[code],
-        })
-
-    CHANNEL_CACHE[language] = {"time": datetime.utcnow(), "channels": result}
-    return jsonify({"ok": True, "channels": result})
-
-
-def safe_remote_url(raw_url):
-    if not raw_url:
-        return None
-    parsed = urlparse(raw_url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        return None
-    host = parsed.hostname.lower()
-    if host in ("localhost", "127.0.0.1", "::1"):
-        return None
-    try:
-        for address in {item[4][0] for item in socket.getaddrinfo(host, None)}:
-            ip_address = ipaddress.ip_address(address)
-            if ip_address.is_private or ip_address.is_loopback:
-                return None
-    except (socket.gaierror, ValueError):
-        return None
-    return raw_url
-
-
-CHANNEL_PROXY_TIMEOUT_SECONDS = 8
-
-
-def inspect_channel_source(raw_url):
-    remote_url = safe_remote_url(raw_url)
-    if not remote_url:
-        return {
-            "available": False,
-            "status": 0,
-            "message": "Kanal havolasi noto'g'ri yoki ruxsat etilmagan.",
-        }
-
-    parsed = urlparse(remote_url)
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
-        "Accept": "*/*",
-        "Range": "bytes=0-4095",
-        "Referer": f"{parsed.scheme}://{parsed.netloc}/",
-    }
-    try:
-        with urlopen(
-            Request(remote_url, headers=headers),
-            timeout=CHANNEL_PROXY_TIMEOUT_SECONDS,
-        ) as upstream:
-            status = upstream.getcode() or 200
-            prefix = upstream.read(4096)
-            content_type = (upstream.headers.get("Content-Type") or "").lower()
-            is_hls = ".m3u8" in parsed.path.lower() or "mpegurl" in content_type
-            if not prefix:
-                return {
-                    "available": False,
-                    "status": status,
-                    "message": "Kanal manbasi bo'sh javob qaytardi.",
-                }
-            if is_hls and not prefix.lstrip().startswith(b"#EXTM3U"):
-                return {
-                    "available": False,
-                    "status": status,
-                    "message": "Kanal manbasi yaroqli HLS ro'yxatini qaytarmadi.",
-                }
-            return {
-                "available": 200 <= status < 300,
-                "status": status,
-                "message": "Kanal manbasi javob berdi." if 200 <= status < 300
-                else f"Kanal manbasi HTTP {status} qaytardi.",
-            }
-    except HTTPError as error:
-        return {
-            "available": False,
-            "status": error.code,
-            "message": f"Kanal manbasi HTTP {error.code} qaytardi.",
-        }
-    except (TimeoutError, socket.timeout):
-        return {
-            "available": False,
-            "status": 0,
-            "message": f"Kanal manbasiga {CHANNEL_PROXY_TIMEOUT_SECONDS} soniyada ulanib bo'lmadi.",
-        }
-    except URLError as error:
-        if isinstance(error.reason, (TimeoutError, socket.timeout)):
-            message = f"Kanal manbasiga {CHANNEL_PROXY_TIMEOUT_SECONDS} soniyada ulanib bo'lmadi."
-        else:
-            message = "Kanal manbasi bilan aloqa o'rnatilmadi."
-        return {"available": False, "status": 0, "message": message}
-    except OSError:
-        return {
-            "available": False,
-            "status": 0,
-            "message": "Kanal manbasi bilan aloqa o'rnatilmadi.",
-        }
-
-
-@app.post("/admin/channels/check")
-def admin_channel_check():
-    if not session.get("admin_authenticated"):
-        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
-    data = request.get_json(silent=True) or {}
-    source_url = str(data.get("url", "")).strip()
-    if not source_url:
-        return jsonify({"ok": False, "error": "Kanal havolasi majburiy"}), 400
-    return jsonify({"ok": True, **inspect_channel_source(source_url)})
-
-
-@app.get("/api/channel_proxy")
-def channel_proxy():
-    remote_url = safe_remote_url(str(request.args.get("url", "")).strip())
-    if not remote_url:
-        return jsonify({"ok": False, "error": "Noto'g'ri kanal havolasi"}), 400
-
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
-        "Accept": "*/*",
-        "Referer": f"{urlparse(remote_url).scheme}://{urlparse(remote_url).netloc}/",
-    }
-    if request.headers.get("Range"):
-        headers["Range"] = request.headers["Range"]
-
-    upstream = None
-    try:
-        upstream = urlopen(
-            Request(remote_url, headers=headers),
-            timeout=CHANNEL_PROXY_TIMEOUT_SECONDS,
-        )
-        status = upstream.getcode() or 200
-        content_type = (upstream.headers.get("Content-Type") or "application/octet-stream").split(";")[0].strip()
-        response_headers = {}
-        for key in ("Content-Length", "Content-Range", "Accept-Ranges", "Cache-Control"):
-            value = upstream.headers.get(key)
-            if value:
-                response_headers[key] = value
-
-        prefix = upstream.read(16)
-        is_manifest = (
-            ".m3u8" in remote_url.lower()
-            or "mpegurl" in content_type
-            or prefix.lstrip().startswith(b"#EXTM3U")
-        )
-
-        if is_manifest:
-            manifest_base_url = upstream.geturl()
-            body = prefix + upstream.read()
-            text = body.decode("utf-8", errors="replace")
-            proxy_base = f"{request.host_url.rstrip('/')}/api/channel_proxy?url="
-            rewritten = []
-            for line in text.splitlines():
-                stripped = line.strip()
-                if stripped and not stripped.startswith("#"):
-                    absolute = urljoin(manifest_base_url, stripped)
-                    rewritten.append(f"{proxy_base}{quote(absolute, safe='')}")
-                elif stripped.startswith("#") and 'URI="' in stripped:
-                    rewritten.append(re.sub(
-                        r'URI="([^"]+)"',
-                        lambda match: f'URI="{proxy_base}{quote(urljoin(manifest_base_url, match.group(1)), safe="")}"',
-                        line,
-                    ))
-                else:
-                    rewritten.append(line)
-            body = "\n".join(rewritten).encode("utf-8")
-            content_type = "application/vnd.apple.mpegurl"
-            response_headers["Content-Length"] = str(len(body))
-            response_headers.pop("Content-Range", None)
-            upstream.close()
-            upstream = None
-
-        response_headers["Content-Type"] = content_type
-        response_headers["Access-Control-Allow-Origin"] = "*"
-        response_headers["Cache-Control"] = "no-cache"
-        if is_manifest:
-            return app.response_class(body, status=status, headers=response_headers)
-
-        def stream_response():
-            try:
-                if prefix:
-                    yield prefix
-                while True:
-                    chunk = upstream.read(64 * 1024)
-                    if not chunk:
-                        break
-                    yield chunk
-            finally:
-                upstream.close()
-
-        return app.response_class(stream_response(), status=status, headers=response_headers)
-    except HTTPError as error:
-        if upstream is not None:
-            upstream.close()
-        app.logger.warning("Channel source refused request with HTTP %s", error.code)
-        return jsonify({
-            "ok": False,
-            "error": "Kanal manbasi so‘rovni rad etdi.",
-            "source_status": error.code,
-        }), 502
-    except (TimeoutError, socket.timeout):
-        if upstream is not None:
-            upstream.close()
-        app.logger.warning("Channel source timed out")
-        return jsonify({
-            "ok": False,
-            "error": "Kanal manbasiga ulanish vaqti tugadi.",
-            "error_code": "timeout",
-        }), 504
-    except URLError as error:
-        if upstream is not None:
-            upstream.close()
-        if isinstance(error.reason, (TimeoutError, socket.timeout)):
-            app.logger.warning("Channel source timed out")
-            return jsonify({
-                "ok": False,
-                "error": "Kanal manbasiga ulanish vaqti tugadi.",
-                "error_code": "timeout",
-            }), 504
-        app.logger.warning("Channel source connection failed")
-        return jsonify({
-            "ok": False,
-            "error": "Kanal manbasi bilan aloqa o'rnatilmadi.",
-            "error_code": "upstream_unavailable",
-        }), 502
-    except OSError:
-        if upstream is not None:
-            upstream.close()
-        app.logger.warning("Channel source connection failed")
-        return jsonify({
-            "ok": False,
-            "error": "Kanal manbasi bilan aloqa o'rnatilmadi.",
-            "error_code": "upstream_unavailable",
-        }), 502
-    except Exception:
-        if upstream is not None:
-            upstream.close()
-        app.logger.exception("Unexpected channel proxy failure")
-        return jsonify({
-            "ok": False,
-            "error": "Kanal oqimini yuklab bo'lmadi.",
-            "error_code": "proxy_error",
-        }), 502
 
 
 if __name__ == "__main__":
