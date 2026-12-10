@@ -57,7 +57,7 @@ Asosiy domen `https://kinoonuz.uz`. Production’da Google va Apple redirect URI
 
 Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
 
-Admin paneldagi kino, serial, anime va qism formalarida MP4/WebM video faylini (har biri 4 GB gacha), poster rasmini (10 MB gacha) yuklash mumkin. Fayllar standart holatda `static/uploads/content` ichida saqlanadi; boshqa joy tanlash uchun `MEDIA_UPLOAD_DIR` muhit o‘zgaruvchisini sozlang. Railway yoki boshqa qayta yaratiladigan hostingda fayllar saqlanib qolishi uchun bu joy doimiy diskka ulangan bo‘lishi kerak.
+Admin paneldagi kino, serial, anime va qism formalarida MP4/WebM video faylini (har biri 4 GB gacha), poster rasmini (10 MB gacha) yuklash mumkin. Railway Gunicorn sozlamasi threaded worker va 1 soatlik timeout ishlatadi, shuning uchun sekin/katta fayl yuklanayotganda worker 30 soniyada o‘chmaydi. Fayllar standart holatda `static/uploads/content` ichida saqlanadi; boshqa joy tanlash uchun `MEDIA_UPLOAD_DIR` muhit o‘zgaruvchisini sozlang. Railway yoki boshqa qayta yaratiladigan hostingda fayllar saqlanib qolishi uchun bu joy doimiy diskka ulangan bo‘lishi kerak.
 
 ### cPanel/Plesk hostingiga joylash
 

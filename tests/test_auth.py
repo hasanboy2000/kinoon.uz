@@ -721,7 +721,16 @@ class AuthenticationTests(unittest.TestCase):
             self.assertTrue(content["poster"].startswith("/media/"))
             video_response = self.client.get(content["video_url"])
             self.assertEqual(video_response.get_data(), b"video-data")
+            self.assertEqual(video_response.mimetype, "video/mp4")
             video_response.close()
+
+            video_range_response = self.client.get(
+                content["video_url"], headers={"Range": "bytes=0-4"}
+            )
+            self.assertEqual(video_range_response.status_code, 206)
+            self.assertEqual(video_range_response.get_data(), b"video")
+            self.assertEqual(video_range_response.headers["Content-Range"], "bytes 0-4/10")
+            video_range_response.close()
 
             episode_response = self.client.post(
                 "/admin/episode",

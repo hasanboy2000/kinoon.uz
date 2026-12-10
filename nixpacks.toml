@@ -5,4 +5,4 @@ nixPkgs = ["python313"]
 cmds = ["pip install -r requirements.txt"]
 
 [start]
-cmd = "APP_ENV=production gunicorn main:app --bind 0.0.0.0:$PORT"
+cmd = "APP_ENV=production gunicorn main:app --bind 0.0.0.0:$PORT --worker-class gthread --threads 4 --timeout 3600"
