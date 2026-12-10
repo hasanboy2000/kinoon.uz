@@ -754,6 +754,30 @@ class AuthenticationTests(unittest.TestCase):
             self.assertEqual(episode_response.get_data(), b"episode-data")
             episode_response.close()
 
+    def test_persistent_data_dir_migration_copies_existing_database(self):
+        project_dir = Path(self.temp_dir.name) / "project"
+        volume_dir = Path(self.temp_dir.name) / "volume"
+        project_dir.mkdir()
+        legacy_db_file = project_dir / "zenvio.db"
+        db = zenvio.sqlite3.connect(legacy_db_file)
+        try:
+            db.execute("CREATE TABLE saved_content (title TEXT NOT NULL)")
+            db.execute("INSERT INTO saved_content (title) VALUES ('Saqlangan anime')")
+            db.commit()
+        finally:
+            db.close()
+
+        with patch.object(zenvio, "PROJECT_ROOT", project_dir), patch.object(
+            zenvio, "DB_FILE", volume_dir / "zenvio.db"
+        ):
+            zenvio.migrate_legacy_database_to_data_dir()
+            with zenvio.get_db() as db:
+                saved_title = db.execute(
+                    "SELECT title FROM saved_content"
+                ).fetchone()["title"]
+
+        self.assertEqual(saved_title, "Saqlangan anime")
+
     def test_admin_upload_rejects_unsupported_video_and_hides_user_payment_panels(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

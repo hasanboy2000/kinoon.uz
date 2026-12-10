@@ -57,7 +57,11 @@ Asosiy domen `https://kinoonuz.uz`. Production’da Google va Apple redirect URI
 
 Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
 
-Admin paneldagi kino, serial, anime va qism formalarida MP4/WebM video faylini (har biri 4 GB gacha), poster rasmini (10 MB gacha) yuklash mumkin. Railway Gunicorn sozlamasi threaded worker va 1 soatlik timeout ishlatadi, shuning uchun sekin/katta fayl yuklanayotganda worker 30 soniyada o‘chmaydi. Fayllar standart holatda `static/uploads/content` ichida saqlanadi; boshqa joy tanlash uchun `MEDIA_UPLOAD_DIR` muhit o‘zgaruvchisini sozlang. Railway yoki boshqa qayta yaratiladigan hostingda fayllar saqlanib qolishi uchun bu joy doimiy diskka ulangan bo‘lishi kerak.
+Admin paneldagi kino, serial, anime va qism formalarida MP4/WebM video faylini (har biri 4 GB gacha), poster rasmini (10 MB gacha) yuklash mumkin. Railway Gunicorn sozlamasi threaded worker va 1 soatlik timeout ishlatadi, shuning uchun sekin/katta fayl yuklanayotganda worker 30 soniyada o‘chmaydi.
+
+Railway’da ma’lumotlar deploydan keyin ham saqlanishi uchun service’ga Volume ulang va mount path’ni `/data` qiling. Service Variables’da `DATA_DIR=/data` o‘rnating va qayta deploy qiling. Shunda SQLite bazasi `/data/zenvio.db`, poster va videolar esa `/data/static/uploads/content` ichida saqlanadi. Agar `/data/zenvio.db` hali mavjud bo‘lmasa, ilova repodagi eski `zenvio.db` faylidan bazani bir marta ko‘chiradi. Lokal rejimda `DATA_DIR` berilmasa, avvalgi saqlash yo‘llari ishlaydi.
+
+`MEDIA_UPLOAD_DIR` alohida o‘rnatilsa, u `DATA_DIR` dagi media papkasini almashtiradi; doimiy saqlash uchun u ham Volume ichidagi yo‘l bo‘lishi kerak.
 
 ### cPanel/Plesk hostingiga joylash
 

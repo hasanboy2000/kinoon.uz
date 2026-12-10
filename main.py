@@ -53,9 +53,12 @@ if IS_PRODUCTION:
         )
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("DATA_DIR") or PROJECT_ROOT).expanduser()
+if not DATA_DIR.is_absolute():
+    DATA_DIR = PROJECT_ROOT / DATA_DIR
 MEDIA_UPLOAD_DIR = Path(
     os.environ.get("MEDIA_UPLOAD_DIR")
-    or PROJECT_ROOT / "static" / "uploads" / "content"
+    or DATA_DIR / "static" / "uploads" / "content"
 ).expanduser()
 if not MEDIA_UPLOAD_DIR.is_absolute():
     MEDIA_UPLOAD_DIR = PROJECT_ROOT / MEDIA_UPLOAD_DIR
@@ -251,7 +254,24 @@ def create_unique_public_id(db):
             return public_id
 
 
-DB_FILE = Path(__file__).resolve().parent / "zenvio.db"
+DB_FILE = DATA_DIR / "zenvio.db"
+
+
+def migrate_legacy_database_to_data_dir():
+    legacy_db_file = PROJECT_ROOT / "zenvio.db"
+    if DB_FILE == legacy_db_file or DB_FILE.exists() or not legacy_db_file.is_file():
+        return
+
+    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(legacy_db_file)
+    try:
+        destination = sqlite3.connect(DB_FILE)
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+    finally:
+        source.close()
 
 MOVIE_LANGUAGE_LABELS = {
     "tr": "Turkcha",
@@ -287,6 +307,7 @@ def movie_language_code(value):
 
 @contextmanager
 def get_db():
+    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_FILE)
     connection.row_factory = sqlite3.Row
     try:
@@ -587,6 +608,7 @@ ANIME = [
     {"title": "Jujutsu Kaisen", "genre": "Anime", "seed": "jujutsu"},
 ]
 
+migrate_legacy_database_to_data_dir()
 init_db()
 
 
