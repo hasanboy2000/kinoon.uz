@@ -62,7 +62,7 @@ MEDIA_UPLOAD_DIR = Path(
 ).expanduser()
 if not MEDIA_UPLOAD_DIR.is_absolute():
     MEDIA_UPLOAD_DIR = PROJECT_ROOT / MEDIA_UPLOAD_DIR
-MAX_VIDEO_UPLOAD_BYTES = 1 * 1024 * 1024 * 1024
+MAX_VIDEO_UPLOAD_BYTES = 5 * 1024 * 1024 * 1024
 MAX_POSTER_UPLOAD_BYTES = 10 * 1024 * 1024
 MEDIA_UPLOAD_EXTENSIONS = {
     "video": {".mp4", ".webm", ".mov", ".mkv", ".ts"},
@@ -169,7 +169,7 @@ def save_admin_media_upload(upload, media_type):
     size = upload.stream.tell()
     upload.stream.seek(0)
     if size > MEDIA_UPLOAD_LIMITS[media_type]:
-        max_size = "1 GB" if media_type == "video" else "10 MB"
+        max_size = "5 GB" if media_type == "video" else "10 MB"
         raise ValueError(f"{'Video' if media_type == 'video' else 'Poster'} fayli {max_size} dan oshmasligi kerak.")
     if size == 0:
         raise ValueError("Yuklanayotgan fayl bo‘sh.")
@@ -2114,7 +2114,7 @@ def admin_media_restore():
     if size == 0:
         return jsonify({"ok": False, "error": "Yuklanayotgan fayl bo‘sh"}), 400
     if size > MEDIA_UPLOAD_LIMITS[media_type]:
-        max_size = "1 GB" if media_type == "video" else "10 MB"
+        max_size = "5 GB" if media_type == "video" else "10 MB"
         return jsonify({
             "ok": False,
             "error": f"{'Video' if media_type == 'video' else 'Poster'} fayli {max_size} dan oshmasligi kerak",
@@ -2138,7 +2138,7 @@ def admin_media_restore():
 def request_entity_too_large(_error):
     return jsonify({
         "ok": False,
-        "error": "Video fayli 1 GB, poster rasmi esa 10 MB dan oshmasligi kerak.",
+        "error": "Video fayli 5 GB, poster rasmi esa 10 MB dan oshmasligi kerak.",
     }), 413
 
 

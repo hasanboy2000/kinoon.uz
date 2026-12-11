@@ -888,8 +888,8 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn(b'name="instagram_url"', admin.data)
         self.assertIn(b'name="youtube_url"', admin.data)
 
-    def test_video_upload_limit_is_one_gibibyte(self):
-        expected_limit = 1024 ** 3
+    def test_video_upload_limit_is_five_gibibytes(self):
+        expected_limit = 5 * 1024 ** 3
         self.assertEqual(zenvio.MAX_VIDEO_UPLOAD_BYTES, expected_limit)
         self.assertEqual(zenvio.MEDIA_UPLOAD_LIMITS["video"], expected_limit)
         self.assertEqual(
@@ -910,7 +910,7 @@ class AuthenticationTests(unittest.TestCase):
                 content_type="multipart/form-data",
             )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("1 GB", response.get_json()["error"])
+        self.assertIn("5 GB", response.get_json()["error"])
 
     def test_admin_panels_split_content_and_select_uploaded_premium_videos(self):
         with self.client.session_transaction() as browser_session:

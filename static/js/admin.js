@@ -366,8 +366,8 @@ contentForm?.addEventListener('submit', async event => {
   }
   const videoFile = contentForm.elements.video_file.files[0]
   const posterFile = contentForm.elements.poster_file.files[0]
-  if (videoFile && videoFile.size > 1024 ** 3) {
-    document.getElementById('contentSaveStatus').textContent = 'Video fayli 1 GB dan oshmasligi kerak.'
+  if (videoFile && videoFile.size > 5 * 1024 ** 3) {
+    document.getElementById('contentSaveStatus').textContent = 'Video fayli 5 GB dan oshmasligi kerak.'
     return
   }
   if (posterFile && posterFile.size > 10 * 1024 ** 2) {
@@ -719,8 +719,8 @@ episodeForm?.addEventListener('submit', async event => {
   const data = new FormData(episodeForm)
   const videoFile = episodeForm.elements.video_file.files[0]
   const status = document.getElementById('episodeSaveStatus')
-  if (videoFile && videoFile.size > 1024 ** 3) {
-    status.textContent = 'Video fayli 1 GB dan oshmasligi kerak.'
+  if (videoFile && videoFile.size > 5 * 1024 ** 3) {
+    status.textContent = 'Video fayli 5 GB dan oshmasligi kerak.'
     return
   }
   data.set('season', Number(data.get('season')))
