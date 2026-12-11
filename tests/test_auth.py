@@ -420,6 +420,42 @@ class AuthenticationTests(unittest.TestCase):
             self.assertIn(f"footer-social-icon is-{network}", html)
         self.assertEqual(html.count('class="social-brand-svg"'), 6)
 
+    def test_video_upload_page_requires_admin_session(self):
+        response = self.client.get("/upload")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(urlparse(response.headers["Location"]).path, "/admin")
+
+    def test_video_upload_saves_allowed_video_in_configured_media_directory(self):
+        upload_dir = Path(self.temp_dir.name) / "uploads"
+        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", upload_dir):
+            with self.client.session_transaction() as browser_session:
+                browser_session["admin_authenticated"] = True
+            response = self.client.post(
+                "/upload",
+                data={"video": (io.BytesIO(b"video-data"), "sample.mkv")},
+                content_type="multipart/form-data",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Video saqlandi", response.get_data(as_text=True))
+        uploaded_files = list(upload_dir.iterdir())
+        self.assertEqual(len(uploaded_files), 1)
+        self.assertEqual(uploaded_files[0].suffix, ".mkv")
+        self.assertEqual(uploaded_files[0].read_bytes(), b"video-data")
+
+    def test_video_upload_rejects_disallowed_extensions(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        response = self.client.post(
+            "/upload",
+            data={"video": (io.BytesIO(b"not-a-video"), "sample.exe")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Fayl formati noto‘g‘ri", response.get_data(as_text=True))
+
     def test_login_methods_include_google_and_id_but_not_apple_or_telegram(self):
         settings = {
             "featured_content_ids": [],

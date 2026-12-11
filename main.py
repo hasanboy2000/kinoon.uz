@@ -65,7 +65,7 @@ if not MEDIA_UPLOAD_DIR.is_absolute():
 MAX_VIDEO_UPLOAD_BYTES = 1 * 1024 * 1024 * 1024
 MAX_POSTER_UPLOAD_BYTES = 10 * 1024 * 1024
 MEDIA_UPLOAD_EXTENSIONS = {
-    "video": {".mp4", ".webm", ".ts"},
+    "video": {".mp4", ".webm", ".mov", ".mkv", ".ts"},
     "poster": {".jpg", ".jpeg", ".png", ".webp", ".avif"},
 }
 MEDIA_UPLOAD_LIMITS = {
@@ -1120,6 +1120,26 @@ def admin_login():
         session["admin_authenticated"] = True
         return redirect(url_for("admin"))
     return render_template("admin_login.html", error="Login yoki parol noto'g'ri")
+
+
+@app.route("/upload", methods=["GET", "POST"])
+def video_upload():
+    if not session.get("admin_authenticated"):
+        return redirect(url_for("admin"))
+
+    if request.method == "GET":
+        return render_template("video_upload.html")
+
+    video = request.files.get("video")
+    if not video or not video.filename:
+        return render_template("video_upload.html", error="Video tanlanmagan"), 400
+
+    try:
+        uploaded_url = save_admin_media_upload(video, "video")
+    except ValueError as error:
+        return render_template("video_upload.html", error=str(error)), 400
+
+    return render_template("video_upload.html", uploaded_url=uploaded_url)
 
 
 @app.post("/admin/logout")

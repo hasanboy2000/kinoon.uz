@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KINOON — Video yuklash</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e14;color:#edf0f5;font-family:Arial,sans-serif}
+    main{width:min(520px,calc(100% - 32px));padding:24px;border:1px solid #303641;border-radius:10px;background:#10141a}
+    h1{margin-top:0;font-size:22px}
+    p{color:#aeb4bf;line-height:1.5}
+    label{display:block;margin:20px 0 8px}
+    input[type=file]{width:100%;padding:12px 0;color:#aeb4bf}
+    button{margin-top:14px;padding:12px 18px;border:0;border-radius:6px;background:#7c3aed;color:white;font-weight:700;cursor:pointer}
+    .message{padding:10px 12px;border-radius:6px;background:#1a2029}
+    .error{color:#ff858d}
+    a{color:#c4b5fd}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Video yuklash</h1>
+    <p>MP4, WebM, MOV yoki MKV faylini tanlang. Fayl hajmi 1 GB gacha bo‘lishi mumkin.</p>
+    {% if error %}<p class="message error" role="alert">{{ error }}</p>{% endif %}
+    {% if uploaded_url %}
+      <p class="message" role="status">Video saqlandi: <a href="{{ uploaded_url }}">{{ uploaded_url }}</a></p>
+    {% endif %}
+    <form action="{{ url_for('video_upload') }}" method="post" enctype="multipart/form-data">
+      <label for="video">Video fayl</label>
+      <input id="video" name="video" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska" required>
+      <button type="submit">Yuklash</button>
+    </form>
+    <p><a href="{{ url_for('admin') }}">Admin panelga qaytish</a></p>
+  </main>
+</body>
+</html>
