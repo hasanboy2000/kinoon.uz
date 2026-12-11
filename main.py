@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from werkzeug.utils import secure_filename
+from werkzeug.exceptions import RequestEntityTooLarge
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -80,6 +81,21 @@ app = Flask(__name__)
 app.secret_key = FLASK_SECRET_KEY or "local-development-secret-change-before-deploy"
 app.config["TEMPLATES_AUTO_RELOAD"] = not IS_PRODUCTION
 app.config["MAX_CONTENT_LENGTH"] = MAX_VIDEO_UPLOAD_BYTES + MAX_POSTER_UPLOAD_BYTES + 1024 * 1024
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def handle_upload_too_large(error):
+    if request.path.startswith("/admin"):
+        return jsonify({
+            "ok": False,
+            "error": "Yuklanayotgan fayl yoki poster hajmi 5 GB / 10 MB chegarasidan oshdi."
+        }), 413
+    return (
+        "Yuklanayotgan fayl hajmi server cheklovidan oshdi.",
+        413,
+    )
+
+
 SETTINGS_FILE = Path(__file__).resolve().parent / "admin_settings.json"
 OFFICIAL_CATALOG_FILE = Path(__file__).resolve().parent / "official_youtube_catalog.json"
 if not SETTINGS_FILE.exists():
@@ -168,9 +184,12 @@ def save_admin_media_upload(upload, media_type):
         allowed = ", ".join(sorted(MEDIA_UPLOAD_EXTENSIONS[media_type]))
         raise ValueError(f"Fayl formati noto‘g‘ri. Ruxsat etilgan formatlar: {allowed}")
 
-    upload.stream.seek(0, os.SEEK_END)
-    size = upload.stream.tell()
-    upload.stream.seek(0)
+    try:
+        upload.stream.seek(0, os.SEEK_END)
+        size = upload.stream.tell()
+        upload.stream.seek(0)
+    except (AttributeError, OSError) as error:
+        raise ValueError("Faylni o‘qib bo‘lmadi. Iltimos, faylni qayta tanlang.") from error
     if size > MEDIA_UPLOAD_LIMITS[media_type]:
         max_size = "5 GB" if media_type == "video" else "10 MB"
         raise ValueError(f"{'Video' if media_type == 'video' else 'Poster'} fayli {max_size} dan oshmasligi kerak.")
@@ -182,7 +201,10 @@ def save_admin_media_upload(upload, media_type):
     target_directory.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid.uuid4().hex}{extension}"
     target = target_directory / filename
-    upload.save(target)
+    try:
+        upload.save(target)
+    except (OSError, IOError) as error:
+        raise ValueError("Serverga faylni saqlab bo‘lmadi. Disk xotirasi va yozish ruxsatini tekshiring.") from error
     if media_type == "video":
         with target.open("rb") as stream:
             header = stream.read(564)
@@ -1131,20 +1153,7 @@ def admin_login():
 def video_upload():
     if not session.get("admin_authenticated"):
         return redirect(url_for("admin"))
-
-    if request.method == "GET":
-        return render_template("video_upload.html")
-
-    video = request.files.get("video")
-    if not video or not video.filename:
-        return render_template("video_upload.html", error="Video tanlanmagan"), 400
-
-    try:
-        uploaded_url = save_admin_media_upload(video, "video")
-    except ValueError as error:
-        return render_template("video_upload.html", error=str(error)), 400
-
-    return render_template("video_upload.html", uploaded_url=uploaded_url)
+    return redirect(url_for("admin") + "#all-videos")
 
 
 @app.post("/admin/logout")
@@ -1967,7 +1976,7 @@ def admin_content_save():
     try:
         poster_upload = save_admin_media_upload(request.files.get("poster_file"), "poster")
         video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
-    except ValueError as error:
+    except (ValueError, OSError, IOError) as error:
         return jsonify({"ok": False, "error": str(error)}), 400
     if poster_upload:
         data["poster"] = poster_upload
@@ -2287,7 +2296,7 @@ def admin_episode_save():
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
     try:
         video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
-    except ValueError as error:
+    except (ValueError, OSError, IOError) as error:
         return jsonify({"ok": False, "error": str(error)}), 400
     if video_upload:
         data["video_url"] = video_upload
