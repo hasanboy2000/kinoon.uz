@@ -62,6 +62,9 @@ MEDIA_UPLOAD_DIR = Path(
 ).expanduser()
 if not MEDIA_UPLOAD_DIR.is_absolute():
     MEDIA_UPLOAD_DIR = PROJECT_ROOT / MEDIA_UPLOAD_DIR
+MEDIA_STORAGE_SUBDIRECTORIES = {"video": "videos", "poster": "images"}
+for media_subdirectory in MEDIA_STORAGE_SUBDIRECTORIES.values():
+    (MEDIA_UPLOAD_DIR / media_subdirectory).mkdir(parents=True, exist_ok=True)
 MAX_VIDEO_UPLOAD_BYTES = 5 * 1024 * 1024 * 1024
 MAX_POSTER_UPLOAD_BYTES = 10 * 1024 * 1024
 MEDIA_UPLOAD_EXTENSIONS = {
@@ -174,9 +177,11 @@ def save_admin_media_upload(upload, media_type):
     if size == 0:
         raise ValueError("Yuklanayotgan fayl bo‘sh.")
 
-    MEDIA_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
+    target_directory = MEDIA_UPLOAD_DIR / media_subdirectory
+    target_directory.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid.uuid4().hex}{extension}"
-    target = MEDIA_UPLOAD_DIR / filename
+    target = target_directory / filename
     upload.save(target)
     if media_type == "video":
         with target.open("rb") as stream:
@@ -230,7 +235,7 @@ def save_admin_media_upload(upload, media_type):
                     "Video MPEG-TS formatida ekan va MP4 ga o‘tkazib bo‘lmadi. "
                     "Iltimos, MP4 yoki WebM formatidagi videoni yuklang."
                 ) from error
-    return f"/media/{filename}"
+    return f"/media/{media_subdirectory}/{filename}"
 
 
 def hash_password(password):
@@ -2086,27 +2091,33 @@ def admin_media_restore():
     ):
         return jsonify({"ok": False, "error": "Fayl nomi noto‘g‘ri"}), 400
 
-    media_url = f"/media/{filename}"
+    media_urls = (
+        f"/media/{filename}",
+        f"/media/images/{filename}",
+        f"/media/videos/{filename}",
+    )
     extension = Path(filename).suffix.lower()
     with get_db() as db:
-        is_poster = db.execute(
-            "SELECT 1 FROM content WHERE poster=? LIMIT 1", (media_url,)
+        poster_row = db.execute(
+            "SELECT poster FROM content WHERE poster IN (?,?,?) LIMIT 1", media_urls
         ).fetchone()
-        is_video = db.execute(
-            """SELECT 1 FROM content WHERE video_url=?
-               UNION SELECT 1 FROM episodes WHERE video_url=? LIMIT 1""",
-            (media_url, media_url),
+        video_row = db.execute(
+            """SELECT video_url FROM content WHERE video_url IN (?,?,?)
+               UNION SELECT video_url FROM episodes WHERE video_url IN (?,?,?)
+               LIMIT 1""",
+            (*media_urls, *media_urls),
         ).fetchone()
 
     media_type = (
         "poster"
-        if extension in MEDIA_UPLOAD_EXTENSIONS["poster"] and is_poster
+        if extension in MEDIA_UPLOAD_EXTENSIONS["poster"] and poster_row
         else "video"
-        if extension in MEDIA_UPLOAD_EXTENSIONS["video"] and is_video
+        if extension in MEDIA_UPLOAD_EXTENSIONS["video"] and video_row
         else ""
     )
     if not media_type:
         return jsonify({"ok": True, "skipped": True})
+    media_url = poster_row["poster"] if media_type == "poster" else video_row[0]
 
     upload.stream.seek(0, os.SEEK_END)
     size = upload.stream.tell()
@@ -2120,12 +2131,18 @@ def admin_media_restore():
             "error": f"{'Video' if media_type == 'video' else 'Poster'} fayli {max_size} dan oshmasligi kerak",
         }), 400
 
-    MEDIA_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    target = MEDIA_UPLOAD_DIR / filename
+    media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
+    target_directory = (
+        MEDIA_UPLOAD_DIR / media_subdirectory
+        if media_url == f"/media/{media_subdirectory}/{filename}"
+        else MEDIA_UPLOAD_DIR
+    )
+    target_directory.mkdir(parents=True, exist_ok=True)
+    target = target_directory / filename
     if target.exists():
         return jsonify({"ok": True, "already_exists": True})
 
-    temporary = MEDIA_UPLOAD_DIR / f".restore-{uuid.uuid4().hex}.tmp"
+    temporary = target_directory / f".restore-{uuid.uuid4().hex}.tmp"
     try:
         upload.save(temporary)
         os.replace(temporary, target)

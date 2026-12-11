@@ -15,6 +15,7 @@
     .message{padding:10px 12px;border-radius:6px;background:#1a2029}
     .error{color:#ff858d}
     a{color:#c4b5fd}
+    video{display:block;width:100%;max-height:70vh;margin-top:12px;border-radius:6px;background:#000}
   </style>
 </head>
 <body>
@@ -24,6 +25,10 @@
     {% if error %}<p class="message error" role="alert">{{ error }}</p>{% endif %}
     {% if uploaded_url %}
       <p class="message" role="status">Video saqlandi: <a href="{{ uploaded_url }}">{{ uploaded_url }}</a></p>
+      <video controls preload="metadata">
+        <source src="{{ uploaded_url }}">
+        Brauzeringiz video formatini qo‘llamaydi.
+      </video>
     {% endif %}
     <form action="{{ url_for('video_upload') }}" method="post" enctype="multipart/form-data">
       <label for="video">Video fayl</label>

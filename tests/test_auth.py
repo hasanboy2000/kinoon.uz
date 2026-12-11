@@ -438,8 +438,12 @@ class AuthenticationTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Video saqlandi", response.get_data(as_text=True))
-        uploaded_files = list(upload_dir.iterdir())
+        page = response.get_data(as_text=True)
+        self.assertIn("Video saqlandi", page)
+        self.assertIn("<video controls preload=\"metadata\">", page)
+        self.assertIn("<source src=\"/media/videos/", page)
+        self.assertTrue((upload_dir / "videos").is_dir())
+        uploaded_files = list((upload_dir / "videos").iterdir())
         self.assertEqual(len(uploaded_files), 1)
         self.assertEqual(uploaded_files[0].suffix, ".mkv")
         self.assertEqual(uploaded_files[0].read_bytes(), b"video-data")
@@ -753,8 +757,10 @@ class AuthenticationTests(unittest.TestCase):
                 ).fetchone()
             self.assertEqual(content["type"], "anime")
             self.assertEqual(content["title"], "Hech kim ishonmaydigan ma'buda")
-            self.assertTrue(content["video_url"].startswith("/media/"))
-            self.assertTrue(content["poster"].startswith("/media/"))
+            self.assertTrue(content["video_url"].startswith("/media/videos/"))
+            self.assertTrue(content["poster"].startswith("/media/images/"))
+            self.assertEqual(len(list((media_dir / "videos").iterdir())), 1)
+            self.assertEqual(len(list((media_dir / "images").iterdir())), 1)
             video_response = self.client.get(content["video_url"])
             self.assertEqual(video_response.get_data(), b"video-data")
             self.assertEqual(video_response.mimetype, "video/mp4")
@@ -817,6 +823,8 @@ class AuthenticationTests(unittest.TestCase):
     def test_admin_can_restore_referenced_media_files_without_changing_urls(self):
         poster_filename = "a" * 32 + ".jpg"
         video_filename = "b" * 32 + ".mp4"
+        nested_poster_filename = "c" * 32 + ".png"
+        nested_video_filename = "d" * 32 + ".mkv"
         media_dir = Path(self.temp_dir.name) / "persistent-media"
         with zenvio.get_db() as db:
             db.execute(
@@ -830,6 +838,17 @@ class AuthenticationTests(unittest.TestCase):
                     f"/media/{video_filename}",
                 ),
             )
+            db.execute(
+                """INSERT INTO content (id,type,title,poster,video_url)
+                   VALUES (?,?,?,?,?)""",
+                (
+                    "restore-nested-content",
+                    "anime",
+                    "Papkalarga ajratilgan media",
+                    f"/media/images/{nested_poster_filename}",
+                    f"/media/videos/{nested_video_filename}",
+                ),
+            )
 
         with patch.object(zenvio, "MEDIA_UPLOAD_DIR", media_dir):
             unauthorized = self.client.post("/admin/media/restore")
@@ -838,9 +857,21 @@ class AuthenticationTests(unittest.TestCase):
             with self.client.session_transaction() as browser_session:
                 browser_session["admin_authenticated"] = True
 
-            for filename, contents in (
-                (poster_filename, b"poster"),
-                (video_filename, b"video"),
+            for filename, contents, media_url, media_subdirectory in (
+                (poster_filename, b"poster", f"/media/{poster_filename}", ""),
+                (video_filename, b"video", f"/media/{video_filename}", ""),
+                (
+                    nested_poster_filename,
+                    b"nested-poster",
+                    f"/media/images/{nested_poster_filename}",
+                    "images",
+                ),
+                (
+                    nested_video_filename,
+                    b"nested-video",
+                    f"/media/videos/{nested_video_filename}",
+                    "videos",
+                ),
             ):
                 response = self.client.post(
                     "/admin/media/restore",
@@ -849,9 +880,14 @@ class AuthenticationTests(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 200)
                 self.assertTrue(response.get_json()["restored"])
-                media_response = self.client.get(f"/media/{filename}")
+                media_response = self.client.get(media_url)
                 self.assertEqual(media_response.get_data(), contents)
                 media_response.close()
+                self.assertTrue(
+                    (media_dir / media_subdirectory / filename).is_file()
+                    if media_subdirectory
+                    else (media_dir / filename).is_file()
+                )
 
             skipped = self.client.post(
                 "/admin/media/restore",
