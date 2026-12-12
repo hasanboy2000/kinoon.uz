@@ -96,13 +96,15 @@ def r2_storage_settings():
         "public_url": os.environ.get("CLOUDFLARE_R2_PUBLIC_URL", "").strip().rstrip("/"),
     }
     public_url = urlparse(settings["public_url"])
+    public_host = (public_url.hostname or "").casefold()
     settings["configured"] = all((
         settings["account_id"],
         settings["access_key_id"],
         settings["secret_access_key"],
         settings["bucket"],
         public_url.scheme == "https",
-        bool(public_url.hostname),
+        bool(public_host),
+        not public_host.endswith(".r2.cloudflarestorage.com"),
         not public_url.username,
         not public_url.password,
         not public_url.query,
@@ -2135,7 +2137,11 @@ def admin_media_presign():
     if not settings["configured"]:
         return jsonify({
             "ok": False,
-            "error": "Cloudflare R2 sozlanmagan. Railway Variables’da R2 account, access key, secret key, bucket va public URL ni kiriting.",
+            "error": (
+                "Cloudflare R2 sozlanmagan yoki public URL noto‘g‘ri. "
+                "Account ID, access key, secret key, bucket va HTTPS ommaviy/custom domainni kiriting; "
+                "r2.cloudflarestorage.com API endpointi public URL bo‘la olmaydi."
+            ),
         }), 503
 
     content_type = R2_VIDEO_CONTENT_TYPES[extension]

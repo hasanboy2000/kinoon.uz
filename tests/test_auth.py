@@ -533,6 +533,26 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(invalid_file.status_code, 400)
         create_client.assert_not_called()
 
+    def test_r2_presign_rejects_s3_api_endpoint_as_public_video_url(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        environment = {
+            "CLOUDFLARE_R2_ACCOUNT_ID": "account-id",
+            "CLOUDFLARE_R2_ACCESS_KEY_ID": "access-key",
+            "CLOUDFLARE_R2_SECRET_ACCESS_KEY": "secret-key",
+            "CLOUDFLARE_R2_BUCKET": "videos",
+            "CLOUDFLARE_R2_PUBLIC_URL": "https://account-id.r2.cloudflarestorage.com",
+        }
+        with patch.dict(os.environ, environment), patch.object(zenvio, "create_r2_client") as create_client:
+            response = self.client.post(
+                "/admin/media/presign",
+                json={"filename": "movie.mp4", "size": 100},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("public URL noto‘g‘ri", response.get_json()["error"])
+        create_client.assert_not_called()
+
     def test_admin_dashboard_hides_direct_r2_upload_explanation(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

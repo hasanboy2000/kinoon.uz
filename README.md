@@ -71,6 +71,8 @@ Railway → service → **Variables** bo‘limida quyidagilarni kiriting:
 - `CLOUDFLARE_R2_BUCKET`
 - `CLOUDFLARE_R2_PUBLIC_URL` — masalan `https://media.kinoonuz.uz`
 
+Lokal ishga tushirishda bu qiymatlarni `.env` fayliga kiriting (`.env.example` emas). `CLOUDFLARE_R2_PUBLIC_URL` bucket uchun yoqilgan ommaviy `r2.dev` manzili yoki custom domain bo‘lishi kerak; `https://<account-id>.r2.cloudflarestorage.com` faqat S3 API endpointi bo‘lib, video ko‘rish uchun public URL emas.
+
 Cloudflare’da faqat shu bucket’ga yozish huquqi berilgan R2 token yarating. **R2 → bucket → Settings → CORS Policy** bo‘limida sayt origin’lariga `PUT` va `GET` ruxsat bering; local sinov uchun `http://127.0.0.1:5000`, production uchun `https://kinoonuz.uz` (sayt `www` bilan ham ishlatilsa, uning origin’i ham) qo‘shiladi. `Allowed headers` ichida `Content-Type` bo‘lishi kerak. Kalitlarni Git’ga yoki chatga hech qachon yozmang. R2 sozlamalari yo‘q yoki noto‘g‘ri bo‘lsa admin panel yuklashga tayyor emasligini ko‘rsatadi; eski `/media/...` manzilli videolar ishlashda davom etadi.
 
 Railway’da ma’lumotlar deploydan keyin ham saqlanishi uchun service’ga Volume ulang va mount path’ni `/data` qiling. Service Variables’da `DATA_DIR=/data` o‘rnating va qayta deploy qiling. Shunda SQLite bazasi `/data/zenvio.db`, poster rasmlari va eski lokal videolar `/data/static/uploads/content` ichida saqlanadi. Agar `/data/zenvio.db` hali mavjud bo‘lmasa, ilova repodagi eski `zenvio.db` faylidan bazani bir marta ko‘chiradi. Lokal rejimda `DATA_DIR` berilmasa, avvalgi saqlash yo‘llari ishlaydi.
