@@ -5,7 +5,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, quote, urlparse
 
 import main as zenvio
@@ -459,6 +459,130 @@ class AuthenticationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("Fayl formati noto‘g‘ri", response.get_data(as_text=True))
+
+    def test_admin_can_presign_r2_video_and_save_its_public_url(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        environment = {
+            "CLOUDFLARE_R2_ACCOUNT_ID": "account-id",
+            "CLOUDFLARE_R2_ACCESS_KEY_ID": "access-key",
+            "CLOUDFLARE_R2_SECRET_ACCESS_KEY": "secret-key",
+            "CLOUDFLARE_R2_BUCKET": "videos",
+            "CLOUDFLARE_R2_PUBLIC_URL": "https://media.kinoonuz.uz",
+        }
+        r2_client = Mock()
+        r2_client.generate_presigned_url.return_value = "https://r2.example/signed-upload"
+        with patch.dict(os.environ, environment), patch.object(
+            zenvio, "create_r2_client", return_value=r2_client
+        ) as create_client:
+            response = self.client.post(
+                "/admin/media/presign",
+                json={"filename": "anime-episode.MP4", "size": 1024},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        upload = response.get_json()
+        self.assertEqual(upload["upload_url"], "https://r2.example/signed-upload")
+        self.assertTrue(upload["video_url"].startswith("https://media.kinoonuz.uz/videos/"))
+        self.assertTrue(upload["video_url"].endswith(".mp4"))
+        self.assertEqual(upload["content_type"], "video/mp4")
+        create_client.assert_called_once()
+        r2_client.generate_presigned_url.assert_called_once()
+
+        saved = self.client.post("/admin/content", json={
+            "title": "R2 anime test",
+            "type": "anime",
+            "video_url": upload["video_url"],
+        })
+        self.assertEqual(saved.status_code, 200)
+        with zenvio.get_db() as db:
+            content = db.execute(
+                "SELECT video_url FROM content WHERE id=?",
+                (saved.get_json()["id"],),
+            ).fetchone()
+        self.assertEqual(content["video_url"], upload["video_url"])
+
+    def test_r2_presign_requires_admin_and_valid_r2_configuration(self):
+        unauthorized = self.client.post(
+            "/admin/media/presign",
+            json={"filename": "movie.mp4", "size": 100},
+        )
+        self.assertEqual(unauthorized.status_code, 403)
+
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        environment = {
+            "CLOUDFLARE_R2_ACCOUNT_ID": "",
+            "CLOUDFLARE_R2_ACCESS_KEY_ID": "",
+            "CLOUDFLARE_R2_SECRET_ACCESS_KEY": "",
+            "CLOUDFLARE_R2_BUCKET": "",
+            "CLOUDFLARE_R2_PUBLIC_URL": "",
+        }
+        with patch.dict(os.environ, environment), patch.object(zenvio, "create_r2_client") as create_client:
+            unconfigured = self.client.post(
+                "/admin/media/presign",
+                json={"filename": "movie.mp4", "size": 100},
+            )
+            invalid_file = self.client.post(
+                "/admin/media/presign",
+                json={"filename": "movie.exe", "size": 100},
+            )
+
+        self.assertEqual(unconfigured.status_code, 503)
+        self.assertIn("Cloudflare R2 sozlanmagan", unconfigured.get_json()["error"])
+        self.assertEqual(invalid_file.status_code, 400)
+        create_client.assert_not_called()
+
+    def test_admin_dashboard_explains_direct_r2_upload_flow(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        environment = {
+            "CLOUDFLARE_R2_ACCOUNT_ID": "",
+            "CLOUDFLARE_R2_ACCESS_KEY_ID": "",
+            "CLOUDFLARE_R2_SECRET_ACCESS_KEY": "",
+            "CLOUDFLARE_R2_BUCKET": "",
+            "CLOUDFLARE_R2_PUBLIC_URL": "",
+        }
+        with patch.dict(os.environ, environment):
+            response = self.client.get("/admin")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Yangi video yuklash tizimi", html)
+        self.assertIn("Cloudflare R2 sozlanmagan", html)
+        self.assertIn("Railway + Flask", html)
+
+    def test_r2_uploaded_videos_are_available_in_premium_selection(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        public_url = "https://media.kinoonuz.uz"
+        environment = {
+            "CLOUDFLARE_R2_ACCOUNT_ID": "account-id",
+            "CLOUDFLARE_R2_ACCESS_KEY_ID": "access-key",
+            "CLOUDFLARE_R2_SECRET_ACCESS_KEY": "secret-key",
+            "CLOUDFLARE_R2_BUCKET": "videos",
+            "CLOUDFLARE_R2_PUBLIC_URL": public_url,
+        }
+        video_url = f"{public_url}/videos/test.mp4"
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,video_url) VALUES (?,?,?,?)",
+                ("r2-premium-test", "anime", "R2 anime", video_url),
+            )
+
+        with patch.dict(os.environ, environment):
+            response = self.client.post(
+                "/admin/premium-content",
+                json={"content_ids": ["r2-premium-test"]},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["count"], 1)
+        with zenvio.get_db() as db:
+            premium = db.execute(
+                "SELECT premium FROM content WHERE id=?", ("r2-premium-test",)
+            ).fetchone()["premium"]
+        self.assertEqual(premium, 1)
 
     def test_login_methods_include_google_and_id_but_not_apple_or_telegram(self):
         settings = {

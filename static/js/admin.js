@@ -59,6 +59,41 @@ async function readAdminJsonResponse(response) {
   return response.json()
 }
 
+async function uploadVideoToR2(file, status, label) {
+  status.textContent = `${label}: R2 yuklash manzili olinmoqda...`
+  const response = await fetch('/admin/media/presign', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({filename: file.name, size: file.size})
+  })
+  const result = await readAdminJsonResponse(response)
+  if (!response.ok) throw new Error(result.error || 'Cloudflare R2 yuklash manzilini olib bo‘lmadi.')
+
+  await new Promise((resolve, reject) => {
+    const upload = new XMLHttpRequest()
+    upload.open('PUT', result.upload_url)
+    upload.setRequestHeader('Content-Type', result.content_type)
+    upload.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) {
+        const percent = Math.round(event.loaded / event.total * 100)
+        status.textContent = `${label}: Cloudflare R2’ga yuklanmoqda — ${percent}%`
+      }
+    })
+    upload.addEventListener('load', () => {
+      if (upload.status >= 200 && upload.status < 300) {
+        resolve()
+      } else {
+        reject(new Error(`Cloudflare R2 faylni qabul qilmadi (HTTP ${upload.status}). R2 bucket ruxsatlarini tekshiring.`))
+      }
+    })
+    upload.addEventListener('error', () => {
+      reject(new Error('Cloudflare R2 bilan aloqa bo‘lmadi. Bucket CORS sozlamalarida sayt domeniga PUT ruxsatini tekshiring.'))
+    })
+    upload.send(file)
+  })
+  return result.video_url
+}
+
 async function saveSettings(form, resultId) {
   const data = Object.fromEntries(new FormData(form).entries())
   const response = await fetch('/admin/settings', {
@@ -382,6 +417,11 @@ contentForm?.addEventListener('submit', async event => {
   button.disabled = true
   status.textContent = 'Saqlanmoqda...'
   try {
+    if (videoFile) {
+      data.set('video_url', await uploadVideoToR2(videoFile, status, 'Video'))
+      data.delete('video_file')
+      status.textContent = 'Video R2’ga yuklandi. Ma’lumotlar bazaga saqlanmoqda...'
+    }
     const response = await fetch('/admin/content', {
       method: 'POST',
       body: data
@@ -730,6 +770,11 @@ episodeForm?.addEventListener('submit', async event => {
   button.disabled = true
   status.textContent = 'Saqlanmoqda...'
   try {
+    if (videoFile) {
+      data.set('video_url', await uploadVideoToR2(videoFile, status, 'Qism videosi'))
+      data.delete('video_file')
+      status.textContent = 'Video R2’ga yuklandi. Qism ma’lumotlari saqlanmoqda...'
+    }
     const response = await fetch('/admin/episode', {method: 'POST', body: data})
     const result = await readAdminJsonResponse(response)
     if (!response.ok) throw new Error(result.error || 'Qism saqlanmadi.')

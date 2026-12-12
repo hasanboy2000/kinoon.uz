@@ -22,7 +22,10 @@ from urllib.parse import quote, urlencode, urlparse
 from datetime import datetime, timedelta
 
 import imageio_ffmpeg
+import boto3
 import jwt
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -76,6 +79,47 @@ MEDIA_UPLOAD_LIMITS = {
     "video": MAX_VIDEO_UPLOAD_BYTES,
     "poster": MAX_POSTER_UPLOAD_BYTES,
 }
+R2_VIDEO_CONTENT_TYPES = {
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+}
+
+
+def r2_storage_settings():
+    settings = {
+        "account_id": os.environ.get("CLOUDFLARE_R2_ACCOUNT_ID", "").strip(),
+        "access_key_id": os.environ.get("CLOUDFLARE_R2_ACCESS_KEY_ID", "").strip(),
+        "secret_access_key": os.environ.get("CLOUDFLARE_R2_SECRET_ACCESS_KEY", "").strip(),
+        "bucket": os.environ.get("CLOUDFLARE_R2_BUCKET", "").strip(),
+        "public_url": os.environ.get("CLOUDFLARE_R2_PUBLIC_URL", "").strip().rstrip("/"),
+    }
+    public_url = urlparse(settings["public_url"])
+    settings["configured"] = all((
+        settings["account_id"],
+        settings["access_key_id"],
+        settings["secret_access_key"],
+        settings["bucket"],
+        public_url.scheme == "https",
+        bool(public_url.hostname),
+        not public_url.username,
+        not public_url.password,
+        not public_url.query,
+        not public_url.fragment,
+    ))
+    return settings
+
+
+def create_r2_client(settings):
+    return boto3.client(
+        "s3",
+        endpoint_url=f"https://{settings['account_id']}.r2.cloudflarestorage.com",
+        region_name="auto",
+        aws_access_key_id=settings["access_key_id"],
+        aws_secret_access_key=settings["secret_access_key"],
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+    )
 
 app = Flask(__name__)
 app.secret_key = FLASK_SECRET_KEY or "local-development-secret-change-before-deploy"
@@ -1101,6 +1145,12 @@ def admin():
         ],
     })
     social_urls, other_social_links = social_links_for_admin(settings)
+    r2_settings = r2_storage_settings()
+    r2_video_prefix = (
+        f"{r2_settings['public_url']}/videos/"
+        if r2_settings["configured"]
+        else ""
+    )
     return render_template(
         "admin.html",
         settings=settings,
@@ -1110,8 +1160,15 @@ def admin():
         uploaded_video_items=[
             item for item in content
             if item["type"] in ("movie", "serial", "anime")
-            and str(item.get("video_url") or "").startswith("/media/")
+            and (
+                str(item.get("video_url") or "").startswith("/media/")
+                or (
+                    r2_video_prefix
+                    and str(item.get("video_url") or "").startswith(r2_video_prefix)
+                )
+            )
         ],
+        r2_video_prefix=r2_video_prefix,
         premiere_items=sorted(
             [item for item in content if item["type"] in ("movie", "serial", "anime") and item["active"]],
             key=lambda item: (item.get("year") or "", item.get("title") or ""),
@@ -1130,6 +1187,7 @@ def admin():
         stats=stats,
         top_views=top_views,
         analytics=analytics,
+        r2_upload_ready=r2_storage_settings()["configured"],
     )
 
 
@@ -1153,7 +1211,20 @@ def admin_login():
 def video_upload():
     if not session.get("admin_authenticated"):
         return redirect(url_for("admin"))
-    return redirect(url_for("admin") + "#all-videos")
+
+    if request.method == "GET":
+        return render_template("video_upload.html")
+
+    video = request.files.get("video")
+    if not video or not video.filename:
+        return render_template("video_upload.html", error="Video tanlanmagan"), 400
+
+    try:
+        uploaded_url = save_admin_media_upload(video, "video")
+    except ValueError as error:
+        return render_template("video_upload.html", error=str(error)), 400
+
+    return render_template("video_upload.html", uploaded_url=uploaded_url)
 
 
 @app.post("/admin/logout")
@@ -2038,6 +2109,65 @@ def admin_content_save():
     return jsonify({"ok": True, "id": content_id})
 
 
+@app.post("/admin/media/presign")
+def admin_media_presign():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "error": "Video ma’lumotlari noto‘g‘ri"}), 400
+
+    filename = str(data.get("filename", "")).strip()
+    extension = Path(secure_filename(filename)).suffix.lower()
+    if not filename or extension not in R2_VIDEO_CONTENT_TYPES:
+        return jsonify({
+            "ok": False,
+            "error": "Faqat MP4, WebM, MOV yoki MKV video fayllari qabul qilinadi.",
+        }), 400
+    try:
+        file_size = int(data.get("size"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Video fayl hajmi noto‘g‘ri"}), 400
+    if file_size < 1 or file_size > MAX_VIDEO_UPLOAD_BYTES:
+        return jsonify({"ok": False, "error": "Video fayli bo‘sh yoki 5 GB dan katta."}), 400
+
+    settings = r2_storage_settings()
+    if not settings["configured"]:
+        return jsonify({
+            "ok": False,
+            "error": "Cloudflare R2 sozlanmagan. Railway Variables’da R2 account, access key, secret key, bucket va public URL ni kiriting.",
+        }), 503
+
+    content_type = R2_VIDEO_CONTENT_TYPES[extension]
+    object_key = f"videos/{uuid.uuid4().hex}{extension}"
+    try:
+        upload_url = create_r2_client(settings).generate_presigned_url(
+            "put_object",
+            Params={
+                "Bucket": settings["bucket"],
+                "Key": object_key,
+                "ContentType": content_type,
+            },
+            ExpiresIn=900,
+            HttpMethod="PUT",
+        )
+    except (BotoCoreError, ClientError):
+        app.logger.exception("Could not create a Cloudflare R2 upload URL")
+        return jsonify({
+            "ok": False,
+            "error": "Cloudflare R2 yuklash manzilini tayyorlay olmadi. R2 bucket va API kalitlarini tekshiring.",
+        }), 502
+
+    public_url = f"{settings['public_url']}/{quote(object_key, safe='/')}"
+    return jsonify({
+        "ok": True,
+        "upload_url": upload_url,
+        "video_url": public_url,
+        "content_type": content_type,
+    })
+
+
 @app.post("/admin/premium-content")
 def admin_premium_content_save():
     if not session.get("admin_authenticated"):
@@ -2053,13 +2183,22 @@ def admin_premium_content_save():
         if content_id not in content_ids:
             content_ids.append(content_id)
 
+    r2_settings = r2_storage_settings()
+    r2_video_prefix = (
+        f"{r2_settings['public_url']}/videos/"
+        if r2_settings["configured"]
+        else ""
+    )
     with get_db() as db:
         uploaded_ids = {
             row["id"] for row in db.execute("""
                 SELECT id FROM content
                 WHERE type IN ('movie','serial','anime')
-                  AND COALESCE(video_url,'') LIKE '/media/%'
-            """).fetchall()
+                  AND (
+                    COALESCE(video_url,'') LIKE '/media/%'
+                    OR (? != '' AND substr(video_url,1,length(?))=?)
+                  )
+            """, (r2_video_prefix, r2_video_prefix, r2_video_prefix)).fetchall()
         }
         if not set(content_ids).issubset(uploaded_ids):
             return jsonify({
@@ -2069,13 +2208,22 @@ def admin_premium_content_save():
         db.execute("""
             UPDATE content SET premium=0
             WHERE type IN ('movie','serial','anime')
-              AND COALESCE(video_url,'') LIKE '/media/%'
-        """)
+              AND (
+                COALESCE(video_url,'') LIKE '/media/%'
+                OR (? != '' AND substr(video_url,1,length(?))=?)
+              )
+        """, (r2_video_prefix, r2_video_prefix, r2_video_prefix))
         db.executemany(
             """UPDATE content SET premium=1
                WHERE id=? AND type IN ('movie','serial','anime')
-                 AND COALESCE(video_url,'') LIKE '/media/%'""",
-            [(content_id,) for content_id in content_ids],
+                 AND (
+                   COALESCE(video_url,'') LIKE '/media/%'
+                   OR (? != '' AND substr(video_url,1,length(?))=?)
+                 )""",
+            [
+                (content_id, r2_video_prefix, r2_video_prefix, r2_video_prefix)
+                for content_id in content_ids
+            ],
         )
     return jsonify({"ok": True, "count": len(content_ids)})
 

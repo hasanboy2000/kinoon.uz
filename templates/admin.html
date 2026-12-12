@@ -38,6 +38,21 @@
     </header>
 
     <section class="admin-panel active" id="dashboard-panel">
+      <div class="upload-pipeline panel">
+        <h2>Yangi video yuklash tizimi</h2>
+        <div class="upload-pipeline-steps">
+          <div class="upload-pipeline-step upload-step-admin"><b>Admin panel</b><span>MP4, WebM, MOV yoki MKV faylini tanlang</span></div>
+          <span class="upload-pipeline-arrow" aria-hidden="true">↓</span>
+          <div class="upload-pipeline-step upload-step-r2"><b>Cloudflare R2</b><span>Video serverni chetlab o‘tib, bulutga to‘g‘ridan-to‘g‘ri yuklanadi</span></div>
+          <span class="upload-pipeline-arrow" aria-hidden="true">↓</span>
+          <div class="upload-pipeline-step upload-step-railway"><b>Railway + Flask</b><span>Video URL manzili va kontent ma’lumotlari bazaga saqlanadi</span></div>
+          <span class="upload-pipeline-arrow" aria-hidden="true">↓</span>
+          <div class="upload-pipeline-step upload-step-site"><b>kinoonuz.uz</b><span>Foydalanuvchilar videoni saytda tomosha qiladi</span></div>
+        </div>
+        <p class="upload-pipeline-status {{ 'is-ready' if r2_upload_ready else 'is-not-ready' }}" role="status">
+          {% if r2_upload_ready %}Cloudflare R2 ulangan — yuklashga tayyor.{% else %}Cloudflare R2 sozlanmagan. Railway Variables’da R2 sozlamalarini kiriting; maxfiy kalitlarni chatga yoki kodga yozmang.{% endif %}
+        </p>
+      </div>
       <div class="dashboard-overview">
         <div class="dashboard-primary">
           <div class="panel premiere-admin-panel">
@@ -380,8 +395,8 @@
       <label>Poster fayli (JPG, PNG, WEBP, AVIF — 10 MB gacha)</label><input name="poster_file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif">
       <small>Posterni rasm fayli sifatida yuklang.</small>
       <input name="poster" type="hidden">
-      <label>Video fayl (MP4, WebM, MOV, MKV yoki MPEG-TS — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,.ts,video/mp4,video/webm,video/quicktime,video/x-matroska,video/mp2t">
-      <small>Videoni fayl sifatida yuklang. YouTube havolasi kerak emas.</small>
+      <label>Video fayl (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
+      <small>Video to‘g‘ridan-to‘g‘ri Cloudflare R2’ga yuklanadi; Railway serveri faqat manzil va ma’lumotlarni saqlaydi.</small>
       <input name="video_url" type="hidden">
       <label>Sifat</label><select name="quality"><option>4K</option><option>Full HD</option><option>HD</option><option>SD</option></select>
       <label>Tartib</label><input name="sort_order" type="number" value="0">
@@ -399,7 +414,8 @@
       <label>Qism nomi</label><input name="title" placeholder="1-qism" required>
       <label>Mavsum</label><input name="season" type="number" min="1" value="1"><small>Mavsumlar soniga yuqori chegara yo‘q.</small>
       <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
-      <label>Video fayli (MP4, WebM, MOV, MKV yoki MPEG-TS — 5 GB gacha; MPEG-TS avtomatik MP4 qilinadi)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,.ts,video/mp4,video/webm,video/quicktime,video/x-matroska,video/mp2t">
+      <label>Video fayli (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
+      <small>Video to‘g‘ridan-to‘g‘ri Cloudflare R2’ga yuklanadi.</small>
       <label>Yoki video URL</label><input name="video_url" placeholder="https://.../episode.m3u8">
       <label>Tartib</label><input name="sort_order" type="number" value="0">
       <p id="episodeSaveStatus" role="status"></p>
@@ -424,6 +440,6 @@
     </section>
   </div>
 
-  <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='r2-upload-1') }}"></script>
 </body>
 </html>
