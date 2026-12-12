@@ -38,21 +38,6 @@
     </header>
 
     <section class="admin-panel active" id="dashboard-panel">
-      <div class="upload-pipeline panel">
-        <h2>Yangi video yuklash tizimi</h2>
-        <div class="upload-pipeline-steps">
-          <div class="upload-pipeline-step upload-step-admin"><b>Admin panel</b><span>MP4, WebM, MOV yoki MKV faylini tanlang</span></div>
-          <span class="upload-pipeline-arrow" aria-hidden="true">↓</span>
-          <div class="upload-pipeline-step upload-step-r2"><b>Cloudflare R2</b><span>Video serverni chetlab o‘tib, bulutga to‘g‘ridan-to‘g‘ri yuklanadi</span></div>
-          <span class="upload-pipeline-arrow" aria-hidden="true">↓</span>
-          <div class="upload-pipeline-step upload-step-railway"><b>Railway + Flask</b><span>Video URL manzili va kontent ma’lumotlari bazaga saqlanadi</span></div>
-          <span class="upload-pipeline-arrow" aria-hidden="true">↓</span>
-          <div class="upload-pipeline-step upload-step-site"><b>kinoonuz.uz</b><span>Foydalanuvchilar videoni saytda tomosha qiladi</span></div>
-        </div>
-        <p class="upload-pipeline-status {{ 'is-ready' if r2_upload_ready else 'is-not-ready' }}" role="status">
-          {% if r2_upload_ready %}Cloudflare R2 ulangan — yuklashga tayyor.{% else %}Cloudflare R2 sozlanmagan. Railway Variables’da R2 sozlamalarini kiriting; maxfiy kalitlarni chatga yoki kodga yozmang.{% endif %}
-        </p>
-      </div>
       <div class="dashboard-overview">
         <div class="dashboard-primary">
           <div class="panel premiere-admin-panel">

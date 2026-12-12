@@ -24,20 +24,6 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 .premiere-admin-panel{padding-bottom:10px}.premiere-admin-panel>p{margin:10px 12px;color:#969daa;font-size:11px}.premiere-admin-panel form{padding:0 12px}.premiere-admin-panel select{display:block;width:100%;min-height:180px;max-height:300px;overflow:auto;border:1px solid #303641;border-radius:5px;background:#090c11;color:#edf0f5;padding:6px}.premiere-admin-panel option{padding:4px}.premiere-admin-panel .red-button{margin-top:8px;padding:0 12px}.premiere-admin-panel #premiereSaveStatus{margin-bottom:0}
 .episode-group-heading td{display:table-cell;height:42px;padding:5px 12px;background:#171421;border-top:2px solid #392758;color:#e2d9f3;font-weight:700}.episode-group-add{float:right;border:1px solid #6042a0;border-radius:4px;background:#211933;color:#d9c8ff;padding:5px 8px;cursor:pointer}
 .admin-poster-fallback{width:28px;height:34px;display:grid;place-items:center;border-radius:3px;background:linear-gradient(145deg,#373e4c,#151820);color:#bec6d4;font-weight:800}
-.upload-pipeline{padding:10px;margin-bottom:10px}
-.upload-pipeline h2{margin:0 0 9px;font-size:14px}
-.upload-pipeline-steps{display:grid;grid-template-columns:1fr 22px 1fr 22px 1fr 22px 1fr;align-items:center;gap:6px}
-.upload-pipeline-step{min-height:74px;padding:12px 8px;border-radius:8px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px}
-.upload-pipeline-step b{font-size:12px}
-.upload-pipeline-step span{font-size:10px;line-height:1.4;color:#d4d0dd}
-.upload-step-admin,.upload-step-site{background:#031a13}
-.upload-step-r2{background:#071221}
-.upload-step-railway{background:#150d20}
-.upload-pipeline-arrow{text-align:center;color:#c9c4d2}
-.upload-pipeline-status{margin:9px 0 0;font-size:11px}
-.upload-pipeline-status.is-ready{color:#65df9b}
-.upload-pipeline-status.is-not-ready{color:#ffbd68}
-@media(max-width:700px){.upload-pipeline-steps{grid-template-columns:1fr}.upload-pipeline-arrow{transform:rotate(0deg);line-height:12px}.upload-pipeline-step{min-height:62px}}
 @media(max-width:900px){
   .premiere-admin-panel select{min-height:220px;font-size:12px}
   .premiere-admin-panel option{white-space:normal;word-break:break-word}

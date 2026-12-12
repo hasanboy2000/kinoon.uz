@@ -1187,7 +1187,6 @@ def admin():
         stats=stats,
         top_views=top_views,
         analytics=analytics,
-        r2_upload_ready=r2_storage_settings()["configured"],
     )
 
 

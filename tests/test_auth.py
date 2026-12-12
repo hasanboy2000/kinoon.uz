@@ -533,24 +533,16 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(invalid_file.status_code, 400)
         create_client.assert_not_called()
 
-    def test_admin_dashboard_explains_direct_r2_upload_flow(self):
+    def test_admin_dashboard_hides_direct_r2_upload_explanation(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
-        environment = {
-            "CLOUDFLARE_R2_ACCOUNT_ID": "",
-            "CLOUDFLARE_R2_ACCESS_KEY_ID": "",
-            "CLOUDFLARE_R2_SECRET_ACCESS_KEY": "",
-            "CLOUDFLARE_R2_BUCKET": "",
-            "CLOUDFLARE_R2_PUBLIC_URL": "",
-        }
-        with patch.dict(os.environ, environment):
-            response = self.client.get("/admin")
+        response = self.client.get("/admin")
 
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
-        self.assertIn("Yangi video yuklash tizimi", html)
-        self.assertIn("Cloudflare R2 sozlanmagan", html)
-        self.assertIn("Railway + Flask", html)
+        self.assertNotIn("Yangi video yuklash tizimi", html)
+        self.assertNotIn("upload-pipeline", html)
+        self.assertIn("Boshqaruv paneli", html)
 
     def test_r2_uploaded_videos_are_available_in_premium_selection(self):
         with self.client.session_transaction() as browser_session:
