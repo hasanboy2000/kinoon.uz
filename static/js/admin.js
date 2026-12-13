@@ -21,6 +21,11 @@ document.querySelectorAll('[data-panel]').forEach(button => {
     button.classList.add('active')
     document.getElementById(`${button.dataset.panel}-panel`).classList.add('active')
     document.getElementById('panelTitle').textContent = button.dataset.title || panelTitles[button.dataset.panel]
+    button.scrollIntoView({
+      block: 'nearest',
+      inline: 'center',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    })
   })
 })
 

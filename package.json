@@ -4,5 +4,8 @@
   "private": true,
   "scripts": {
     "start": "node start.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0"
   }
 }

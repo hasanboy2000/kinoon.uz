@@ -1197,6 +1197,9 @@ function openSelectedVideo(button) {
     return
   }
 
+  const collectionModal = document.getElementById('collectionModal')
+  if (collectionModal && !collectionModal.hidden) closeCollectionPanel()
+
   if (!playerModal.hidden) stopWatchPlayer(false)
   openContentDetail(button)
 }
