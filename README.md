@@ -57,13 +57,11 @@ Asosiy domen `https://kinoonuz.uz`. Production’da Google va Apple redirect URI
 
 Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
 
-Admin paneldagi kino, serial, anime va qism formalaridan MP4, WebM, MOV yoki MKV videolarini (5 GB gacha), poster rasmlarini (10 MB gacha) yuklash mumkin. Tanlangan video kompyuteringizdan Flask serveriga yuborilib, `static/uploads/content/videos` papkasiga lokal saqlanadi; posterlar `static/uploads/content/images` papkasida saqlanadi. Anime yoki qismlarga o‘z serveringizdagi to‘g‘ridan-to‘g‘ri video URL’ni ham kiritish mumkin.
+`DATABASE_URL` PostgreSQL ulanish manzilini muhit o‘zgaruvchisida sozlang (hostingda service Variables, lokalda `.env`). Shunda ilovaning kino, anime, foydalanuvchi, to‘lov va admin sozlama ma’lumotlari PostgreSQL’da saqlanadi. `DATABASE_URL` production muhitida majburiy; faqat lokal ishlab chiqish/testda berilmasa SQLite ishlatiladi.
 
-Railway’da ma’lumotlar deploydan keyin ham saqlanishi uchun service’ga Volume ulang va mount path’ni `/data` qiling. Service Variables’da `DATA_DIR=/data` o‘rnating va qayta deploy qiling. Shunda SQLite bazasi `/data/zenvio.db`, poster rasmlari va eski lokal videolar `/data/static/uploads/content` ichida saqlanadi. Agar `/data/zenvio.db` hali mavjud bo‘lmasa, ilova repodagi eski `zenvio.db` faylidan bazani bir marta ko‘chiradi. Lokal rejimda `DATA_DIR` berilmasa, avvalgi saqlash yo‘llari ishlaydi.
+Admin paneldagi kino, serial, anime va qism formalaridan MP4, WebM, MOV yoki MKV videolarini (5 GB gacha), poster rasmlarini (10 MB gacha) tanlab yuklang. Fayllar ham PostgreSQL Large Objects ichida saqlanadi va pleerga bo‘laklab uzatiladi; buning uchun ulanish foydalanuvchisida PostgreSQL Large Objects yaratish huquqi bo‘lishi, bazada esa yetarli disk va backup sig‘imi bo‘lishi kerak. Anime yoki qismlarga o‘z serveringizdagi bevosita video URL’ni ham kiritish mumkin.
 
-Git’ga qo‘shilmaydigan oldingi media fayllarni ko‘chirish uchun deploydan so‘ng Admin → Sozlamalar → **Eski rasm va videolarni serverga tiklash** bo‘limida kompyuterdagi `static/uploads/content` papkasini tanlang. Fayllar ketma-ket yuklanadi; jarayon uzilsa, papkani qayta tanlab davom ettirish mumkin. Fayllar ko‘p yoki katta bo‘lsa, ko‘chirish uzoq vaqt oladi.
-
-`MEDIA_UPLOAD_DIR` alohida o‘rnatilsa, u `DATA_DIR` dagi media papkasini almashtiradi; doimiy saqlash uchun u ham Volume ichidagi yo‘l bo‘lishi kerak.
+PostgreSQL bo‘sh bo‘lsa, ilova ilk ishga tushganda mavjud SQLite ma’lumotlarini va topilgan lokal poster/video fayllarini bir marta ko‘chiradi. Katta videolar sababli ilk ishga tushish uzoq davom etishi mumkin; PostgreSQL’da oldindan ma’lumot bo‘lsa, mavjud SQLite ma’lumotlari import qilinmaydi. Eski, bazada ko‘rsatilgan lekin kompyuterda topilmagan media fayllari avtomatik ko‘chmaydi.
 
 ### cPanel/Plesk hostingiga joylash
 

@@ -5,10 +5,16 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from urllib.parse import parse_qs, quote, urlparse
 
+_saved_database_url = os.environ.get("DATABASE_URL")
+os.environ["DATABASE_URL"] = ""
 import main as zenvio
+if _saved_database_url is None:
+    os.environ.pop("DATABASE_URL", None)
+else:
+    os.environ["DATABASE_URL"] = _saved_database_url
 
 
 class AuthenticationTests(unittest.TestCase):
@@ -212,6 +218,53 @@ class AuthenticationTests(unittest.TestCase):
     def tearDown(self):
         zenvio.DB_FILE = self.original_db_file
         self.temp_dir.cleanup()
+
+    def test_postgresql_adapter_translates_sqlite_queries_and_rows(self):
+        query, parameters = zenvio.prepare_postgresql_query(
+            "PRAGMA table_info(content)"
+        )
+        self.assertIn("information_schema.columns", query)
+        self.assertEqual(parameters, ("content",))
+
+        query, parameters = zenvio.prepare_postgresql_query(
+            "INSERT OR IGNORE INTO telegram_bot_updates (update_id,received_at) VALUES (?,?)"
+        )
+        self.assertIn("ON CONFLICT DO NOTHING", query)
+        self.assertIn("VALUES (%s,%s)", query)
+        self.assertIsNone(parameters)
+
+        row = zenvio.PostgreSQLRow(("id", "title"), (7, "Anime"))
+        self.assertEqual(row[0], 7)
+        self.assertEqual(row["title"], "Anime")
+        self.assertEqual(dict(row), {"id": 7, "title": "Anime"})
+
+    def test_admin_settings_are_migrated_and_saved_in_postgresql(self):
+        settings_file = Path(self.temp_dir.name) / "admin_settings.json"
+        settings_file.write_text(
+            json.dumps({"contact_email": "owner@example.com"}),
+            encoding="utf-8",
+        )
+        db = Mock()
+        db.execute.return_value.fetchone.return_value = None
+        db_context = MagicMock()
+        db_context.__enter__.return_value = db
+        db_context.__exit__.return_value = False
+
+        with patch.object(zenvio, "DATABASE_URL", "postgresql://configured"):
+            with patch.object(zenvio, "SETTINGS_FILE", settings_file):
+                with patch.object(zenvio, "get_db", return_value=db_context):
+                    settings = zenvio.get_settings()
+                    zenvio.save_settings({"contact_email": "new@example.com"})
+
+        self.assertEqual(settings, {"contact_email": "owner@example.com"})
+        self.assertIn("app_settings", db.execute.call_args_list[0].args[0])
+        self.assertEqual(db.execute.call_args_list[0].args[1], ("admin",))
+        self.assertIn("app_settings", db.execute.call_args_list[1].args[0])
+        self.assertIn("app_settings", db.execute.call_args_list[2].args[0])
+        self.assertEqual(
+            json.loads(db.execute.call_args_list[2].args[1][1]),
+            {"contact_email": "new@example.com"},
+        )
 
     def test_admin_lists_all_video_types_and_deletes_content_with_episodes(self):
         with zenvio.get_db() as db:

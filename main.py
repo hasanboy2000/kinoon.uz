@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import io
 import uuid
 import base64
 import os
@@ -7,10 +8,12 @@ import re
 import hashlib
 import secrets
 import hmac
+import mimetypes
 import smtplib
 import subprocess
+import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from werkzeug.utils import secure_filename
@@ -27,8 +30,14 @@ from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+try:
+    import psycopg2
+except ImportError:
+    psycopg2 = None
+
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
 IS_PRODUCTION = APP_ENV == "production"
 FLASK_SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "")
@@ -41,6 +50,7 @@ if IS_PRODUCTION:
             ("FLASK_SECRET_KEY", FLASK_SECRET_KEY),
             ("ADMIN_USERNAME", ADMIN_USERNAME),
             ("ADMIN_PASSWORD", ADMIN_PASSWORD),
+            ("DATABASE_URL", DATABASE_URL),
         )
         if not value.strip()
     ]
@@ -97,7 +107,13 @@ def handle_upload_too_large(error):
 
 SETTINGS_FILE = Path(__file__).resolve().parent / "admin_settings.json"
 OFFICIAL_CATALOG_FILE = Path(__file__).resolve().parent / "official_youtube_catalog.json"
-if not SETTINGS_FILE.exists():
+DEFAULT_SETTINGS = {
+    "telegram_link": "https://t.me/ZENVIO_Bot",
+    "bot_token": "",
+    "bot_username": "ZENVIO_Bot",
+    "carousel_interval_seconds": 2,
+}
+if not DATABASE_URL and not SETTINGS_FILE.exists():
     SETTINGS_FILE.write_text(json.dumps({
         "telegram_link": "https://t.me/ZENVIO_Bot",
         "bot_token": "",
@@ -106,12 +122,38 @@ if not SETTINGS_FILE.exists():
     }, ensure_ascii=False), encoding="utf-8")
 
 def get_settings():
+    if DATABASE_URL:
+        with get_db() as db:
+            row = db.execute(
+                "SELECT setting_value FROM app_settings WHERE setting_key=?",
+                ("admin",),
+            ).fetchone()
+            if row:
+                return json.loads(row["setting_value"])
+            try:
+                settings = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, FileNotFoundError):
+                settings = DEFAULT_SETTINGS
+            db.execute(
+                """INSERT INTO app_settings (setting_key,setting_value) VALUES (?,?)
+                   ON CONFLICT(setting_key) DO NOTHING""",
+                ("admin", json.dumps(settings, ensure_ascii=False)),
+            )
+            return settings
     try:
         return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, FileNotFoundError):
-        return {"telegram_link": "", "bot_token": "", "bot_username": ""}
+        return DEFAULT_SETTINGS
 
 def save_settings(settings):
+    if DATABASE_URL:
+        with get_db() as db:
+            db.execute(
+                """INSERT INTO app_settings (setting_key,setting_value) VALUES (?,?)
+                   ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value""",
+                ("admin", json.dumps(settings, ensure_ascii=False, indent=2)),
+            )
+        return
     SETTINGS_FILE.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -196,67 +238,140 @@ def save_admin_media_upload(upload, media_type):
         raise ValueError("Yuklanayotgan fayl bo‘sh.")
 
     media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
-    target_directory = MEDIA_UPLOAD_DIR / media_subdirectory
-    target_directory.mkdir(parents=True, exist_ok=True)
-    filename = f"{uuid.uuid4().hex}{extension}"
-    target = target_directory / filename
+    if DATABASE_URL:
+        upload.stream.seek(0)
+        header = upload.stream.read(564) if media_type == "video" else b""
+        upload.stream.seek(0)
+        is_transport_stream = any(
+            len(header) >= offset + stride * 2 + 1
+            and header[offset] == 0x47
+            and header[offset + stride] == 0x47
+            and header[offset + stride * 2] == 0x47
+            for stride, offset in ((188, 0), (192, 4))
+        )
+        if not is_transport_stream:
+            filename = f"{uuid.uuid4().hex}{extension}"
+            relative_path = f"{media_subdirectory}/{filename}"
+            try:
+                with get_db() as db:
+                    save_postgresql_media(
+                        db,
+                        relative_path,
+                        upload.stream,
+                        size,
+                        mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                    )
+            except DATABASE_ERROR_TYPES as error:
+                app.logger.exception("PostgreSQL media upload failed")
+                raise ValueError("Faylni PostgreSQL bazasiga saqlab bo‘lmadi.") from error
+            return f"/media/{relative_path}"
+
+    temporary_directory = tempfile.TemporaryDirectory(prefix="kino-media-") if DATABASE_URL else None
+    target_directory = (
+        Path(temporary_directory.name) / media_subdirectory
+        if temporary_directory
+        else MEDIA_UPLOAD_DIR / media_subdirectory
+    )
     try:
+        target_directory.mkdir(parents=True, exist_ok=True)
+        filename = f"{uuid.uuid4().hex}{extension}"
+        target = target_directory / filename
         upload.save(target)
+        if media_type == "video":
+            with target.open("rb") as stream:
+                header = stream.read(564)
+            sync_offset = next(
+                (
+                    offset
+                    for stride, offset in ((188, 0), (192, 4))
+                    if len(header) >= offset + stride * 2 + 1
+                    and header[offset] == 0x47
+                    and header[offset + stride] == 0x47
+                    and header[offset + stride * 2] == 0x47
+                ),
+                None,
+            )
+            if sync_offset is not None:
+                normalized = target.with_name(f"{target.stem}.normalized.mp4")
+                mp4_target = target.with_suffix(".mp4")
+                try:
+                    subprocess.run(
+                        [
+                            imageio_ffmpeg.get_ffmpeg_exe(),
+                            "-y",
+                            "-v",
+                            "error",
+                            "-i",
+                            str(target),
+                            "-map",
+                            "0:v:0",
+                            "-map",
+                            "0:a?",
+                            "-c",
+                            "copy",
+                            "-movflags",
+                            "+faststart",
+                            str(normalized),
+                        ],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
+                    os.replace(normalized, mp4_target)
+                    if mp4_target != target:
+                        target.unlink()
+                    target = mp4_target
+                    filename = target.name
+                except (OSError, subprocess.CalledProcessError) as error:
+                    target.unlink(missing_ok=True)
+                    normalized.unlink(missing_ok=True)
+                    raise ValueError(
+                        "Video MPEG-TS formatida ekan va MP4 ga o‘tkazib bo‘lmadi. "
+                        "Iltimos, MP4 yoki WebM formatidagi videoni yuklang."
+                    ) from error
+            if DATABASE_URL:
+                relative_path = f"{media_subdirectory}/{filename}"
+                try:
+                    with target.open("rb") as stream, get_db() as db:
+                        save_postgresql_media(
+                            db,
+                            relative_path,
+                            stream,
+                            target.stat().st_size,
+                            mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                        )
+                except DATABASE_ERROR_TYPES as error:
+                    app.logger.exception("PostgreSQL media upload failed")
+                    raise ValueError("Faylni PostgreSQL bazasiga saqlab bo‘lmadi.") from error
+                return f"/media/{relative_path}"
+        return f"/media/{media_subdirectory}/{filename}"
     except (OSError, IOError) as error:
         raise ValueError("Serverga faylni saqlab bo‘lmadi. Disk xotirasi va yozish ruxsatini tekshiring.") from error
-    if media_type == "video":
-        with target.open("rb") as stream:
-            header = stream.read(564)
-        sync_offset = next(
-            (
-                offset
-                for stride, offset in ((188, 0), (192, 4))
-                if len(header) >= offset + stride * 2 + 1
-                and header[offset] == 0x47
-                and header[offset + stride] == 0x47
-                and header[offset + stride * 2] == 0x47
-            ),
-            None,
+    finally:
+        if temporary_directory:
+            temporary_directory.cleanup()
+
+
+def save_postgresql_media(db, relative_path, stream, size, content_type):
+    large_object = db.raw_connection.lobject(0, "wb")
+    try:
+        remaining = size
+        while remaining:
+            chunk = stream.read(min(1024 * 1024, remaining))
+            if not chunk:
+                raise OSError("Faylni to‘liq o‘qib bo‘lmadi.")
+            large_object.write(chunk)
+            remaining -= len(chunk)
+        db.execute(
+            """INSERT INTO media_objects (path,object_oid,content_type,byte_size)
+               VALUES (?,?,?,?)""",
+            (relative_path, large_object.oid, content_type, size),
         )
-        if sync_offset is not None:
-            normalized = target.with_name(f"{target.stem}.normalized.mp4")
-            mp4_target = target.with_suffix(".mp4")
-            try:
-                subprocess.run(
-                    [
-                        imageio_ffmpeg.get_ffmpeg_exe(),
-                        "-y",
-                        "-v",
-                        "error",
-                        "-i",
-                        str(target),
-                        "-map",
-                        "0:v:0",
-                        "-map",
-                        "0:a?",
-                        "-c",
-                        "copy",
-                        "-movflags",
-                        "+faststart",
-                        str(normalized),
-                    ],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-                os.replace(normalized, mp4_target)
-                if mp4_target != target:
-                    target.unlink()
-                target = mp4_target
-                filename = target.name
-            except (OSError, subprocess.CalledProcessError) as error:
-                target.unlink(missing_ok=True)
-                normalized.unlink(missing_ok=True)
-                raise ValueError(
-                    "Video MPEG-TS formatida ekan va MP4 ga o‘tkazib bo‘lmadi. "
-                    "Iltimos, MP4 yoki WebM formatidagi videoni yuklang."
-                ) from error
-    return f"/media/{media_subdirectory}/{filename}"
+    except Exception:
+        large_object.unlink()
+        raise
+    finally:
+        large_object.close()
 
 
 def hash_password(password):
@@ -284,6 +399,8 @@ DB_FILE = DATA_DIR / "zenvio.db"
 
 
 def migrate_legacy_database_to_data_dir():
+    if DATABASE_URL:
+        return
     legacy_db_file = PROJECT_ROOT / "zenvio.db"
     if DB_FILE == legacy_db_file or DB_FILE.exists() or not legacy_db_file.is_file():
         return
@@ -306,6 +423,145 @@ MOVIE_LANGUAGE_LABELS = {
     "kk": "Qozoqcha",
     "ru": "Ruscha",
 }
+
+
+class PostgreSQLRow:
+    def __init__(self, columns, values):
+        normalized_values = tuple(
+            float(value) if isinstance(value, Decimal) else value
+            for value in values
+        )
+        self._values = normalized_values
+        self._mapping = dict(zip(columns, normalized_values))
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return self._mapping[key]
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def keys(self):
+        return self._mapping.keys()
+
+
+class PostgreSQLCursor:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
+
+    def _row(self, values):
+        if values is None:
+            return None
+        columns = [column.name if hasattr(column, "name") else column[0]
+                   for column in self._cursor.description]
+        return PostgreSQLRow(columns, values)
+
+    def fetchone(self):
+        return self._row(self._cursor.fetchone())
+
+    def fetchall(self):
+        if self._cursor.description is None:
+            return []
+        return [self._row(row) for row in self._cursor.fetchall()]
+
+
+def prepare_postgresql_query(query):
+    if query.strip().upper() == "BEGIN IMMEDIATE":
+        return "BEGIN", None
+
+    table_info = re.fullmatch(r"\s*PRAGMA\s+table_info\((\w+)\)\s*;?\s*", query, re.IGNORECASE)
+    if table_info:
+        return (
+            "SELECT column_name AS name FROM information_schema.columns "
+            "WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position",
+            (table_info.group(1),),
+        )
+
+    ignore_conflicts = re.match(r"\s*INSERT\s+OR\s+IGNORE\s+INTO\b", query, re.IGNORECASE)
+    if ignore_conflicts:
+        query = re.sub(
+            r"(\s*)INSERT\s+OR\s+IGNORE\s+INTO\b",
+            r"\1INSERT INTO",
+            query,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+
+    translated = []
+    quote_character = None
+    index = 0
+    while index < len(query):
+        character = query[index]
+        if quote_character:
+            translated.append(character)
+            if character == quote_character:
+                if index + 1 < len(query) and query[index + 1] == quote_character:
+                    translated.append(query[index + 1])
+                    index += 1
+                else:
+                    quote_character = None
+        elif character in ("'", '"'):
+            quote_character = character
+            translated.append(character)
+        elif character == "?":
+            translated.append("%s")
+        else:
+            translated.append(character)
+        index += 1
+    query = "".join(translated)
+    if ignore_conflicts and not re.search(r"\bON\s+CONFLICT\b", query, re.IGNORECASE):
+        query = query.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+    return query, None
+
+
+class PostgreSQLConnection:
+    def __init__(self, connection):
+        self.raw_connection = connection
+
+    def execute(self, query, parameters=None):
+        query, replacement_parameters = prepare_postgresql_query(query)
+        if replacement_parameters is not None:
+            parameters = replacement_parameters
+        cursor = self.raw_connection.cursor()
+        cursor.execute(query, parameters if parameters else None)
+        return PostgreSQLCursor(cursor)
+
+    def executemany(self, query, parameters):
+        query, replacement_parameters = prepare_postgresql_query(query)
+        if replacement_parameters is not None:
+            raise ValueError("PRAGMA so‘rovini executemany orqali bajarib bo‘lmaydi")
+        cursor = self.raw_connection.cursor()
+        cursor.executemany(query, parameters)
+        return PostgreSQLCursor(cursor)
+
+    def executescript(self, script):
+        for statement in script.split(";"):
+            if statement.strip():
+                self.execute(statement)
+
+    def commit(self):
+        self.raw_connection.commit()
+
+    def rollback(self):
+        self.raw_connection.rollback()
+
+    def close(self):
+        self.raw_connection.close()
+
+
+DATABASE_ERROR_TYPES = (sqlite3.Error, RuntimeError) + (
+    (psycopg2.Error,) if psycopg2 is not None else ()
+)
+
+
 def movie_language_code(value):
     language = str(value or "").casefold().strip()
     if language in {"tr", "tur", "turkish", "turk", "turkcha"} or any(
@@ -333,9 +589,14 @@ def movie_language_code(value):
 
 @contextmanager
 def get_db():
-    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_FILE)
-    connection.row_factory = sqlite3.Row
+    if DATABASE_URL:
+        if psycopg2 is None:
+            raise RuntimeError("PostgreSQL uchun psycopg2-binary bog‘liqligini o‘rnating.")
+        connection = PostgreSQLConnection(psycopg2.connect(DATABASE_URL, connect_timeout=10))
+    else:
+        DB_FILE.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(DB_FILE)
+        connection.row_factory = sqlite3.Row
     try:
         yield connection
     except Exception:
@@ -413,9 +674,9 @@ def init_db():
                 director TEXT NOT NULL DEFAULT '',
                 writer TEXT NOT NULL DEFAULT '',
                 producer TEXT NOT NULL DEFAULT '',
-                operator TEXT NOT NULL DEFAULT '',
+                "operator" TEXT NOT NULL DEFAULT '',
                 editor TEXT NOT NULL DEFAULT '',
-                cast TEXT NOT NULL DEFAULT '',
+                "cast" TEXT NOT NULL DEFAULT '',
                 screenshots TEXT NOT NULL DEFAULT '',
                 backdrop TEXT NOT NULL DEFAULT '',
                 download_url TEXT NOT NULL DEFAULT '',
@@ -540,6 +801,20 @@ def init_db():
                 expires_at TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS media_objects (
+                path TEXT PRIMARY KEY,
+                object_oid OID NOT NULL,
+                content_type TEXT NOT NULL,
+                byte_size BIGINT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS app_migrations (
+                name TEXT PRIMARY KEY,
+                completed_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL
+            );
         """)
         content_columns = {row["name"] for row in db.execute("PRAGMA table_info(content)").fetchall()}
         if "language" not in content_columns:
@@ -574,7 +849,8 @@ def init_db():
             "premium": "INTEGER NOT NULL DEFAULT 0",
         }.items():
             if column not in content_columns:
-                db.execute(f"ALTER TABLE content ADD COLUMN {column} {definition}")
+                column_name = f'"{column}"' if column in {"cast", "operator"} else column
+                db.execute(f"ALTER TABLE content ADD COLUMN {column_name} {definition}")
                 content_columns.add(column)
         db.execute(
             "CREATE INDEX IF NOT EXISTS idx_content_ratings_content ON content_ratings(content_id)"
@@ -588,7 +864,8 @@ def init_db():
         db.execute("UPDATE comments SET video_id=content_id WHERE video_id='' OR video_id IS NULL")
         reset_marker = Path(__file__).resolve().parent / ".demo-content-reset"
         if not reset_marker.exists():
-            db.execute("DELETE FROM content")
+            if not DATABASE_URL:
+                db.execute("DELETE FROM content")
             reset_marker.write_text("reset", encoding="utf-8")
 
         purge_live_tv_content(db)
@@ -669,6 +946,150 @@ def ensure_account_columns():
 
 
 ensure_account_columns()
+
+
+def migrate_sqlite_data_to_postgres():
+    if not DATABASE_URL:
+        return
+    sqlite_file = next(
+        (
+            candidate
+            for candidate in (DB_FILE, PROJECT_ROOT / "zenvio.db")
+            if candidate.is_file()
+        ),
+        None,
+    )
+    if sqlite_file is None:
+        return
+
+    tables = (
+        "accounts", "content", "plans", "payments", "account_identities",
+        "episodes", "views", "comments", "video_reactions", "content_ratings",
+        "shorts", "contact_requests", "favorites", "watch_history",
+        "balance_transactions", "bank_payment_events", "telegram_bot_updates",
+        "telegram_link_codes",
+    )
+    imported_media = 0
+    missing_media = 0
+    with closing(sqlite3.connect(sqlite_file)) as source, get_db() as destination:
+        source.row_factory = sqlite3.Row
+        marker = destination.execute(
+            """INSERT INTO app_migrations (name,completed_at) VALUES (?,?)
+               ON CONFLICT(name) DO NOTHING""",
+            ("sqlite-to-postgres-v1", datetime.utcnow().isoformat()),
+        )
+        if marker.rowcount == 0:
+            return
+
+        existing_data = any(
+            destination.execute(
+                f'SELECT EXISTS(SELECT 1 FROM "{table}" LIMIT 1)'
+            ).fetchone()[0]
+            for table in ("accounts", "content", "payments", "episodes", "contact_requests")
+        )
+        if existing_data:
+            app.logger.info("Skipped SQLite import because PostgreSQL already contains application data.")
+            return
+
+        available_tables = {
+            row["name"]
+            for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        for table in tables:
+            if table not in available_tables:
+                continue
+            source_cursor = source.execute(f'SELECT * FROM "{table}"')
+            columns = [column[0] for column in source_cursor.description]
+            quoted_columns = ",".join(
+                '"' + column.replace('"', '""') + '"'
+                for column in columns
+            )
+            placeholders = ",".join("?" for _ in columns)
+            statement = (
+                f'INSERT INTO "{table}" ({quoted_columns}) VALUES ({placeholders}) '
+                "ON CONFLICT DO NOTHING"
+            )
+            while True:
+                rows = source_cursor.fetchmany(500)
+                if not rows:
+                    break
+                destination.executemany(statement, [tuple(row) for row in rows])
+
+        references = (
+            ("content", "poster", "id"),
+            ("content", "video_url", "id"),
+            ("episodes", "video_url", "id"),
+            ("accounts", "avatar", "id"),
+            ("payments", "proof", "id"),
+        )
+        stored_paths = set()
+        for table, column, row_id in references:
+            if table not in available_tables:
+                continue
+            for row in source.execute(
+                f'SELECT "{row_id}","{column}" FROM "{table}"'
+            ):
+                media_url = row[column]
+                if not isinstance(media_url, str):
+                    continue
+                if media_url.startswith("/media/"):
+                    relative_path = media_url[len("/media/"):]
+                    storage_roots = (
+                        MEDIA_UPLOAD_DIR.resolve(),
+                        (PROJECT_ROOT / "static" / "uploads" / "content").resolve(),
+                    )
+                elif media_url.startswith("/static/uploads/avatars/"):
+                    relative_path = media_url[len("/static/uploads/"):]
+                    storage_roots = ((PROJECT_ROOT / "static" / "uploads").resolve(),)
+                elif media_url.startswith("/static/uploads/payments/"):
+                    relative_path = media_url[len("/static/uploads/"):]
+                    storage_roots = ((PROJECT_ROOT / "static" / "uploads").resolve(),)
+                else:
+                    continue
+
+                relative = Path(relative_path)
+                if relative.is_absolute() or ".." in relative.parts:
+                    missing_media += 1
+                    continue
+                if relative_path not in stored_paths:
+                    media_file = None
+                    for root in storage_roots:
+                        candidate = (root / relative).resolve()
+                        try:
+                            candidate.relative_to(root)
+                        except ValueError:
+                            continue
+                        if candidate.is_file():
+                            media_file = candidate
+                            break
+                    if media_file is None:
+                        missing_media += 1
+                        continue
+                    with media_file.open("rb") as stream:
+                        save_postgresql_media(
+                            destination,
+                            relative_path,
+                            stream,
+                            media_file.stat().st_size,
+                            mimetypes.guess_type(media_file.name)[0] or "application/octet-stream",
+                        )
+                    stored_paths.add(relative_path)
+                    imported_media += 1
+
+                if not media_url.startswith("/media/"):
+                    destination.execute(
+                        f'UPDATE "{table}" SET "{column}"=? WHERE "{row_id}"=?',
+                        (f"/media/{relative_path}", row[row_id]),
+                    )
+
+    app.logger.info(
+        "SQLite to PostgreSQL migration complete: %s media files copied, %s missing.",
+        imported_media,
+        missing_media,
+    )
+
+
+migrate_sqlite_data_to_postgres()
 
 
 def get_or_create_account(provider="", phone=""):
@@ -1920,7 +2341,7 @@ def telegram_webhook():
         reply = telegram_bot_message_reply(message)
         if reply:
             telegram_bot_send_message(bot_token, reply[0], reply[1])
-    except (RuntimeError, sqlite3.Error):
+    except DATABASE_ERROR_TYPES:
         with get_db() as db:
             db.execute("DELETE FROM telegram_bot_updates WHERE update_id=?", (update_id,))
         return jsonify({"ok": False, "error": "Telegram xabarini qayta ishlashda xatolik"}), 502
@@ -2039,7 +2460,7 @@ def admin_content_save():
         db.execute("""
             INSERT INTO content (
                 id,type,title,year,genre,summary,language,poster,video_url,quality,active,sort_order,created_at,min_age,
-                original_title,russian_title,country,release_date,world_premiere,duration,director,writer,producer,operator,editor,cast,screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url,kp_rating,imdb_rating
+                original_title,russian_title,country,release_date,world_premiere,duration,director,writer,producer,"operator",editor,"cast",screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url,kp_rating,imdb_rating
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 type=excluded.type,title=excluded.title,year=excluded.year,genre=excluded.genre,summary=excluded.summary,language=excluded.language,
@@ -2048,7 +2469,7 @@ def admin_content_save():
                 original_title=excluded.original_title,russian_title=excluded.russian_title,country=excluded.country,
                 release_date=excluded.release_date,world_premiere=excluded.world_premiere,duration=excluded.duration,
                 director=excluded.director,writer=excluded.writer,producer=excluded.producer,
-                operator=excluded.operator,editor=excluded.editor,cast=excluded.cast,screenshots=excluded.screenshots,
+                "operator"=excluded."operator",editor=excluded.editor,"cast"=excluded."cast",screenshots=excluded.screenshots,
                 backdrop=excluded.backdrop,download_url=excluded.download_url,telegram_download_url=excluded.telegram_download_url,
                 google_play_url=excluded.google_play_url,app_store_url=excluded.app_store_url,
                 kp_rating=excluded.kp_rating,imdb_rating=excluded.imdb_rating
@@ -2113,6 +2534,72 @@ def admin_premium_content_save():
 
 @app.get("/media/<path:filename>")
 def uploaded_media(filename):
+    if DATABASE_URL:
+        with get_db() as db:
+            media = db.execute(
+                "SELECT object_oid,content_type,byte_size FROM media_objects WHERE path=?",
+                (filename,),
+            ).fetchone()
+        if media:
+            size = int(media["byte_size"])
+            start = 0
+            end = size - 1
+            status_code = 200
+            range_header = request.headers.get("Range")
+            if range_header:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+                if not match or (not match.group(1) and not match.group(2)):
+                    return Response(
+                        status=416,
+                        headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes"},
+                    )
+                try:
+                    if match.group(1):
+                        start = int(match.group(1))
+                        end = int(match.group(2)) if match.group(2) else end
+                    else:
+                        suffix_length = int(match.group(2))
+                        if suffix_length == 0:
+                            raise ValueError
+                        start = max(0, size - suffix_length)
+                except ValueError:
+                    return Response(
+                        status=416,
+                        headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes"},
+                    )
+                if start >= size or start > end:
+                    return Response(
+                        status=416,
+                        headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes"},
+                    )
+                end = min(end, size - 1)
+                status_code = 206
+
+            def stream_large_object():
+                with get_db() as db:
+                    large_object = db.raw_connection.lobject(int(media["object_oid"]), "rb")
+                    try:
+                        large_object.seek(start)
+                        remaining = end - start + 1
+                        while remaining:
+                            chunk = large_object.read(min(1024 * 1024, remaining))
+                            if not chunk:
+                                break
+                            remaining -= len(chunk)
+                            yield chunk
+                    finally:
+                        large_object.close()
+
+            response = Response(
+                stream_large_object(),
+                status=status_code,
+                mimetype=media["content_type"],
+            )
+            response.headers["Accept-Ranges"] = "bytes"
+            response.headers["Content-Length"] = str(end - start + 1)
+            if status_code == 206:
+                response.headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+            return response
     return send_from_directory(MEDIA_UPLOAD_DIR, filename)
 
 
@@ -2172,6 +2659,28 @@ def admin_media_restore():
         }), 400
 
     media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
+    if DATABASE_URL:
+        relative_path = media_url[len("/media/"):]
+        try:
+            with get_db() as db:
+                existing = db.execute(
+                    "SELECT 1 FROM media_objects WHERE path=?",
+                    (relative_path,),
+                ).fetchone()
+                if existing:
+                    return jsonify({"ok": True, "already_exists": True})
+                save_postgresql_media(
+                    db,
+                    relative_path,
+                    upload.stream,
+                    size,
+                    mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                )
+        except DATABASE_ERROR_TYPES:
+            app.logger.exception("PostgreSQL media restore failed")
+            return jsonify({"ok": False, "error": "Fayl PostgreSQL bazasiga saqlanmadi."}), 503
+        return jsonify({"ok": True, "restored": True})
+
     target_directory = (
         MEDIA_UPLOAD_DIR / media_subdirectory
         if media_url == f"/media/{media_subdirectory}/{filename}"
@@ -3249,13 +3758,26 @@ def profile_avatar():
     if not avatar_data:
         return jsonify({"ok": False, "error": "Rasm fayli bo‘sh"}), 400
     account = get_or_create_account(session.get("provider", ""))
-    upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "avatars"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{account['id']}_{secure_filename(uploaded.filename)}"
-    upload_dir.joinpath(filename).write_bytes(avatar_data)
-    avatar_url = f"/static/uploads/avatars/{quote(filename)}"
-    with get_db() as db:
-        db.execute("UPDATE accounts SET avatar=? WHERE id=?", (avatar_url, account["id"]))
+    filename = f"{account['id']}_{uuid.uuid4().hex}{Path(secure_filename(uploaded.filename)).suffix.lower()}"
+    if DATABASE_URL:
+        relative_path = f"avatars/{filename}"
+        avatar_url = f"/media/{relative_path}"
+        with get_db() as db:
+            save_postgresql_media(
+                db,
+                relative_path,
+                io.BytesIO(avatar_data),
+                len(avatar_data),
+                uploaded.mimetype,
+            )
+            db.execute("UPDATE accounts SET avatar=? WHERE id=?", (avatar_url, account["id"]))
+    else:
+        upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "avatars"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        upload_dir.joinpath(filename).write_bytes(avatar_data)
+        avatar_url = f"/static/uploads/avatars/{quote(filename)}"
+        with get_db() as db:
+            db.execute("UPDATE accounts SET avatar=? WHERE id=?", (avatar_url, account["id"]))
     return jsonify({"ok": True, "avatar": avatar_url})
 
 
@@ -3348,11 +3870,12 @@ def payment_upload():
     if uploaded.mimetype not in ("image/jpeg", "image/png", "image/webp"):
         return jsonify({"ok": False, "error": "Faqat JPG, PNG yoki WEBP rasm yuklang"}), 400
 
-    upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "payments"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{payment_id}_{secure_filename(uploaded.filename)}"
-    upload_dir.joinpath(filename).write_bytes(uploaded.read())
-    proof_url = f"/static/uploads/payments/{quote(filename)}"
+    proof_data = uploaded.read(10 * 1024 * 1024 + 1)
+    if len(proof_data) > 10 * 1024 * 1024:
+        return jsonify({"ok": False, "error": "Rasm hajmi 10 MB dan oshmasin"}), 413
+    if not proof_data:
+        return jsonify({"ok": False, "error": "Rasm fayli bo‘sh"}), 400
+    filename = f"{payment_id}_{uuid.uuid4().hex}{Path(secure_filename(uploaded.filename)).suffix.lower()}"
     with get_db() as db:
         payment = db.execute(
             "SELECT account_id FROM payments WHERE id=?",
@@ -3360,6 +3883,21 @@ def payment_upload():
         ).fetchone()
         if not payment or payment["account_id"] != session.get("account_id"):
             return jsonify({"ok": False, "error": "To‘lov topilmadi"}), 404
+        if DATABASE_URL:
+            relative_path = f"payments/{filename}"
+            proof_url = f"/media/{relative_path}"
+            save_postgresql_media(
+                db,
+                relative_path,
+                io.BytesIO(proof_data),
+                len(proof_data),
+                uploaded.mimetype,
+            )
+        else:
+            upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "payments"
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            upload_dir.joinpath(filename).write_bytes(proof_data)
+            proof_url = f"/static/uploads/payments/{quote(filename)}"
         db.execute("UPDATE payments SET proof=? WHERE id=?", (proof_url, payment_id))
     return jsonify({"ok": True, "proof": proof_url})
 
