@@ -13,6 +13,7 @@ import smtplib
 import subprocess
 import tempfile
 import time
+from functools import lru_cache
 from contextlib import closing, contextmanager
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
@@ -25,10 +26,13 @@ from urllib.parse import quote, urlencode, urlparse
 from datetime import datetime, timedelta
 
 import imageio_ffmpeg
+import boto3
 import jwt
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+from boto3.s3.transfer import TransferConfig
+from botocore.exceptions import BotoCoreError, ClientError
 
 try:
     import psycopg2
@@ -38,6 +42,18 @@ except ImportError:
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
+R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
+R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
+R2_BUCKET_NAME = os.environ.get("R2_BUCKET_NAME", "").strip()
+R2_PUBLIC_URL = os.environ.get("R2_PUBLIC_URL", "").strip().rstrip("/")
+R2_CONFIGURED = all((
+    R2_ACCOUNT_ID,
+    R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY,
+    R2_BUCKET_NAME,
+    R2_PUBLIC_URL,
+))
 APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
 IS_PRODUCTION = APP_ENV == "production"
 FLASK_SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "")
@@ -51,6 +67,11 @@ if IS_PRODUCTION:
             ("ADMIN_USERNAME", ADMIN_USERNAME),
             ("ADMIN_PASSWORD", ADMIN_PASSWORD),
             ("DATABASE_URL", DATABASE_URL),
+            ("R2_ACCOUNT_ID", R2_ACCOUNT_ID),
+            ("R2_ACCESS_KEY_ID", R2_ACCESS_KEY_ID),
+            ("R2_SECRET_ACCESS_KEY", R2_SECRET_ACCESS_KEY),
+            ("R2_BUCKET_NAME", R2_BUCKET_NAME),
+            ("R2_PUBLIC_URL", R2_PUBLIC_URL),
         )
         if not value.strip()
     ]
@@ -62,6 +83,19 @@ if IS_PRODUCTION:
         raise RuntimeError(
             "Production FLASK_SECRET_KEY must be a non-placeholder value of at least 32 characters."
         )
+if R2_PUBLIC_URL:
+    parsed_r2_url = urlparse(R2_PUBLIC_URL)
+    if (
+        parsed_r2_url.scheme not in ("http", "https")
+        or not parsed_r2_url.hostname
+        or parsed_r2_url.username
+        or parsed_r2_url.password
+        or parsed_r2_url.query
+        or parsed_r2_url.fragment
+    ):
+        raise RuntimeError("R2_PUBLIC_URL must be a public HTTP(S) base URL.")
+    if IS_PRODUCTION and parsed_r2_url.scheme != "https":
+        raise RuntimeError("Production R2_PUBLIC_URL must use HTTPS.")
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR") or PROJECT_ROOT).expanduser()
@@ -216,6 +250,79 @@ def social_links_for_admin(settings):
     return platform_urls, other_links
 
 
+class CloudStorageError(Exception):
+    pass
+
+
+@lru_cache(maxsize=1)
+def r2_client():
+    if not R2_CONFIGURED:
+        raise CloudStorageError("Cloudflare R2 sozlamalari kiritilmagan.")
+    return boto3.client(
+        "s3",
+        endpoint_url=f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
+        aws_access_key_id=R2_ACCESS_KEY_ID,
+        aws_secret_access_key=R2_SECRET_ACCESS_KEY,
+        region_name="auto",
+    )
+
+
+def save_r2_media(db, relative_path, stream, size, content_type):
+    relative = Path(relative_path)
+    if "\\" in str(relative_path) or relative.is_absolute() or ".." in relative.parts:
+        raise ValueError("Media fayli manzili noto‘g‘ri.")
+    path = relative.as_posix()
+    storage_key = f"content/{path}" if path.startswith(("videos/", "images/")) else path
+    public_url = f"{R2_PUBLIC_URL}/{quote(storage_key, safe='/')}"
+    try:
+        client = r2_client()
+        stream.seek(0)
+        client.upload_fileobj(
+            stream,
+            R2_BUCKET_NAME,
+            storage_key,
+            ExtraArgs={"ContentType": content_type},
+            Config=TransferConfig(
+                multipart_threshold=16 * 1024 * 1024,
+                multipart_chunksize=16 * 1024 * 1024,
+                max_concurrency=4,
+                use_threads=True,
+            ),
+        )
+    except (BotoCoreError, ClientError, OSError) as error:
+        app.logger.exception("Cloud media upload failed")
+        raise CloudStorageError("Fayl Cloudflare R2’ga saqlanmadi.") from error
+
+    try:
+        db.execute(
+            """INSERT INTO r2_media_objects
+               (path,storage_key,public_url,content_type,byte_size)
+               VALUES (?,?,?,?,?)
+               ON CONFLICT(path) DO UPDATE SET
+                   storage_key=excluded.storage_key,
+                   public_url=excluded.public_url,
+                   content_type=excluded.content_type,
+                   byte_size=excluded.byte_size""",
+            (path, storage_key, public_url, content_type, size),
+        )
+    except Exception:
+        try:
+            client.delete_object(Bucket=R2_BUCKET_NAME, Key=storage_key)
+        except (BotoCoreError, ClientError):
+            app.logger.exception("Failed to clean up an unreferenced R2 object")
+        raise
+    return public_url
+
+
+def is_uploaded_video_url(video_url):
+    if not isinstance(video_url, str):
+        return False
+    return video_url.startswith("/media/") or (
+        bool(R2_PUBLIC_URL)
+        and video_url.startswith(f"{R2_PUBLIC_URL}/content/videos/")
+    )
+
+
 def save_admin_media_upload(upload, media_type):
     if not upload or not upload.filename:
         return ""
@@ -238,7 +345,9 @@ def save_admin_media_upload(upload, media_type):
         raise ValueError("Yuklanayotgan fayl bo‘sh.")
 
     media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
-    if DATABASE_URL:
+    if DATABASE_URL and not R2_CONFIGURED:
+        raise CloudStorageError("PostgreSQL ishlatilganda R2 sozlamalari ham kerak.")
+    if R2_CONFIGURED:
         upload.stream.seek(0)
         header = upload.stream.read(564) if media_type == "video" else b""
         upload.stream.seek(0)
@@ -254,7 +363,7 @@ def save_admin_media_upload(upload, media_type):
             relative_path = f"{media_subdirectory}/{filename}"
             try:
                 with get_db() as db:
-                    save_postgresql_media(
+                    return save_r2_media(
                         db,
                         relative_path,
                         upload.stream,
@@ -262,11 +371,10 @@ def save_admin_media_upload(upload, media_type):
                         mimetypes.guess_type(filename)[0] or "application/octet-stream",
                     )
             except DATABASE_ERROR_TYPES as error:
-                app.logger.exception("PostgreSQL media upload failed")
-                raise ValueError("Faylni PostgreSQL bazasiga saqlab bo‘lmadi.") from error
-            return f"/media/{relative_path}"
+                app.logger.exception("Media metadata write failed")
+                raise CloudStorageError("Fayl manzili ma’lumotlar bazasiga saqlanmadi.") from error
 
-    temporary_directory = tempfile.TemporaryDirectory(prefix="kino-media-") if DATABASE_URL else None
+    temporary_directory = tempfile.TemporaryDirectory(prefix="kino-media-") if DATABASE_URL or R2_CONFIGURED else None
     target_directory = (
         Path(temporary_directory.name) / media_subdirectory
         if temporary_directory
@@ -329,11 +437,11 @@ def save_admin_media_upload(upload, media_type):
                         "Video MPEG-TS formatida ekan va MP4 ga o‘tkazib bo‘lmadi. "
                         "Iltimos, MP4 yoki WebM formatidagi videoni yuklang."
                     ) from error
-            if DATABASE_URL:
+            if R2_CONFIGURED:
                 relative_path = f"{media_subdirectory}/{filename}"
                 try:
                     with target.open("rb") as stream, get_db() as db:
-                        save_postgresql_media(
+                        return save_r2_media(
                             db,
                             relative_path,
                             stream,
@@ -341,37 +449,16 @@ def save_admin_media_upload(upload, media_type):
                             mimetypes.guess_type(filename)[0] or "application/octet-stream",
                         )
                 except DATABASE_ERROR_TYPES as error:
-                    app.logger.exception("PostgreSQL media upload failed")
-                    raise ValueError("Faylni PostgreSQL bazasiga saqlab bo‘lmadi.") from error
-                return f"/media/{relative_path}"
+                    app.logger.exception("Media metadata write failed")
+                    raise CloudStorageError("Fayl manzili ma’lumotlar bazasiga saqlanmadi.") from error
+        elif DATABASE_URL:
+            raise CloudStorageError("PostgreSQL ishlatilganda R2 sozlamalari ham kerak.")
         return f"/media/{media_subdirectory}/{filename}"
     except (OSError, IOError) as error:
         raise ValueError("Serverga faylni saqlab bo‘lmadi. Disk xotirasi va yozish ruxsatini tekshiring.") from error
     finally:
         if temporary_directory:
             temporary_directory.cleanup()
-
-
-def save_postgresql_media(db, relative_path, stream, size, content_type):
-    large_object = db.raw_connection.lobject(0, "wb")
-    try:
-        remaining = size
-        while remaining:
-            chunk = stream.read(min(1024 * 1024, remaining))
-            if not chunk:
-                raise OSError("Faylni to‘liq o‘qib bo‘lmadi.")
-            large_object.write(chunk)
-            remaining -= len(chunk)
-        db.execute(
-            """INSERT INTO media_objects (path,object_oid,content_type,byte_size)
-               VALUES (?,?,?,?)""",
-            (relative_path, large_object.oid, content_type, size),
-        )
-    except Exception:
-        large_object.unlink()
-        raise
-    finally:
-        large_object.close()
 
 
 def hash_password(password):
@@ -807,6 +894,13 @@ def init_db():
                 content_type TEXT NOT NULL,
                 byte_size BIGINT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS r2_media_objects (
+                path TEXT PRIMARY KEY,
+                storage_key TEXT NOT NULL UNIQUE,
+                public_url TEXT NOT NULL UNIQUE,
+                content_type TEXT NOT NULL,
+                byte_size BIGINT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS app_migrations (
                 name TEXT PRIMARY KEY,
                 completed_at TEXT NOT NULL
@@ -1022,7 +1116,7 @@ def migrate_sqlite_data_to_postgres():
             ("accounts", "avatar", "id"),
             ("payments", "proof", "id"),
         )
-        stored_paths = set()
+        stored_paths = {}
         for table, column, row_id in references:
             if table not in available_tables:
                 continue
@@ -1038,6 +1132,12 @@ def migrate_sqlite_data_to_postgres():
                         MEDIA_UPLOAD_DIR.resolve(),
                         (PROJECT_ROOT / "static" / "uploads" / "content").resolve(),
                     )
+                elif media_url.startswith("/static/uploads/content/"):
+                    relative_path = media_url[len("/static/uploads/content/"):]
+                    storage_roots = (
+                        (PROJECT_ROOT / "static" / "uploads" / "content").resolve(),
+                        MEDIA_UPLOAD_DIR.resolve(),
+                    )
                 elif media_url.startswith("/static/uploads/avatars/"):
                     relative_path = media_url[len("/static/uploads/"):]
                     storage_roots = ((PROJECT_ROOT / "static" / "uploads").resolve(),)
@@ -1051,7 +1151,8 @@ def migrate_sqlite_data_to_postgres():
                 if relative.is_absolute() or ".." in relative.parts:
                     missing_media += 1
                     continue
-                if relative_path not in stored_paths:
+                public_url = stored_paths.get(relative_path)
+                if public_url is None:
                     media_file = None
                     for root in storage_roots:
                         candidate = (root / relative).resolve()
@@ -1066,20 +1167,20 @@ def migrate_sqlite_data_to_postgres():
                         missing_media += 1
                         continue
                     with media_file.open("rb") as stream:
-                        save_postgresql_media(
+                        public_url = save_r2_media(
                             destination,
                             relative_path,
                             stream,
                             media_file.stat().st_size,
                             mimetypes.guess_type(media_file.name)[0] or "application/octet-stream",
                         )
-                    stored_paths.add(relative_path)
+                    stored_paths[relative_path] = public_url
                     imported_media += 1
 
-                if not media_url.startswith("/media/"):
+                if media_url != public_url:
                     destination.execute(
                         f'UPDATE "{table}" SET "{column}"=? WHERE "{row_id}"=?',
-                        (f"/media/{relative_path}", row[row_id]),
+                        (public_url, row[row_id]),
                     )
 
     app.logger.info(
@@ -1524,13 +1625,14 @@ def admin():
     return render_template(
         "admin.html",
         settings=settings,
+        cloud_storage_enabled=R2_CONFIGURED,
         movie_sections=movie_sections,
         anime=[item for item in content if item["type"] == "anime"],
         serials=[item for item in content if item["type"] == "serial"],
         uploaded_video_items=[
             item for item in content
             if item["type"] in ("movie", "serial", "anime")
-            and str(item.get("video_url") or "").startswith("/media/")
+            and is_uploaded_video_url(item.get("video_url"))
         ],
         premiere_items=sorted(
             [item for item in content if item["type"] in ("movie", "serial", "anime") and item["active"]],
@@ -1575,7 +1677,7 @@ def video_upload():
         return redirect(url_for("admin"))
 
     if request.method == "GET":
-        return render_template("video_upload.html")
+        return render_template("video_upload.html", cloud_storage_enabled=R2_CONFIGURED)
 
     video = request.files.get("video")
     if not video or not video.filename:
@@ -1583,10 +1685,24 @@ def video_upload():
 
     try:
         uploaded_url = save_admin_media_upload(video, "video")
+    except CloudStorageError as error:
+        return render_template(
+            "video_upload.html",
+            error=str(error),
+            cloud_storage_enabled=R2_CONFIGURED,
+        ), 503
     except ValueError as error:
-        return render_template("video_upload.html", error=str(error)), 400
+        return render_template(
+            "video_upload.html",
+            error=str(error),
+            cloud_storage_enabled=R2_CONFIGURED,
+        ), 400
 
-    return render_template("video_upload.html", uploaded_url=uploaded_url)
+    return render_template(
+        "video_upload.html",
+        uploaded_url=uploaded_url,
+        cloud_storage_enabled=R2_CONFIGURED,
+    )
 
 
 @app.post("/admin/logout")
@@ -2409,6 +2525,8 @@ def admin_content_save():
     try:
         poster_upload = save_admin_media_upload(request.files.get("poster_file"), "poster")
         video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
+    except CloudStorageError as error:
+        return jsonify({"ok": False, "error": str(error)}), 503
     except (ValueError, OSError, IOError) as error:
         return jsonify({"ok": False, "error": str(error)}), 400
     if poster_upload:
@@ -2507,28 +2625,21 @@ def admin_premium_content_save():
 
     with get_db() as db:
         uploaded_ids = {
-            row["id"] for row in db.execute("""
-                SELECT id FROM content
-                WHERE type IN ('movie','serial','anime')
-                  AND COALESCE(video_url,'') LIKE '/media/%'
-            """).fetchall()
+            row["id"]
+            for row in db.execute(
+                "SELECT id,video_url FROM content WHERE type IN ('movie','serial','anime')"
+            ).fetchall()
+            if is_uploaded_video_url(row["video_url"])
         }
         if not set(content_ids).issubset(uploaded_ids):
             return jsonify({
                 "ok": False,
                 "error": "Faqat yuklangan video fayllarini tanlash mumkin",
             }), 400
-        db.execute("""
-            UPDATE content SET premium=0
-            WHERE type IN ('movie','serial','anime')
-              AND COALESCE(video_url,'') LIKE '/media/%'
-        """)
-        db.executemany(
-            """UPDATE content SET premium=1
-               WHERE id=? AND type IN ('movie','serial','anime')
-                 AND COALESCE(video_url,'') LIKE '/media/%'""",
-            [(content_id,) for content_id in content_ids],
-        )
+        for content_id in uploaded_ids:
+            db.execute("UPDATE content SET premium=0 WHERE id=?", (content_id,))
+        for content_id in content_ids:
+            db.execute("UPDATE content SET premium=1 WHERE id=?", (content_id,))
     return jsonify({"ok": True, "count": len(content_ids)})
 
 
@@ -2659,27 +2770,38 @@ def admin_media_restore():
         }), 400
 
     media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
-    if DATABASE_URL:
+    if DATABASE_URL and not R2_CONFIGURED:
+        return jsonify({"ok": False, "error": "PostgreSQL ishlatilganda R2 sozlamalari ham kerak."}), 503
+    if R2_CONFIGURED:
         relative_path = media_url[len("/media/"):]
         try:
             with get_db() as db:
                 existing = db.execute(
-                    "SELECT 1 FROM media_objects WHERE path=?",
+                    "SELECT 1 FROM r2_media_objects WHERE path=?",
                     (relative_path,),
                 ).fetchone()
                 if existing:
                     return jsonify({"ok": True, "already_exists": True})
-                save_postgresql_media(
+                public_url = save_r2_media(
                     db,
                     relative_path,
                     upload.stream,
                     size,
                     mimetypes.guess_type(filename)[0] or "application/octet-stream",
                 )
+                if media_type == "poster":
+                    db.execute("UPDATE content SET poster=? WHERE poster=?", (public_url, media_url))
+                else:
+                    db.execute("UPDATE content SET video_url=? WHERE video_url=?", (public_url, media_url))
+                    db.execute("UPDATE episodes SET video_url=? WHERE video_url=?", (public_url, media_url))
+        except CloudStorageError as error:
+            return jsonify({"ok": False, "error": str(error)}), 503
         except DATABASE_ERROR_TYPES:
-            app.logger.exception("PostgreSQL media restore failed")
-            return jsonify({"ok": False, "error": "Fayl PostgreSQL bazasiga saqlanmadi."}), 503
+            app.logger.exception("R2 media restore metadata write failed")
+            return jsonify({"ok": False, "error": "Fayl R2 manziliga saqlanmadi."}), 503
         return jsonify({"ok": True, "restored": True})
+    if DATABASE_URL:
+        return jsonify({"ok": False, "error": "PostgreSQL ishlatilganda R2 sozlamalari ham kerak."}), 503
 
     target_directory = (
         MEDIA_UPLOAD_DIR / media_subdirectory
@@ -2836,6 +2958,8 @@ def admin_episode_save():
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
     try:
         video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
+    except CloudStorageError as error:
+        return jsonify({"ok": False, "error": str(error)}), 503
     except (ValueError, OSError, IOError) as error:
         return jsonify({"ok": False, "error": str(error)}), 400
     if video_upload:
@@ -3759,18 +3883,25 @@ def profile_avatar():
         return jsonify({"ok": False, "error": "Rasm fayli bo‘sh"}), 400
     account = get_or_create_account(session.get("provider", ""))
     filename = f"{account['id']}_{uuid.uuid4().hex}{Path(secure_filename(uploaded.filename)).suffix.lower()}"
-    if DATABASE_URL:
+    if DATABASE_URL and not R2_CONFIGURED:
+        return jsonify({"ok": False, "error": "PostgreSQL ishlatilganda R2 sozlamalari ham kerak"}), 503
+    if R2_CONFIGURED:
         relative_path = f"avatars/{filename}"
-        avatar_url = f"/media/{relative_path}"
-        with get_db() as db:
-            save_postgresql_media(
-                db,
-                relative_path,
-                io.BytesIO(avatar_data),
-                len(avatar_data),
-                uploaded.mimetype,
-            )
-            db.execute("UPDATE accounts SET avatar=? WHERE id=?", (avatar_url, account["id"]))
+        try:
+            with get_db() as db:
+                avatar_url = save_r2_media(
+                    db,
+                    relative_path,
+                    io.BytesIO(avatar_data),
+                    len(avatar_data),
+                    uploaded.mimetype,
+                )
+                db.execute("UPDATE accounts SET avatar=? WHERE id=?", (avatar_url, account["id"]))
+        except CloudStorageError as error:
+            return jsonify({"ok": False, "error": str(error)}), 503
+        except DATABASE_ERROR_TYPES:
+            app.logger.exception("Avatar metadata write failed")
+            return jsonify({"ok": False, "error": "Rasm manzili ma’lumotlar bazasiga saqlanmadi"}), 503
     else:
         upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "avatars"
         upload_dir.mkdir(parents=True, exist_ok=True)
@@ -3876,29 +4007,36 @@ def payment_upload():
     if not proof_data:
         return jsonify({"ok": False, "error": "Rasm fayli bo‘sh"}), 400
     filename = f"{payment_id}_{uuid.uuid4().hex}{Path(secure_filename(uploaded.filename)).suffix.lower()}"
-    with get_db() as db:
-        payment = db.execute(
-            "SELECT account_id FROM payments WHERE id=?",
-            (payment_id,),
-        ).fetchone()
-        if not payment or payment["account_id"] != session.get("account_id"):
-            return jsonify({"ok": False, "error": "To‘lov topilmadi"}), 404
-        if DATABASE_URL:
-            relative_path = f"payments/{filename}"
-            proof_url = f"/media/{relative_path}"
-            save_postgresql_media(
-                db,
-                relative_path,
-                io.BytesIO(proof_data),
-                len(proof_data),
-                uploaded.mimetype,
-            )
-        else:
-            upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "payments"
-            upload_dir.mkdir(parents=True, exist_ok=True)
-            upload_dir.joinpath(filename).write_bytes(proof_data)
-            proof_url = f"/static/uploads/payments/{quote(filename)}"
-        db.execute("UPDATE payments SET proof=? WHERE id=?", (proof_url, payment_id))
+    if DATABASE_URL and not R2_CONFIGURED:
+        return jsonify({"ok": False, "error": "PostgreSQL ishlatilganda R2 sozlamalari ham kerak"}), 503
+    try:
+        with get_db() as db:
+            payment = db.execute(
+                "SELECT account_id FROM payments WHERE id=?",
+                (payment_id,),
+            ).fetchone()
+            if not payment or payment["account_id"] != session.get("account_id"):
+                return jsonify({"ok": False, "error": "To‘lov topilmadi"}), 404
+            if R2_CONFIGURED:
+                relative_path = f"payments/{filename}"
+                proof_url = save_r2_media(
+                    db,
+                    relative_path,
+                    io.BytesIO(proof_data),
+                    len(proof_data),
+                    uploaded.mimetype,
+                )
+            else:
+                upload_dir = Path(__file__).resolve().parent / "static" / "uploads" / "payments"
+                upload_dir.mkdir(parents=True, exist_ok=True)
+                upload_dir.joinpath(filename).write_bytes(proof_data)
+                proof_url = f"/static/uploads/payments/{quote(filename)}"
+            db.execute("UPDATE payments SET proof=? WHERE id=?", (proof_url, payment_id))
+    except CloudStorageError as error:
+        return jsonify({"ok": False, "error": str(error)}), 503
+    except DATABASE_ERROR_TYPES:
+        app.logger.exception("Payment screenshot metadata write failed")
+        return jsonify({"ok": False, "error": "Rasm manzili ma’lumotlar bazasiga saqlanmadi"}), 503
     return jsonify({"ok": True, "proof": proof_url})
 
 

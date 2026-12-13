@@ -266,6 +266,40 @@ class AuthenticationTests(unittest.TestCase):
             {"contact_email": "new@example.com"},
         )
 
+    def test_admin_video_upload_stores_cloud_url_and_metadata(self):
+        with zenvio.get_db() as db:
+            db.execute("""
+                CREATE TABLE r2_media_objects (
+                    path TEXT PRIMARY KEY,
+                    storage_key TEXT NOT NULL UNIQUE,
+                    public_url TEXT NOT NULL UNIQUE,
+                    content_type TEXT NOT NULL,
+                    byte_size INTEGER NOT NULL
+                )
+            """)
+
+        client = Mock()
+        uploaded = Mock(filename="test.mp4", stream=io.BytesIO(b"video"))
+        with patch.object(zenvio, "DATABASE_URL", ""):
+            with patch.object(zenvio, "R2_CONFIGURED", True):
+                with patch.object(zenvio, "R2_BUCKET_NAME", "test-bucket"):
+                    with patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"):
+                        with patch.object(zenvio, "r2_client", return_value=client):
+                            public_url = zenvio.save_admin_media_upload(uploaded, "video")
+                        with zenvio.get_db() as db:
+                            stored = db.execute(
+                                "SELECT storage_key,public_url,byte_size FROM r2_media_objects"
+                            ).fetchone()
+
+        self.assertTrue(public_url.startswith("https://media.example.com/content/videos/"))
+        self.assertEqual(stored["public_url"], public_url)
+        self.assertEqual(stored["byte_size"], 5)
+        self.assertTrue(stored["storage_key"].startswith("content/videos/"))
+        with patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"):
+            self.assertTrue(zenvio.is_uploaded_video_url(public_url))
+            self.assertFalse(zenvio.is_uploaded_video_url("https://other.example/video.mp4"))
+        client.upload_fileobj.assert_called_once()
+
     def test_admin_lists_all_video_types_and_deletes_content_with_episodes(self):
         with zenvio.get_db() as db:
             db.execute(
@@ -526,7 +560,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("static/uploads/content/videos", html)
         self.assertIn("Boshqaruv paneli", html)
 
-    def test_local_uploaded_videos_are_available_in_premium_selection(self):
+    def test_local_and_r2_uploaded_videos_are_available_in_premium_selection(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
         with zenvio.get_db() as db:
@@ -534,19 +568,36 @@ class AuthenticationTests(unittest.TestCase):
                 "INSERT INTO content (id,type,title,video_url) VALUES (?,?,?,?)",
                 ("local-premium-test", "anime", "Lokal anime", "/media/videos/test.mp4"),
             )
+            db.execute(
+                "INSERT INTO content (id,type,title,video_url) VALUES (?,?,?,?)",
+                (
+                    "r2-premium-test",
+                    "anime",
+                    "R2 anime",
+                    "https://media.example.com/content/videos/test.mp4",
+                ),
+            )
 
-        response = self.client.post(
-            "/admin/premium-content",
-            json={"content_ids": ["local-premium-test"]},
-        )
+        with patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"):
+            response = self.client.post(
+                "/admin/premium-content",
+                json={"content_ids": ["local-premium-test", "r2-premium-test"]},
+            )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()["count"], 1)
+        self.assertEqual(response.get_json()["count"], 2)
         with zenvio.get_db() as db:
-            premium = db.execute(
-                "SELECT premium FROM content WHERE id=?", ("local-premium-test",)
-            ).fetchone()["premium"]
-        self.assertEqual(premium, 1)
+            premium_values = {
+                row["id"]: row["premium"]
+                for row in db.execute(
+                    "SELECT id,premium FROM content WHERE id IN (?,?)",
+                    ("local-premium-test", "r2-premium-test"),
+                ).fetchall()
+            }
+        self.assertEqual(premium_values, {
+            "local-premium-test": 1,
+            "r2-premium-test": 1,
+        })
 
     def test_login_methods_include_google_and_id_but_not_apple_or_telegram(self):
         settings = {

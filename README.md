@@ -57,11 +57,11 @@ Asosiy domen `https://kinoonuz.uz`. Production’da Google va Apple redirect URI
 
 Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
 
-`DATABASE_URL` PostgreSQL ulanish manzilini muhit o‘zgaruvchisida sozlang (hostingda service Variables, lokalda `.env`). Shunda ilovaning kino, anime, foydalanuvchi, to‘lov va admin sozlama ma’lumotlari PostgreSQL’da saqlanadi. `DATABASE_URL` production muhitida majburiy; faqat lokal ishlab chiqish/testda berilmasa SQLite ishlatiladi.
+`DATABASE_URL` ga Railway PostgreSQL service’ining ulanish URL’ini kiriting (lokalda `.env`, Railway’da service Variables). Kino/anime nomlari, tavsiflari, video manzillari, foydalanuvchi va admin sozlamalari PostgreSQL’da saqlanadi. Ishlab chiqish muhitida `DATABASE_URL` bo‘lmasa SQLite fallback ishlaydi; production’da PostgreSQL talab qilinadi.
 
-Admin paneldagi kino, serial, anime va qism formalaridan MP4, WebM, MOV yoki MKV videolarini (5 GB gacha), poster rasmlarini (10 MB gacha) tanlab yuklang. Fayllar ham PostgreSQL Large Objects ichida saqlanadi va pleerga bo‘laklab uzatiladi; buning uchun ulanish foydalanuvchisida PostgreSQL Large Objects yaratish huquqi bo‘lishi, bazada esa yetarli disk va backup sig‘imi bo‘lishi kerak. Anime yoki qismlarga o‘z serveringizdagi bevosita video URL’ni ham kiritish mumkin.
+Video va rasm fayllari Cloudflare R2’da, ularning ommaviy CDN URL’lari PostgreSQL’da saqlanadi. `.env.example` dagi `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` va `R2_PUBLIC_URL` qiymatlarini R2 dashboard’dan oling. `R2_PUBLIC_URL` uchun public `r2.dev` manzili yoki HTTPS custom domain ishlating — S3 API endpoint emas. Admin paneldagi MP4, WebM, MOV yoki MKV videolari 5 GB gacha, posterlar 10 MB gacha; profil avatari va to‘lov rasmlari ham R2’da saqlanadi. Fayl avval ilova serveriga, so‘ng R2 bucket’ga yuboriladi. R2 public domain’dagi fayllarni ommaviy media deb hisoblang; maxfiy fayl yuklamang.
 
-PostgreSQL bo‘sh bo‘lsa, ilova ilk ishga tushganda mavjud SQLite ma’lumotlarini va topilgan lokal poster/video fayllarini bir marta ko‘chiradi. Katta videolar sababli ilk ishga tushish uzoq davom etishi mumkin; PostgreSQL’da oldindan ma’lumot bo‘lsa, mavjud SQLite ma’lumotlari import qilinmaydi. Eski, bazada ko‘rsatilgan lekin kompyuterda topilmagan media fayllari avtomatik ko‘chmaydi.
+PostgreSQL bo‘sh bo‘lsa, ilova ilk ishga tushganda mavjud SQLite ma’lumotlarini va topilgan lokal media fayllarini bir marta PostgreSQL/R2’ga ko‘chiradi. Katta videolar sababli bu jarayon uzoq davom etishi mumkin va R2 hamda PostgreSQL sozlamalari tayyor bo‘lishi kerak. PostgreSQL’da oldindan ilova ma’lumotlari bo‘lsa, SQLite import qilinmaydi. Eski bazada ko‘rsatilgan, lekin kompyuterda topilmagan media fayllari avtomatik ko‘chmaydi; ularni Admin → Sozlamalar → **Eski rasm va videolarni serverga tiklash** orqali qayta yuklash mumkin.
 
 ### cPanel/Plesk hostingiga joylash
 
@@ -70,9 +70,9 @@ Bu qadamlar faqat cPanel/Plesk hisobida **Python App/Passenger** mavjud bo‘lsa
 1. Loyihani serverdagi ilova papkasiga joylang va Python ilovasini shu papkaga bog‘lang.
 2. Startup fayli sifatida `passenger_wsgi.py`, WSGI callable sifatida `application` ni tanlang. Bu fayl production rejimini yoqadi; maxfiy sozlamalar bo‘lmasa ilova ishga tushmaydi.
 3. Hosting panelining Python ilova sozlamasida `requirements.txt` dagi bog‘liqliklarni o‘rnating.
-4. Paneldagi environment variables/settings bo‘limida `FLASK_SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` ni kiriting. `FLASK_SECRET_KEY` uchun kamida 32 belgili tasodifiy qiymat, admin uchun kuchli alohida login va parol ishlating. Bu qiymatlarni Git'ga yoki chatga yubormang.
+4. Paneldagi environment variables/settings bo‘limida `FLASK_SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DATABASE_URL` va R2 sozlamalarini kiriting. `FLASK_SECRET_KEY` uchun kamida 32 belgili tasodifiy qiymat, admin uchun kuchli alohida login/parol va R2 bucket uchun object read/write huquqli API token ishlating. Bu qiymatlarni Git'ga yoki chatga yubormang.
 5. Domenni ilovaga biriktiring, HTTPS sertifikatini yoqing va ilovani paneldan qayta ishga tushiring.
-6. SQLite va ilova yaratadigan JSON fayllari saqlanadigan ilova papkasi Python jarayoni uchun yozishga ruxsatli va doimiy diskda bo‘lishini tekshiring.
+6. Production’da ilova PostgreSQL va R2’dan foydalanadi; lokal SQLite fallback kerak bo‘lsa, ilova papkasi Python jarayoni uchun yozishga ruxsatli bo‘lishi kerak.
 
 Passenger/WSGI orqali deploy qilinganda `npm start` kerak emas: hosting `passenger_wsgi.py` orqali Flask ilovasini ochadi. `npm start` faqat Node.js wrapperi orqali lokal ishga tushirish uchun.
 
