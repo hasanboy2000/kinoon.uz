@@ -64,6 +64,60 @@ async function readAdminJsonResponse(response) {
   return response.json()
 }
 
+function postAdminFormWithProgress(url, data, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', url)
+    xhr.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
+      }
+    })
+    xhr.upload.addEventListener('load', () => onProgress(100))
+    xhr.addEventListener('load', () => resolve(xhr))
+    xhr.addEventListener('error', () => reject(new Error('Tarmoq xatosi. Internet aloqasini tekshirib qayta urinib ko‘ring.')))
+    xhr.addEventListener('abort', () => reject(new Error('Yuklash bekor qilindi.')))
+    xhr.send(data)
+  })
+}
+
+function readAdminXhrJsonResponse(xhr) {
+  const contentType = xhr.getResponseHeader('content-type') || ''
+  if (!contentType.includes('application/json')) {
+    if (xhr.responseURL && new URL(xhr.responseURL).pathname === '/admin/login') {
+      throw new Error('Admin sessiyasi tugagan. Sahifani yangilang va qayta kiring.')
+    }
+    if (xhr.status === 413) {
+      throw new Error('Hosting server faylni qabul qilmadi (HTTP 413). Fayl hajmi hosting limitidan oshgan bo‘lishi mumkin.')
+    }
+    if (xhr.status >= 500) {
+      throw new Error(`Serverda ichki xatolik (HTTP ${xhr.status}). Server loglarini tekshiring.`)
+    }
+    throw new Error(`Server JSON o‘rniga HTML javobi qaytardi (HTTP ${xhr.status}).`)
+  }
+  let result
+  try {
+    result = JSON.parse(xhr.responseText)
+  } catch {
+    throw new Error('Serverdan noto‘g‘ri javob keldi. Qayta urinib ko‘ring.')
+  }
+  if (xhr.status < 200 || xhr.status >= 300) {
+    throw new Error(result.error || `Saqlashda xatolik (HTTP ${xhr.status}).`)
+  }
+  return result
+}
+
+function updateUploadStatus(status, progress, message, state, percent = null) {
+  status.textContent = message
+  status.dataset.state = state
+  progress.hidden = state !== 'loading'
+  if (percent === null) {
+    progress.removeAttribute('value')
+  } else {
+    progress.value = percent
+  }
+}
+
 async function saveSettings(form, resultId) {
   const data = Object.fromEntries(new FormData(form).entries())
   const response = await fetch('/admin/settings', {
@@ -311,7 +365,12 @@ document.getElementById('premiereForm')?.addEventListener('submit', async event 
 
 function openContent(row, type, language) {
   contentForm.reset()
-  document.getElementById('contentSaveStatus').textContent = ''
+  updateUploadStatus(
+    document.getElementById('contentSaveStatus'),
+    document.getElementById('contentUploadProgress'),
+    '',
+    'idle'
+  )
   contentForm.elements.id.value = row?.id || ''
   contentForm.elements.type.value = row?.type || type || 'movie'
   contentForm.elements.movie_language.value = row?.type === 'movie'
@@ -351,6 +410,12 @@ function openContent(row, type, language) {
   }
   syncContentScreenshotCount()
   syncContentTypeFields()
+  updateUploadStatus(
+    document.getElementById('contentSaveStatus'),
+    document.getElementById('contentUploadProgress'),
+    '',
+    'idle'
+  )
   contentModal.hidden = false
 }
 
@@ -371,41 +436,60 @@ contentForm?.addEventListener('submit', async event => {
   }
   const videoFile = contentForm.elements.video_file.files[0]
   const posterFile = contentForm.elements.poster_file.files[0]
+  const status = document.getElementById('contentSaveStatus')
+  const progress = document.getElementById('contentUploadProgress')
   if (videoFile && videoFile.size > 5 * 1024 ** 3) {
-    document.getElementById('contentSaveStatus').textContent = 'Video fayli 5 GB dan oshmasligi kerak.'
+    updateUploadStatus(status, progress, 'Xatolik: Video fayli 5 GB dan oshmasligi kerak.', 'error')
     return
   }
   if (posterFile && posterFile.size > 10 * 1024 ** 2) {
-    document.getElementById('contentSaveStatus').textContent = 'Poster rasmi 10 MB dan oshmasligi kerak.'
+    updateUploadStatus(status, progress, 'Xatolik: Poster rasmi 10 MB dan oshmasligi kerak.', 'error')
     return
   }
   data.set('active', Number(data.get('active')))
   data.set('sort_order', Number(data.get('sort_order')))
-  const status = document.getElementById('contentSaveStatus')
   const button = contentForm.querySelector('button[type="submit"]')
   const isNewContent = !data.get('id')
+  const hasUpload = Boolean(videoFile || posterFile)
+  const uploadLabel = videoFile
+    ? (data.get('type') === 'anime' ? 'Anime videosi va ma’lumotlari' : 'Video va ma’lumotlar')
+    : posterFile ? 'Poster va ma’lumotlar' : 'Ma’lumotlar'
   button.disabled = true
-  status.textContent = 'Saqlanmoqda...'
+  updateUploadStatus(
+    status,
+    progress,
+    hasUpload ? `${uploadLabel} yuklashga tayyorlanmoqda...` : 'Ma’lumotlar saqlanmoqda...',
+    'loading'
+  )
   try {
-    if (videoFile) {
-      status.textContent = 'Video kompyuteringizdan serverga yuklanmoqda...'
-    }
-    const response = await fetch('/admin/content', {
-      method: 'POST',
-      body: data
+    const xhr = await postAdminFormWithProgress('/admin/content', data, percent => {
+      updateUploadStatus(
+        status,
+        progress,
+        percent < 100
+          ? `${uploadLabel} yuklanmoqda: ${percent}%`
+          : 'Fayl yuborildi. Serverda saqlanmoqda...',
+        'loading',
+        percent
+      )
     })
-    const result = await readAdminJsonResponse(response)
-    if (!response.ok) throw new Error(result.error || "Kontentni saqlab bo'lmadi.")
-    status.textContent = 'Kontent saqlandi.'
+    const result = readAdminXhrJsonResponse(xhr)
+    updateUploadStatus(status, progress, 'Kontent muvaffaqiyatli saqlandi.', 'success')
     if (isNewContent && result.id) {
       sessionStorage.setItem(lastCreatedContentKey, JSON.stringify({
         id: result.id,
         type: data.get('type')
       }))
     }
+    await new Promise(resolve => setTimeout(resolve, 500))
     reloadCurrentAdminPanel()
   } catch (error) {
-    status.textContent = error.message || "Kontentni saqlab bo'lmadi."
+    updateUploadStatus(
+      status,
+      progress,
+      `Xatolik: ${error.message || "Kontentni saqlab bo'lmadi."}`,
+      'error'
+    )
     button.disabled = false
   }
 })
@@ -670,7 +754,12 @@ function filterEpisodeContentOptions(type) {
 document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
   button.addEventListener('click', () => {
     episodeForm.reset()
-    document.getElementById('episodeSaveStatus').textContent = ''
+    updateUploadStatus(
+      document.getElementById('episodeSaveStatus'),
+      document.getElementById('episodeUploadProgress'),
+      '',
+      'idle'
+    )
     const type = button.dataset.type
     const contentSelect = episodeContentSelect
     const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
@@ -715,7 +804,12 @@ document.querySelectorAll('.episode-edit').forEach(button => {
     episodeForm.elements.episode_number.value = row.dataset.episodeNumber || 1
     episodeForm.elements.video_url.value = row.dataset.video || ''
     episodeForm.elements.sort_order.value = row.dataset.sort || 0
-    document.getElementById('episodeSaveStatus').textContent = ''
+    updateUploadStatus(
+      document.getElementById('episodeSaveStatus'),
+      document.getElementById('episodeUploadProgress'),
+      '',
+      'idle'
+    )
     const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
     document.getElementById('episodeModalTitle').textContent = `${typeLabels[row.dataset.contentType] || 'Video'} qismini tahrirlash`
     episodeModal.hidden = false
@@ -726,9 +820,12 @@ episodeForm?.addEventListener('submit', async event => {
   event.preventDefault()
   const data = new FormData(episodeForm)
   const videoFile = episodeForm.elements.video_file.files[0]
+  const isAnimeEpisode = episodeContentSelect.selectedOptions[0]?.dataset.type === 'anime'
+  const uploadLabel = isAnimeEpisode ? 'Anime videosi va qism ma’lumotlari' : 'Video va qism ma’lumotlari'
   const status = document.getElementById('episodeSaveStatus')
+  const progress = document.getElementById('episodeUploadProgress')
   if (videoFile && videoFile.size > 5 * 1024 ** 3) {
-    status.textContent = 'Video fayli 5 GB dan oshmasligi kerak.'
+    updateUploadStatus(status, progress, 'Xatolik: Video fayli 5 GB dan oshmasligi kerak.', 'error')
     return
   }
   data.set('season', Number(data.get('season')))
@@ -736,14 +833,26 @@ episodeForm?.addEventListener('submit', async event => {
   data.set('sort_order', Number(data.get('sort_order')))
   const button = episodeForm.querySelector('button[type="submit"]')
   button.disabled = true
-  status.textContent = 'Saqlanmoqda...'
+  updateUploadStatus(
+    status,
+    progress,
+    videoFile ? `${uploadLabel} yuklanmoqda...` : 'Qism ma’lumotlari saqlanmoqda...',
+    'loading'
+  )
   try {
-    if (videoFile) {
-      status.textContent = 'Qism videosi kompyuteringizdan serverga yuklanmoqda...'
-    }
-    const response = await fetch('/admin/episode', {method: 'POST', body: data})
-    const result = await readAdminJsonResponse(response)
-    if (!response.ok) throw new Error(result.error || 'Qism saqlanmadi.')
+    const xhr = await postAdminFormWithProgress('/admin/episode', data, percent => {
+      updateUploadStatus(
+        status,
+        progress,
+        percent < 100
+          ? `${uploadLabel} yuklanmoqda: ${percent}%`
+          : 'Fayl yuborildi. Serverda saqlanmoqda...',
+        'loading',
+        percent
+      )
+    })
+    const result = readAdminXhrJsonResponse(xhr)
+    updateUploadStatus(status, progress, 'Qism muvaffaqiyatli saqlandi.', 'success')
     const selectedContent = episodeContentSelect.selectedOptions[0]
     if (selectedContent?.value) {
       sessionStorage.setItem(lastCreatedContentKey, JSON.stringify({
@@ -751,9 +860,15 @@ episodeForm?.addEventListener('submit', async event => {
         type: selectedContent.dataset.type
       }))
     }
+    await new Promise(resolve => setTimeout(resolve, 500))
     reloadCurrentAdminPanel()
   } catch (error) {
-    status.textContent = error.message || 'Qism saqlanmadi.'
+    updateUploadStatus(
+      status,
+      progress,
+      `Xatolik: ${error.message || 'Qism saqlanmadi.'}`,
+      'error'
+    )
     button.disabled = false
   }
 })

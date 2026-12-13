@@ -590,3 +590,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .content-modal{padding:12px}
   .modal-actions{margin:12px -12px -12px;padding-right:12px;padding-left:12px}
 }
+
+.upload-progress{display:block;width:100%;height:8px;margin:10px 0 6px;accent-color:#8b5cf6}
+.upload-progress[hidden]{display:none}
+.upload-status{min-height:1.4em;margin:8px 0;color:#c5c8d0}
+.upload-status[data-state=loading]{color:#c4b5fd}
+.upload-status[data-state=success]{color:#86efac}
+.upload-status[data-state=error]{color:#fca5a5}

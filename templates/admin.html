@@ -387,7 +387,8 @@
       <label>Sifat</label><select name="quality"><option>4K</option><option>Full HD</option><option>HD</option><option>SD</option></select>
       <label>Tartib</label><input name="sort_order" type="number" value="0">
       <label>Holat</label><select name="active"><option value="1">Faol</option><option value="0">Nofaol</option></select>
-      <p id="contentSaveStatus" role="status"></p>
+      <progress id="contentUploadProgress" class="upload-progress" max="100" value="0" aria-label="Video yuklanish jarayoni" hidden></progress>
+      <p id="contentSaveStatus" class="upload-status" role="status" aria-live="polite"></p>
       <div class="modal-actions"><button type="button" id="closeContentModal">Bekor qilish</button><button type="submit" class="red-button">Saqlash</button></div>
     </form>
   </div>
@@ -405,7 +406,8 @@
       <label>Yoki video URL (o‘z serveringizdagi MP4 / M3U8)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
       <small>M3U8 uchun video serverida saytingizga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
       <label>Tartib</label><input name="sort_order" type="number" value="0">
-      <p id="episodeSaveStatus" role="status"></p>
+      <progress id="episodeUploadProgress" class="upload-progress" max="100" value="0" aria-label="Qism videosi yuklanish jarayoni" hidden></progress>
+      <p id="episodeSaveStatus" class="upload-status" role="status" aria-live="polite"></p>
       <div class="modal-actions"><button type="button" id="closeEpisodeModal">Bekor qilish</button><button type="submit" class="red-button">Saqlash</button></div>
     </form>
   </div>
@@ -427,6 +429,6 @@
     </section>
   </div>
 
-  <script src="{{ url_for('static', filename='js/admin.js', v='local-video-upload-1') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='upload-progress-1') }}"></script>
 </body>
 </html>
