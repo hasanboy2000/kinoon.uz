@@ -57,23 +57,7 @@ Asosiy domen `https://kinoonuz.uz`. Production’da Google va Apple redirect URI
 
 Provider hisoblaridagi client ID, secret, Apple `.p8` kaliti va bot tokenini sayt egasi o‘z konsollaridan olishi kerak. Bularsiz kirish tugmalari ko‘rinadi, lekin provider login ishlamaydi.
 
-Admin paneldagi kino, serial, anime va qism formalaridan MP4, WebM, MOV yoki MKV videolarini (5 GB gacha), poster rasmlarini (10 MB gacha) yuklash mumkin. Video Cloudflare R2’ga to‘g‘ridan-to‘g‘ri, poster esa Flask ilovasi orqali yuboriladi.
-
-### Videolarni Cloudflare R2’ga to‘g‘ridan-to‘g‘ri yuklash
-
-Admin paneldagi kino, serial, anime va qism formalarida video tanlanganda brauzer uni Railway orqali o‘tkazmasdan Cloudflare R2’ga yuklaydi. Flask 15 daqiqalik, bitta faylga mo‘ljallangan imzolangan PUT manzilini beradi; video yuklangach ilova uning ommaviy URL manzili va qolgan kontent ma’lumotlarini SQLite bazasiga saqlaydi. Video player ishlashi uchun R2 bucket’da ommaviy o‘qish yoqilgan bo‘lishi va URL haqiqiy public domain/custom domain’ga qarashi kerak.
-
-Railway → service → **Variables** bo‘limida quyidagilarni kiriting:
-
-- `CLOUDFLARE_R2_ACCOUNT_ID`
-- `CLOUDFLARE_R2_ACCESS_KEY_ID`
-- `CLOUDFLARE_R2_SECRET_ACCESS_KEY`
-- `CLOUDFLARE_R2_BUCKET`
-- `CLOUDFLARE_R2_PUBLIC_URL` — masalan `https://media.kinoonuz.uz`
-
-Lokal ishga tushirishda bu qiymatlarni `.env` fayliga kiriting (`.env.example` emas). `CLOUDFLARE_R2_PUBLIC_URL` bucket uchun yoqilgan ommaviy `r2.dev` manzili yoki custom domain bo‘lishi kerak; `https://<account-id>.r2.cloudflarestorage.com` faqat S3 API endpointi bo‘lib, video ko‘rish uchun public URL emas.
-
-Cloudflare’da faqat shu bucket’ga yozish huquqi berilgan R2 token yarating. **R2 → bucket → Settings → CORS Policy** bo‘limida sayt origin’lariga `PUT` va `GET` ruxsat bering; local sinov uchun `http://127.0.0.1:5000`, production uchun `https://kinoonuz.uz` (sayt `www` bilan ham ishlatilsa, uning origin’i ham) qo‘shiladi. `Allowed headers` ichida `Content-Type` bo‘lishi kerak. Kalitlarni Git’ga yoki chatga hech qachon yozmang. R2 sozlamalari yo‘q yoki noto‘g‘ri bo‘lsa admin panel yuklashga tayyor emasligini ko‘rsatadi; eski `/media/...` manzilli videolar ishlashda davom etadi.
+Admin paneldagi kino, serial, anime va qism formalaridan MP4, WebM, MOV yoki MKV videolarini (5 GB gacha), poster rasmlarini (10 MB gacha) yuklash mumkin. Tanlangan video kompyuteringizdan Flask serveriga yuborilib, `static/uploads/content/videos` papkasiga lokal saqlanadi; posterlar `static/uploads/content/images` papkasida saqlanadi. Anime yoki qismlarga o‘z serveringizdagi to‘g‘ridan-to‘g‘ri video URL’ni ham kiritish mumkin.
 
 Railway’da ma’lumotlar deploydan keyin ham saqlanishi uchun service’ga Volume ulang va mount path’ni `/data` qiling. Service Variables’da `DATA_DIR=/data` o‘rnating va qayta deploy qiling. Shunda SQLite bazasi `/data/zenvio.db`, poster rasmlari va eski lokal videolar `/data/static/uploads/content` ichida saqlanadi. Agar `/data/zenvio.db` hali mavjud bo‘lmasa, ilova repodagi eski `zenvio.db` faylidan bazani bir marta ko‘chiradi. Lokal rejimda `DATA_DIR` berilmasa, avvalgi saqlash yo‘llari ishlaydi.
 
@@ -114,6 +98,7 @@ Admin panel:
 - `http://127.0.0.1:5000/admin`
 - Login va parol `ADMIN_USERNAME` hamda `ADMIN_PASSWORD` environment variables orqali belgilanadi. Production hostingda ularni majburiy sozlang.
 - Kontent, foydalanuvchilar, to‘lovlar, Shorts va katalog sozlamalarini admin paneldan boshqaring. Jonli TV kanallari va ularni import qilish bo‘limi olib tashlangan.
+- Anime qo‘shishda video fayl yuklash o‘rniga o‘z serveringizdagi to‘g‘ridan-to‘g‘ri MP4 yoki M3U8 URL manzilini kiriting; anime qismlari uchun ham qism formasidagi URL maydonidan foydalaning. M3U8 oqimi uchun video serverida saytingizga CORS ruxsati yoqilgan bo‘lishi kerak.
 
 ## Footer va murojaatlar
 
