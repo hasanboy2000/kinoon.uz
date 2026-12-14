@@ -561,8 +561,7 @@ contentForm?.addEventListener('submit', async event => {
                 percent
               )
             }
-          },
-          {waitForProcessing: false}
+          }
         )
         data.set('video_url', videoUploadResult.videoUrl)
         data.delete('backup_video_token')
@@ -589,7 +588,7 @@ contentForm?.addEventListener('submit', async event => {
         videoUploadResult.provider === 'Server'
           ? 'Video ilova serveriga yuborilmoqda. Ma’lumotlar saqlanmoqda...'
           : videoUploadResult.provider === 'Bunny'
-            ? 'Video Bunny’da yuklandi. Ma’lumotlar saqlanmoqda...'
+            ? 'Video Bunny’da tayyor. Ma’lumotlar saqlanmoqda...'
             : 'Bunny xatosi bo‘lgani uchun video R2’da saqlandi. Ma’lumotlar saqlanmoqda...',
         'loading',
         videoUploadResult.provider === 'Server' ? 0 : 100
@@ -615,7 +614,7 @@ contentForm?.addEventListener('submit', async event => {
         ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Video server diskiga saqlandi.`
         : videoUploadResult?.provider === 'R2'
           ? `Bunny xatosi: ${videoUploadResult.fallbackError}. Video R2’da saqlandi.`
-          : videoFile ? 'Video Bunny’ga yuklandi; qayta ishlash fonda davom etadi.' : 'Kontent muvaffaqiyatli saqlandi.',
+          : videoFile ? 'Video Bunny’da tayyor va saqlandi.' : 'Kontent muvaffaqiyatli saqlandi.',
       'success'
     )
     if (isNewContent && result.id) {
@@ -1036,8 +1035,7 @@ episodeForm?.addEventListener('submit', async event => {
                 percent
               )
             }
-          },
-          {waitForProcessing: false}
+          }
         )
         data.set('video_url', videoUploadResult.videoUrl)
         data.delete('backup_video_token')
@@ -1064,7 +1062,7 @@ episodeForm?.addEventListener('submit', async event => {
         videoUploadResult.provider === 'Server'
           ? 'Video ilova serveriga yuborilmoqda. Qism ma’lumotlari saqlanmoqda...'
           : videoUploadResult.provider === 'Bunny'
-            ? 'Video Bunny’da yuklandi. Qism ma’lumotlari saqlanmoqda...'
+            ? 'Video Bunny’da tayyor. Qism ma’lumotlari saqlanmoqda...'
             : 'Bunny xatosi bo‘lgani uchun video R2’da saqlandi. Qism ma’lumotlari saqlanmoqda...',
         'loading',
         videoUploadResult.provider === 'Server' ? 0 : 100
@@ -1090,7 +1088,7 @@ episodeForm?.addEventListener('submit', async event => {
         ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Qism videosi server diskiga saqlandi.`
         : videoUploadResult?.provider === 'R2'
           ? `Bunny xatosi: ${videoUploadResult.fallbackError}. Qism videosi R2’da saqlandi.`
-          : videoFile ? 'Qism videosi Bunny’ga yuklandi; qayta ishlash fonda davom etadi.' : 'Qism muvaffaqiyatli saqlandi.',
+          : videoFile ? 'Qism videosi Bunny’da tayyor va saqlandi.' : 'Qism muvaffaqiyatli saqlandi.',
       'success'
     )
     const selectedContent = episodeContentSelect.selectedOptions[0]

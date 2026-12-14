@@ -93,9 +93,18 @@ test('waits until Bunny finishes transcoding before publishing the embed URL', a
   assert.deepEqual(statuses, [])
 })
 
-test('returns after Bunny receives the video while processing continues', async () => {
+test('waits for Bunny processing to finish before publishing the embed URL', async () => {
   const requests = []
+  const statuses = [
+    {status: 2, encodeProgress: 35},
+    {status: 4, encodeProgress: 100}
+  ]
+  const originalSetTimeout = globalThis.setTimeout
   globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.setTimeout = callback => {
+    callback()
+    return 0
+  }
   globalThis.fetch = async url => {
     requests.push(url)
     if (url === '/admin/create-video-upload') {
@@ -108,27 +117,33 @@ test('returns after Bunny receives the video while processing continues', async 
       })
     }
     if (url === '/admin/video-upload-status/background-video') {
-      return new Promise(() => {})
+      return jsonResponse(200, statuses.shift())
     }
     throw new Error(`Unexpected request: ${url}`)
   }
 
-  const result = await uploader.uploadVideoWithFallback(
-    {},
-    'Background processing',
-    () => {},
-    () => {},
-    () => {},
-    () => {},
-    {waitForProcessing: false}
-  )
+  let result
+  try {
+    result = await uploader.uploadVideoWithFallback(
+      {},
+      'Background processing',
+      () => {},
+      () => {},
+      () => {},
+      () => {}
+    )
+  } finally {
+    globalThis.setTimeout = originalSetTimeout
+  }
 
   assert.equal(result.provider, 'Bunny')
   assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/background-video')
   assert.deepEqual(requests, [
     '/admin/create-video-upload',
+    '/admin/video-upload-status/background-video',
     '/admin/video-upload-status/background-video'
   ])
+  assert.deepEqual(statuses, [])
 })
 
 test('rejects Bunny processing failures instead of treating them as playable', async () => {
