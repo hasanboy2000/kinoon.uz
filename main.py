@@ -144,6 +144,15 @@ def handle_upload_too_large(error):
     )
 
 
+@app.after_request
+def prevent_dynamic_page_caching(response):
+    if request.path == "/" or request.path.startswith(("/admin", "/api/")):
+        response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
+
 SETTINGS_FILE = Path(__file__).resolve().parent / "admin_settings.json"
 OFFICIAL_CATALOG_FILE = Path(__file__).resolve().parent / "official_youtube_catalog.json"
 DEFAULT_SETTINGS = {

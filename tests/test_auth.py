@@ -212,10 +212,20 @@ class AuthenticationTests(unittest.TestCase):
         response = self.client.get("/")
 
         self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
         html = response.get_data(as_text=True)
         self.assertNotIn("KOD ", html)
         self.assertNotIn("catalog-code", html)
         self.assertNotIn("data-catalog-code", html)
+
+    def test_admin_page_is_not_cached(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        response = self.client.get("/admin")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
 
     def tearDown(self):
         zenvio.DB_FILE = self.original_db_file
