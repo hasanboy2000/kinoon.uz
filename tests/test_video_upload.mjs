@@ -259,3 +259,29 @@ test('uses R2 immediately when direct playback is preferred', async () => {
     '/admin/register-r2-video-upload'
   ])
 })
+
+test('does not publish an unprocessed Bunny embed when preferred R2 upload fails', async () => {
+  const requests = []
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-r2-video-upload') {
+      return jsonResponse(503, {error: 'R2 unavailable'})
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  await assert.rejects(
+    uploader.uploadVideoWithFallback(
+      {name: 'episode.mp4', size: 12},
+      'R2 upload failure',
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      {preferR2: true}
+    ),
+    /R2’ga to‘g‘ridan-to‘g‘ri yuklash muvaffaqiyatsiz/
+  )
+
+  assert.deepEqual(requests, ['/admin/create-r2-video-upload'])
+})

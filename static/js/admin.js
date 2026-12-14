@@ -516,7 +516,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=r2-direct-playback-2')
+        await import('/static/js/video-upload.js?v=r2-direct-playback-3')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -576,14 +576,14 @@ contentForm?.addEventListener('submit', async event => {
         if (providerError.status === 401 || providerError.status === 403) throw providerError
         videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
-        data.set('server_media_fallback', '1')
+        data.delete('server_media_fallback')
         data.set('video_file', videoFile)
         data.set('video_url', '')
         data.delete('backup_video_token')
         updateUploadStatus(
           status,
           progress,
-          `Bunny/R2 yuklashda xato: ${videoProviderFallbackError}. Video serverga yuborilmoqda...`,
+          `Bevosita R2 yuklashda xato: ${videoProviderFallbackError}. Video R2 serveriga zaxira usulda yuklanmoqda...`,
           'loading',
           0
         )
@@ -621,7 +621,7 @@ contentForm?.addEventListener('submit', async event => {
       status,
       progress,
       videoUploadResult?.provider === 'Server'
-        ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Video server diskiga saqlandi.`
+        ? `Bevosita yuklash xatosidan keyin video server orqali saqlandi: ${videoUploadResult.fallbackError}`
         : videoUploadResult?.provider === 'R2'
           ? videoUploadResult.fallbackError
             ? `Bunny xatosidan keyin video R2’da saqlandi: ${videoUploadResult.fallbackError}`
@@ -649,7 +649,7 @@ contentForm?.addEventListener('submit', async event => {
       status,
       progress,
       videoProviderFallbackError
-        ? `Bunny/R2 xatosi: ${videoProviderFallbackError}. Serverga saqlash ham muvaffaqiyatsiz: ${saveError}`
+        ? `Bevosita yuklash xatosi: ${videoProviderFallbackError}. Server orqali saqlash ham muvaffaqiyatsiz: ${saveError}`
         : `Xatolik: ${saveError}`,
       'error'
     )
@@ -1008,7 +1008,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=r2-direct-playback-2')
+        await import('/static/js/video-upload.js?v=r2-direct-playback-3')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -1068,14 +1068,14 @@ episodeForm?.addEventListener('submit', async event => {
         if (providerError.status === 401 || providerError.status === 403) throw providerError
         videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
-        data.set('server_media_fallback', '1')
+        data.delete('server_media_fallback')
         data.set('video_file', videoFile)
         data.set('video_url', '')
         data.delete('backup_video_token')
         updateUploadStatus(
           status,
           progress,
-          `Bunny/R2 yuklashda xato: ${videoProviderFallbackError}. Video serverga yuborilmoqda...`,
+          `Bevosita R2 yuklashda xato: ${videoProviderFallbackError}. Video R2 serveriga zaxira usulda yuklanmoqda...`,
           'loading',
           0
         )
@@ -1113,7 +1113,7 @@ episodeForm?.addEventListener('submit', async event => {
       status,
       progress,
       videoUploadResult?.provider === 'Server'
-        ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Qism videosi server diskiga saqlandi.`
+        ? `Bevosita yuklash xatosidan keyin qism video server orqali saqlandi: ${videoUploadResult.fallbackError}`
         : videoUploadResult?.provider === 'R2'
           ? videoUploadResult.fallbackError
             ? `Bunny xatosidan keyin qism videosi R2’da saqlandi: ${videoUploadResult.fallbackError}`
@@ -1142,7 +1142,7 @@ episodeForm?.addEventListener('submit', async event => {
       status,
       progress,
       videoProviderFallbackError
-        ? `Bunny/R2 xatosi: ${videoProviderFallbackError}. Serverga saqlash ham muvaffaqiyatsiz: ${saveError}`
+        ? `Bevosita yuklash xatosi: ${videoProviderFallbackError}. Server orqali saqlash ham muvaffaqiyatsiz: ${saveError}`
         : `Xatolik: ${saveError}`,
       'error'
     )
