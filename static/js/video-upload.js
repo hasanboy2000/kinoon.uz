@@ -228,6 +228,13 @@ export async function registerR2VideoUpload(uploadToken) {
   return readJsonResponse(response, 'R2')
 }
 
+async function uploadAndRegisterVideoWithR2(file, onProgress) {
+  const authorization = await prepareR2VideoUpload(file)
+  const upload = await uploadVideoToR2(file, authorization, onProgress)
+  const registeredUpload = await registerR2VideoUpload(upload.uploadToken)
+  return registeredUpload.publicUrl
+}
+
 export async function uploadVideoWithFallback(
   file,
   title,
@@ -235,8 +242,35 @@ export async function uploadVideoWithFallback(
   onR2Progress,
   onBunnyFailure,
   onBunnyProcessing,
-  {waitForProcessing = true} = {}
+  {waitForProcessing = true, preferR2 = false} = {}
 ) {
+  if (preferR2) {
+    try {
+      const videoUrl = await uploadAndRegisterVideoWithR2(file, onR2Progress)
+      return {videoUrl, provider: 'R2'}
+    } catch (r2Error) {
+      if (r2Error.status === 401 || r2Error.status === 403) throw r2Error
+      const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
+      onBunnyFailure?.(r2Message)
+      try {
+        const videoUrl = await uploadVideoToBunny(
+          file,
+          title,
+          onBunnyProgress,
+          onBunnyProcessing,
+          {waitForProcessing}
+        )
+        return {videoUrl, provider: 'Bunny', fallbackError: r2Message}
+      } catch (bunnyError) {
+        if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
+        const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
+        throw new Error(
+          `R2 yuklashda xato: ${r2Message}. Bunny zaxirasi ham ishlamadi: ${bunnyMessage}`
+        )
+      }
+    }
+  }
+
   try {
     const videoUrl = await uploadVideoToBunny(
       file,
@@ -251,11 +285,9 @@ export async function uploadVideoWithFallback(
     const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
     onBunnyFailure?.(bunnyMessage)
     try {
-      const authorization = await prepareR2VideoUpload(file)
-      const upload = await uploadVideoToR2(file, authorization, onR2Progress)
-      const registeredUpload = await registerR2VideoUpload(upload.uploadToken)
+      const videoUrl = await uploadAndRegisterVideoWithR2(file, onR2Progress)
       return {
-        videoUrl: registeredUpload.publicUrl,
+        videoUrl,
         provider: 'R2',
         fallbackError: bunnyMessage
       }

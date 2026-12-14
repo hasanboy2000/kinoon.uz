@@ -221,3 +221,41 @@ test('uploads to R2 only after Bunny fails', async () => {
     '/admin/register-r2-video-upload'
   ])
 })
+
+test('uses R2 immediately when direct playback is preferred', async () => {
+  const requests = []
+  globalThis.XMLHttpRequest = SuccessfulXhr
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-r2-video-upload') {
+      return jsonResponse(200, {
+        uploadUrl: 'https://r2.example/upload',
+        uploadToken: 'signed-token',
+        contentType: 'video/mp4',
+        publicUrl: 'https://media.example.com/video.mp4',
+        expirationTime: Date.now() / 1000 + 600
+      })
+    }
+    if (url === '/admin/register-r2-video-upload') {
+      return jsonResponse(200, {publicUrl: 'https://media.example.com/video.mp4'})
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  const result = await uploader.uploadVideoWithFallback(
+    {},
+    'Direct playback',
+    () => {},
+    () => {},
+    () => {},
+    () => {},
+    {preferR2: true}
+  )
+
+  assert.equal(result.provider, 'R2')
+  assert.equal(result.videoUrl, 'https://media.example.com/video.mp4')
+  assert.deepEqual(requests, [
+    '/admin/create-r2-video-upload',
+    '/admin/register-r2-video-upload'
+  ])
+})
