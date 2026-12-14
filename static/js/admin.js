@@ -130,6 +130,9 @@ function readAdminXhrJsonResponse(xhr) {
     throw new Error('Serverdan noto‘g‘ri javob keldi. Qayta urinib ko‘ring.')
   }
   if (xhr.status < 200 || xhr.status >= 300) {
+    if (xhr.status === 401 || xhr.status === 403) {
+      throw new Error('Admin sessiyasi tugagan. Sahifani yangilang va admin sifatida qayta kiring.')
+    }
     throw new Error(result.error || `Saqlashda xatolik (HTTP ${xhr.status}).`)
   }
   return result
@@ -494,7 +497,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=provider-fallback-1')
+        await import('/static/js/video-upload.js?v=admin-auth-refresh-1')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -521,12 +524,20 @@ contentForm?.addEventListener('submit', async event => {
             `Bunny xatosi: ${reason}. R2 zaxiraga o‘tilmoqda...`,
             'loading',
             0
+          ),
+          percent => updateUploadStatus(
+            status,
+            progress,
+            `Bunny’da video qayta ishlanmoqda: ${percent}%`,
+            'loading',
+            percent
           )
         )
         data.set('video_url', videoUploadResult.videoUrl)
         data.delete('backup_video_token')
         data.delete('video_file')
       } catch (providerError) {
+        if (providerError.status === 401 || providerError.status === 403) throw providerError
         videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
         data.set('server_media_fallback', '1')
@@ -947,7 +958,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=provider-fallback-1')
+        await import('/static/js/video-upload.js?v=admin-auth-refresh-1')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -974,12 +985,20 @@ episodeForm?.addEventListener('submit', async event => {
             `Bunny xatosi: ${reason}. R2 zaxiraga o‘tilmoqda...`,
             'loading',
             0
+          ),
+          percent => updateUploadStatus(
+            status,
+            progress,
+            `Bunny’da video qayta ishlanmoqda: ${percent}%`,
+            'loading',
+            percent
           )
         )
         data.set('video_url', videoUploadResult.videoUrl)
         data.delete('backup_video_token')
         data.delete('video_file')
       } catch (providerError) {
+        if (providerError.status === 401 || providerError.status === 403) throw providerError
         videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
         data.set('server_media_fallback', '1')

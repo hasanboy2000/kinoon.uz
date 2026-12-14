@@ -1977,6 +1977,45 @@ def create_video_upload():
     })
 
 
+@app.get("/admin/video-upload-status/<video_id>")
+def get_video_upload_status(video_id):
+    if not session.get("admin_authenticated"):
+        return jsonify({"error": "Admin sifatida tizimga kiring"}), 401
+    if not re.fullmatch(r"[A-Za-z0-9-]+", video_id):
+        return jsonify({"error": "Noto‘g‘ri Bunny video ID"}), 400
+    if not BUNNY_LIBRARY_ID or not BUNNY_API_KEY:
+        return jsonify({"error": "Bunny sozlamalari kiritilmagan"}), 503
+
+    bunny_request = Request(
+        f"https://video.bunnycdn.com/library/{BUNNY_LIBRARY_ID}/videos/{video_id}",
+        headers={"AccessKey": BUNNY_API_KEY, "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urlopen(bunny_request, timeout=30) as bunny_response:
+            video = json.loads(bunny_response.read().decode("utf-8"))
+    except HTTPError as error:
+        app.logger.warning("Bunny video status request failed: HTTP %s", error.code)
+        return jsonify({"error": f"Bunny video holatini tekshirishda xato (HTTP {error.code})."}), 502
+    except (URLError, TimeoutError, OSError) as error:
+        app.logger.exception("Could not retrieve Bunny video status")
+        reason = getattr(error, "reason", None) or str(error)
+        return jsonify({"error": f"Bunny xizmatiga ulanib bo‘lmadi: {str(reason)[:240]}"}), 502
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        app.logger.exception("Bunny returned an invalid video status response")
+        return jsonify({"error": f"Bunny javobini o‘qib bo‘lmadi: {error}"}), 502
+
+    status = video.get("status") if isinstance(video, dict) else None
+    if not isinstance(status, int) or isinstance(status, bool) or status not in range(6):
+        app.logger.error("Bunny returned an invalid status for video %s", video_id)
+        return jsonify({"error": "Bunny video holati noto‘g‘ri javob qaytardi."}), 502
+
+    encode_progress = video.get("encodeProgress", 0)
+    if not isinstance(encode_progress, int) or isinstance(encode_progress, bool):
+        encode_progress = 0
+    return jsonify({"status": status, "encodeProgress": max(0, min(100, encode_progress))})
+
+
 @app.post("/admin/logout")
 def admin_logout():
     session.pop("admin_authenticated", None)

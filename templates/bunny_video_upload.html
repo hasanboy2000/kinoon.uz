@@ -43,7 +43,7 @@
   <script type="module">
     import {
       uploadVideoWithFallback
-    } from "{{ url_for('static', filename='js/video-upload.js', v='provider-fallback-1') }}";
+    } from "{{ url_for('static', filename='js/video-upload.js', v='admin-auth-refresh-1') }}";
 
     const fileInput = document.getElementById("videoFile");
     const titleInput = document.getElementById("videoTitle");
@@ -82,6 +82,11 @@
           },
           reason => {
             status.textContent = `Bunny xatosi: ${reason}. R2 zaxiraga o‘tilmoqda...`;
+          },
+          percent => {
+            status.textContent = `Bunny’da video qayta ishlanmoqda: ${percent}%`;
+            progress.textContent = `Bunny: ${percent}%`;
+            progressBar.value = percent;
           }
         );
 

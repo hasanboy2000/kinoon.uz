@@ -605,6 +605,41 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(json.loads(bunny_request.data), {"title": "Sinov video"})
         self.assertEqual(bunny_request.get_header("Accesskey"), "secret-api-key")
 
+    def test_bunny_video_status_requires_admin_session(self):
+        response = self.client.get("/admin/video-upload-status/bunny-video-id")
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json()["error"], "Admin sifatida tizimga kiring")
+
+    def test_bunny_video_status_returns_encoding_progress(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        bunny_video = io.BytesIO(b'{"status":3,"encodeProgress":68}')
+        with (
+            patch.object(zenvio, "BUNNY_LIBRARY_ID", "library-id"),
+            patch.object(zenvio, "BUNNY_API_KEY", "secret-api-key"),
+            patch.object(zenvio, "urlopen", return_value=bunny_video) as mocked_urlopen,
+        ):
+            response = self.client.get("/admin/video-upload-status/bunny-video-id")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": 3, "encodeProgress": 68})
+        bunny_request = mocked_urlopen.call_args.args[0]
+        self.assertEqual(
+            bunny_request.full_url,
+            "https://video.bunnycdn.com/library/library-id/videos/bunny-video-id",
+        )
+        self.assertEqual(bunny_request.get_header("Accesskey"), "secret-api-key")
+
+    def test_bunny_video_status_rejects_invalid_id(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with patch.object(zenvio, "urlopen") as mocked_urlopen:
+            response = self.client.get("/admin/video-upload-status/invalid!id")
+
+        self.assertEqual(response.status_code, 400)
+        mocked_urlopen.assert_not_called()
+
     def test_bunny_video_upload_rejects_empty_title_without_calling_bunny(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

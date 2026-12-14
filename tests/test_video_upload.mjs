@@ -47,13 +47,19 @@ test('uploads to Bunny only when Bunny succeeds', async () => {
   globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
   globalThis.fetch = async (url) => {
     requests.push(url)
-    return jsonResponse(200, {
-      signature: 'signature',
-      expirationTime: 123,
-      libraryId: 'library',
-      videoId: 'video',
-      embedUrl: 'https://player.mediadelivery.net/embed/library/video'
-    })
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(200, {
+        signature: 'signature',
+        expirationTime: 123,
+        libraryId: 'library',
+        videoId: 'video',
+        embedUrl: 'https://player.mediadelivery.net/embed/library/video'
+      })
+    }
+    if (url === '/admin/video-upload-status/video') {
+      return jsonResponse(200, {status: 4, encodeProgress: 100})
+    }
+    throw new Error(`Unexpected request: ${url}`)
   }
 
   const result = await uploader.uploadVideoWithFallback(
@@ -66,7 +72,72 @@ test('uploads to Bunny only when Bunny succeeds', async () => {
 
   assert.equal(result.provider, 'Bunny')
   assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/video')
+  assert.deepEqual(requests, [
+    '/admin/create-video-upload',
+    '/admin/video-upload-status/video'
+  ])
+})
+
+test('waits until Bunny finishes transcoding before publishing the embed URL', async () => {
+  const statuses = [
+    {status: 2, encodeProgress: 15},
+    {status: 3, encodeProgress: 78},
+    {status: 4, encodeProgress: 100}
+  ]
+  const progress = []
+  globalThis.fetch = async () => jsonResponse(200, statuses.shift())
+
+  await uploader.waitForBunnyVideoReady('video', value => progress.push(value), {intervalMs: 0})
+
+  assert.deepEqual(progress, [15, 78, 100])
+  assert.deepEqual(statuses, [])
+})
+
+test('rejects Bunny processing failures instead of treating them as playable', async () => {
+  globalThis.fetch = async () => jsonResponse(200, {status: 5, encodeProgress: 0})
+
+  await assert.rejects(
+    uploader.waitForBunnyVideoReady('video'),
+    /Bunny videoni qayta ishlay olmadi/
+  )
+})
+
+test('stops provider fallback when the admin session has expired', async () => {
+  const requests = []
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.fetch = async url => {
+    requests.push(url)
+    return jsonResponse(401, {error: 'Admin sifatida tizimga kiring'})
+  }
+
+  await assert.rejects(
+    uploader.uploadVideoWithFallback({}, 'Expired session', () => {}, () => {}, () => {}),
+    error => error.status === 401 && /Admin sessiyasi tugagan/.test(error.message)
+  )
+
   assert.deepEqual(requests, ['/admin/create-video-upload'])
+})
+
+test('does not continue to server fallback after R2 reports an expired admin session', async () => {
+  const requests = []
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(502, {error: 'Bunny unavailable'})
+    }
+    return jsonResponse(403, {error: 'Admin sessiyasi kerak'})
+  }
+
+  await assert.rejects(
+    uploader.uploadVideoWithFallback({}, 'Expired session', () => {}, () => {}, () => {}),
+    error => error.status === 403 && /Admin sessiyasi tugagan/.test(error.message)
+  )
+
+  assert.deepEqual(requests, [
+    '/admin/create-video-upload',
+    '/admin/create-r2-video-upload'
+  ])
 })
 
 test('uploads to R2 only after Bunny fails', async () => {

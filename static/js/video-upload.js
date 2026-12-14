@@ -2,11 +2,19 @@ const bunnyUploads = new WeakMap()
 const r2Authorizations = new WeakMap()
 const r2Uploads = new WeakMap()
 let tusClientPromise
+const bunnyStatusPollIntervalMs = 10_000
+const bunnyProcessingTimeoutMs = 15 * 60 * 1000
 
 async function readJsonResponse(response, provider) {
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new Error(data.error || `${provider} xatosi (HTTP ${response.status}).`)
+    const error = new Error(
+      response.status === 401 || response.status === 403
+        ? 'Admin sessiyasi tugagan. Sahifani yangilang va admin sifatida qayta kiring.'
+        : data.error || `${provider} xatosi (HTTP ${response.status}).`
+    )
+    error.status = response.status
+    throw error
   }
   return data
 }
@@ -57,7 +65,41 @@ export async function prepareR2VideoUpload(file) {
   return authorization
 }
 
-export async function uploadVideoToBunny(file, title, onProgress) {
+export async function waitForBunnyVideoReady(
+  videoId,
+  onProgress = () => {},
+  {intervalMs = bunnyStatusPollIntervalMs, timeoutMs = bunnyProcessingTimeoutMs} = {}
+) {
+  const deadline = Date.now() + timeoutMs
+  while (true) {
+    let response
+    try {
+      response = await fetch(`/admin/video-upload-status/${encodeURIComponent(videoId)}`)
+    } catch (error) {
+      throw new Error(`Bunny video holatini tekshirib bo‘lmadi: ${error.message}`)
+    }
+    const data = await readJsonResponse(response, 'Bunny')
+    if (data.status === 4) {
+      onProgress(100)
+      return
+    }
+    if (data.status === 5) {
+      throw new Error('Bunny videoni qayta ishlay olmadi. Bunny Stream’dagi video holatini tekshiring.')
+    }
+    if (!Number.isInteger(data.status) || data.status < 0 || data.status > 3) {
+      throw new Error('Bunny video holati noto‘g‘ri javob qaytardi.')
+    }
+
+    onProgress(Math.max(0, Math.min(99, Number(data.encodeProgress) || 0)))
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      throw new Error('Bunny video 15 daqiqada tayyor bo‘lmadi.')
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.min(intervalMs, remaining)))
+  }
+}
+
+export async function uploadVideoToBunny(file, title, onProgress, onProcessing) {
   const cached = bunnyUploads.get(file)
   if (cached?.title === title) {
     onProgress(100)
@@ -94,8 +136,12 @@ export async function uploadVideoToBunny(file, title, onProgress) {
         onProgress(Math.round(bytesUploaded / bytesTotal * 100))
       },
       onSuccess() {
-        bunnyUploads.set(file, {title, embedUrl: data.embedUrl})
-        resolve(data.embedUrl)
+        waitForBunnyVideoReady(data.videoId, onProcessing)
+          .then(() => {
+            bunnyUploads.set(file, {title, embedUrl: data.embedUrl})
+            resolve(data.embedUrl)
+          })
+          .catch(reject)
       },
       onError(error) {
         reject(new Error(`Bunny’ga video yuklanmadi: ${error.message}`))
@@ -166,12 +212,14 @@ export async function uploadVideoWithFallback(
   title,
   onBunnyProgress,
   onR2Progress,
-  onBunnyFailure
+  onBunnyFailure,
+  onBunnyProcessing
 ) {
   try {
-    const videoUrl = await uploadVideoToBunny(file, title, onBunnyProgress)
+    const videoUrl = await uploadVideoToBunny(file, title, onBunnyProgress, onBunnyProcessing)
     return {videoUrl, provider: 'Bunny'}
   } catch (bunnyError) {
+    if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
     const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
     onBunnyFailure?.(bunnyMessage)
     try {
@@ -184,6 +232,7 @@ export async function uploadVideoWithFallback(
         fallbackError: bunnyMessage
       }
     } catch (r2Error) {
+      if (r2Error.status === 401 || r2Error.status === 403) throw r2Error
       const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
       throw new Error(
         `Bunny yuklashda xato: ${bunnyMessage}. R2 zaxira yuklashi ham ishlamadi: ${r2Message}`
