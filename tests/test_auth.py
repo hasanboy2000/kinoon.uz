@@ -232,6 +232,24 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
 
+    def test_database_initialization_preserves_active_catalog_content(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES (?,?,?,1)",
+                ("persistent-anime", "anime", "Saqlanadigan anime"),
+            )
+
+        zenvio.init_db()
+
+        with zenvio.get_db() as db:
+            saved = db.execute(
+                "SELECT title,active FROM content WHERE id=?",
+                ("persistent-anime",),
+            ).fetchone()
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved["title"], "Saqlanadigan anime")
+        self.assertEqual(saved["active"], 1)
+
     def test_admin_login_creates_a_permanent_session(self):
         with (
             patch.object(zenvio, "ADMIN_USERNAME", "site-admin"),

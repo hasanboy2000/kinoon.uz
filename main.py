@@ -1073,12 +1073,6 @@ def init_db():
         if "video_id" not in comment_columns:
             db.execute("ALTER TABLE comments ADD COLUMN video_id TEXT DEFAULT ''")
         db.execute("UPDATE comments SET video_id=content_id WHERE video_id='' OR video_id IS NULL")
-        reset_marker = Path(__file__).resolve().parent / ".demo-content-reset"
-        if not reset_marker.exists():
-            if not DATABASE_URL:
-                db.execute("DELETE FROM content")
-            reset_marker.write_text("reset", encoding="utf-8")
-
         purge_live_tv_content(db)
 
         count = db.execute("SELECT COUNT(*) FROM plans").fetchone()[0]
