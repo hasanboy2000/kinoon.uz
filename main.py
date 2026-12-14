@@ -3522,11 +3522,15 @@ def list_episodes():
     content_id = str(request.args.get("content_id", "")).strip()
     with get_db() as db:
         rows = db.execute(
-            """SELECT id,title,season,episode_number,video_url
+            """SELECT id,title,season,episode_number,
+                      COALESCE(NULLIF(video_url,''),NULLIF(backup_video_url,''),'') AS video_url,
+                      backup_video_url
                FROM episodes WHERE content_id=? ORDER BY sort_order,season,episode_number""",
             (content_id,),
         ).fetchall()
-    return jsonify({"ok": True, "episodes": [dict(row) for row in rows]})
+    response = jsonify({"ok": True, "episodes": [dict(row) for row in rows]})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/api/comments")

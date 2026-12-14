@@ -840,8 +840,8 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("episode-live-refresh-1", page)
-        self.assertIn("js/app.js?v=episode-live-refresh-1", page)
+        self.assertIn("episode-live-refresh-2", page)
+        self.assertIn("js/app.js?v=episode-live-refresh-2", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -987,6 +987,67 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('aria-label=', html)
         self.assertIn('class="episode-delete"', html)
         self.assertIn('id="episodeModalTitle"', html)
+
+    def test_episode_api_returns_backup_urls_and_episodes_without_video_urls(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("anime-with-backups", "anime", "Backup URL test"),
+            )
+            db.executemany(
+                """INSERT INTO episodes
+                   (id,content_id,title,season,episode_number,video_url,backup_video_url,sort_order)
+                   VALUES (?,?,?,?,?,?,?,?)""",
+                [
+                    (
+                        "episode-with-primary",
+                        "anime-with-backups",
+                        "Primary video",
+                        1,
+                        1,
+                        "https://player.mediadelivery.net/embed/12345/episode",
+                        "https://media.example.com/episodes/one.mp4",
+                        1,
+                    ),
+                    (
+                        "episode-backup-only",
+                        "anime-with-backups",
+                        "Backup only",
+                        1,
+                        2,
+                        "",
+                        "https://media.example.com/episodes/two.mp4",
+                        2,
+                    ),
+                    (
+                        "episode-no-video",
+                        "anime-with-backups",
+                        "No video yet",
+                        1,
+                        3,
+                        "",
+                        "",
+                        3,
+                    ),
+                ],
+            )
+
+        response = self.client.get(
+            "/api/episodes?content_id=anime-with-backups"
+        )
+        self.assertEqual(response.status_code, 200)
+        episodes = response.get_json()["episodes"]
+        self.assertEqual(len(episodes), 3)
+        self.assertEqual(
+            episodes[0]["backup_video_url"],
+            "https://media.example.com/episodes/one.mp4",
+        )
+        self.assertEqual(
+            episodes[1]["video_url"],
+            "https://media.example.com/episodes/two.mp4",
+        )
+        self.assertEqual(episodes[2]["video_url"], "")
+        self.assertIn("no-store", response.headers["Cache-Control"].lower())
 
     def test_admin_remuxes_transport_stream_uploads_disguised_as_mp4(self):
         with self.client.session_transaction() as browser_session:

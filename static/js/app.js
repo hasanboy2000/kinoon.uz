@@ -678,10 +678,19 @@ let detailPlayback = null
 let detailInlineHls = null
 let activeWatchContent = null
 let watchEpisodeRequest = 0
+let watchEpisodesRefreshTimer = null
 let detailEpisodeRequest = 0
 let detailEpisodesRefreshTimer = null
 let watchSimilarActivePage = 0
 let watchSimilarCarouselInitialized = false
+
+function stopWatchEpisodesRefresh() {
+  watchEpisodeRequest += 1
+  if (watchEpisodesRefreshTimer !== null) {
+    clearInterval(watchEpisodesRefreshTimer)
+    watchEpisodesRefreshTimer = null
+  }
+}
 
 function stopDetailEpisodesRefresh() {
   detailEpisodeRequest += 1
@@ -948,6 +957,13 @@ function setupWatchSimilarCarousel() {
   watchSimilarCarouselInitialized = true
 }
 
+function getEpisodeVideoUrl(episode) {
+  const videoUrl = String(episode?.video_url || '').trim()
+  const backupVideoUrl = String(episode?.backup_video_url || '').trim()
+  if (/\.(mp4|webm)(?:[?#]|$)/i.test(backupVideoUrl)) return backupVideoUrl
+  return videoUrl || backupVideoUrl
+}
+
 function resetDetailInlinePlayer() {
   const video = document.getElementById('detailInlineVideo')
   if (detailInlineHls) {
@@ -1204,7 +1220,10 @@ function openContentDetail(button) {
           window.currentContentId !== contentId
         ) return
 
-        const episodes = (data.episodes || []).filter(episode => episode.video_url)
+        const episodes = (data.episodes || []).map(episode => ({
+          ...episode,
+          video_url: getEpisodeVideoUrl(episode)
+        }))
         const episodeSignature = JSON.stringify(episodes)
         hasLoadedEpisodes = true
         if (episodeSignature === lastEpisodeSignature) return
@@ -1241,8 +1260,11 @@ function openContentDetail(button) {
             episodes.filter(episode => (Number(episode.season) || 1) === selectedSeason).forEach(episode => {
               const item = document.createElement('button')
               item.className = 'episode-item'
-              item.innerHTML = `<span class="episode-index">${escapeHtml(String(episode.episode_number || 1))}</span><span class="episode-item-info"><b>${escapeHtml(episode.title)}</b><small>${episode.season}-mavsum · ${episode.episode_number}-qism</small></span>`
+              item.disabled = !episode.video_url
+              item.title = episode.video_url ? '' : 'Video hali yuklanmagan'
+              item.innerHTML = `<span class="episode-index">${escapeHtml(String(episode.episode_number || 1))}</span><span class="episode-item-info"><b>${escapeHtml(episode.title)}</b><small>${Number(episode.season) || 1}-mavsum · ${episode.video_url ? `${Number(episode.episode_number) || 1}-qism` : 'Video hali yuklanmagan'}</small></span>`
               item.addEventListener('click', () => {
+                if (!episode.video_url) return
                 document.getElementById('detailInlineStage')?.scrollIntoView({behavior: 'smooth', block: 'center'})
                 showCurrentDetailEpisode(episode)
                 playDetailVideo(title, episode.video_url, contentId, poster, episode.id)
@@ -1846,6 +1868,7 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
   const message = document.getElementById('watchEpisodesMessage')
   if (!sidebar || !title || !currentLabel || !nextButton || !list || !message) return
 
+  stopWatchEpisodesRefresh()
   list.replaceChildren()
   currentLabel.hidden = true
   nextButton.hidden = true
@@ -1855,70 +1878,106 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
   }
 
   const requestId = ++watchEpisodeRequest
+  let isRefreshing = false
+  let hasLoadedEpisodes = false
   sidebar.hidden = false
   title.textContent = 'Qismlar'
   message.textContent = 'Qismlar yuklanmoqda…'
   message.hidden = false
 
-  try {
-    const response = await fetch(`/api/episodes?content_id=${encodeURIComponent(content.dataset.contentId)}`)
-    const data = await response.json()
-    if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
-    if (requestId !== watchEpisodeRequest || window.currentContentId !== content.dataset.contentId) return
+  const refresh = async () => {
+    if (isRefreshing) return
+    isRefreshing = true
+    try {
+      const response = await fetch(
+        `/api/episodes?content_id=${encodeURIComponent(content.dataset.contentId)}`,
+        {cache: 'no-store'}
+      )
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
+      if (requestId !== watchEpisodeRequest || window.currentContentId !== content.dataset.contentId) return
 
-    const episodes = (data.episodes || []).filter(episode => episode.video_url)
-    const currentIndex = episodes.findIndex(episode =>
-      (currentEpisodeId && String(episode.id) === String(currentEpisodeId)) ||
-      (!currentEpisodeId && currentVideoUrl && episode.video_url === currentVideoUrl)
-    )
-    const currentEpisode = currentIndex >= 0 ? episodes[currentIndex] : null
-    if (currentEpisode) {
-      currentLabel.textContent = `Ijro etilmoqda · ${currentEpisode.season}-mavsum · ${currentEpisode.episode_number}-qism`
-      showCurrentDetailEpisode(currentEpisode)
-    }
-
-    if (!episodes.length) {
-      message.textContent = 'Qismlar tez kunda qo‘shiladi.'
-      message.hidden = false
-      return
-    }
-
-    const nextEpisode = episodes[currentIndex >= 0 ? currentIndex + 1 : 0]
-    if (nextEpisode) {
-      message.hidden = true
-      nextButton.hidden = false
-      nextButton.onclick = () => {
-        activeWatchContent = content
-        playContent(content.dataset.player || 'Video', nextEpisode.video_url, content.dataset.contentId, safeImageUrl(content.dataset.poster), nextEpisode.id)
+      const episodes = (data.episodes || []).map(episode => ({
+        ...episode,
+        video_url: getEpisodeVideoUrl(episode)
+      }))
+      const currentIndex = episodes.findIndex(episode =>
+        (currentEpisodeId && String(episode.id) === String(currentEpisodeId)) ||
+        (!currentEpisodeId && currentVideoUrl && episode.video_url === currentVideoUrl)
+      )
+      const currentEpisode = currentIndex >= 0 ? episodes[currentIndex] : null
+      hasLoadedEpisodes = true
+      list.replaceChildren()
+      currentLabel.hidden = !currentEpisode
+      nextButton.hidden = true
+      if (currentEpisode) {
+        currentLabel.textContent = `Ijro etilmoqda · ${Number(currentEpisode.season) || 1}-mavsum · ${Number(currentEpisode.episode_number) || 1}-qism`
+        showCurrentDetailEpisode(currentEpisode)
       }
-    } else {
-      message.textContent = 'Keyingi qismlar tez kunda qo‘shiladi.'
-      message.hidden = false
-    }
 
-    episodes.forEach(episode => {
-      const item = document.createElement('button')
-      item.type = 'button'
-      item.className = 'watch-episode'
-      const isCurrentEpisode = currentEpisode && String(episode.id) === String(currentEpisode.id)
-      if (isCurrentEpisode) item.classList.add('active')
-      item.setAttribute('aria-pressed', String(Boolean(isCurrentEpisode)))
-      const copy = document.createElement('span')
-      copy.className = 'watch-episode-copy'
-      const episodeTitle = document.createElement('b')
-      episodeTitle.textContent = `${episode.episode_number}-qism`
-      copy.append(episodeTitle)
-      item.appendChild(copy)
-      item.addEventListener('click', () => {
-        activeWatchContent = content
-        playContent(content.dataset.player || 'Video', episode.video_url, content.dataset.contentId, safeImageUrl(content.dataset.poster), episode.id)
+      if (!episodes.length) {
+        message.textContent = 'Qismlar tez kunda qo‘shiladi.'
+        message.hidden = false
+        return
+      }
+
+      const nextEpisode = episodes.slice(currentIndex + 1).find(episode => episode.video_url) ||
+        (currentIndex < 0 ? episodes.find(episode => episode.video_url) : null)
+      if (nextEpisode) {
+        message.hidden = true
+        nextButton.hidden = false
+        nextButton.onclick = () => {
+          activeWatchContent = content
+          playContent(content.dataset.player || 'Video', nextEpisode.video_url, content.dataset.contentId, safeImageUrl(content.dataset.poster), nextEpisode.id)
+        }
+      } else {
+        message.textContent = episodes.some(episode => episode.video_url)
+          ? 'Keyingi qismlar tez kunda qo‘shiladi.'
+          : 'Qismlar ro‘yxatga qo‘shilgan, lekin videolari hali yuklanmagan.'
+        message.hidden = false
+      }
+
+      episodes.forEach(episode => {
+        const item = document.createElement('button')
+        item.type = 'button'
+        item.className = 'watch-episode'
+        item.disabled = !episode.video_url
+        item.title = episode.video_url ? '' : 'Video hali yuklanmagan'
+        const isCurrentEpisode = currentEpisode && String(episode.id) === String(currentEpisode.id)
+        if (isCurrentEpisode) item.classList.add('active')
+        item.setAttribute('aria-pressed', String(Boolean(isCurrentEpisode)))
+        const copy = document.createElement('span')
+        copy.className = 'watch-episode-copy'
+        const episodeTitle = document.createElement('b')
+        episodeTitle.textContent = `${Number(episode.episode_number) || 1}-qism`
+        copy.append(episodeTitle)
+        if (!episode.video_url) {
+          const unavailable = document.createElement('small')
+          unavailable.textContent = 'Video hali yuklanmagan'
+          copy.append(unavailable)
+        }
+        item.appendChild(copy)
+        item.addEventListener('click', () => {
+          if (!episode.video_url) return
+          activeWatchContent = content
+          playContent(content.dataset.player || 'Video', episode.video_url, content.dataset.contentId, safeImageUrl(content.dataset.poster), episode.id)
+        })
+        list.appendChild(item)
       })
-      list.appendChild(item)
-    })
-  } catch (error) {
-    if (requestId !== watchEpisodeRequest) return
-    message.textContent = error.message || 'Qismlarni yuklab bo‘lmadi.'
-    message.hidden = false
+    } catch (error) {
+      if (requestId !== watchEpisodeRequest) return
+      if (!hasLoadedEpisodes) {
+        message.textContent = error.message || 'Qismlarni yuklab bo‘lmadi.'
+        message.hidden = false
+      }
+    } finally {
+      isRefreshing = false
+    }
+  }
+
+  await refresh()
+  if (requestId === watchEpisodeRequest) {
+    watchEpisodesRefreshTimer = setInterval(refresh, 5000)
   }
 }
 
@@ -2142,6 +2201,7 @@ document.querySelectorAll('.brand-home').forEach(logo => {
   })
 })
 function stopWatchPlayer(allowRegistrationPrompt = true) {
+  stopWatchEpisodesRefresh()
   const promptForRegistration = allowRegistrationPrompt
     && !isAuthenticated
     && anonymousPlaybackStartedAt
