@@ -148,6 +148,7 @@ def handle_upload_too_large(error):
 def prevent_dynamic_page_caching(response):
     if request.path == "/" or request.path.startswith(("/admin", "/api/")):
         response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     return response
@@ -429,7 +430,7 @@ def is_bunny_embed_url(video_url):
     )
 
 
-def save_admin_media_upload(upload, media_type):
+def save_admin_media_upload(upload, media_type, prefer_local=False):
     if not upload or not upload.filename:
         return ""
 
@@ -451,9 +452,8 @@ def save_admin_media_upload(upload, media_type):
         raise ValueError("Yuklanayotgan fayl bo‘sh.")
 
     media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
-    if DATABASE_URL and not R2_CONFIGURED:
-        raise CloudStorageError("PostgreSQL ishlatilganda R2 sozlamalari ham kerak.")
-    if R2_CONFIGURED:
+    use_r2 = R2_CONFIGURED and not prefer_local
+    if use_r2:
         upload.stream.seek(0)
         header = upload.stream.read(564) if media_type == "video" else b""
         upload.stream.seek(0)
@@ -483,7 +483,7 @@ def save_admin_media_upload(upload, media_type):
                     f"{describe_r2_error(error)}"
                 ) from error
 
-    temporary_directory = tempfile.TemporaryDirectory(prefix="kino-media-") if DATABASE_URL or R2_CONFIGURED else None
+    temporary_directory = tempfile.TemporaryDirectory(prefix="kino-media-") if use_r2 else None
     target_directory = (
         Path(temporary_directory.name) / media_subdirectory
         if temporary_directory
@@ -546,7 +546,7 @@ def save_admin_media_upload(upload, media_type):
                         "Video MPEG-TS formatida ekan va MP4 ga o‘tkazib bo‘lmadi. "
                         "Iltimos, MP4 yoki WebM formatidagi videoni yuklang."
                     ) from error
-            if R2_CONFIGURED:
+            if use_r2:
                 relative_path = f"{media_subdirectory}/{filename}"
                 try:
                     with target.open("rb") as stream, get_db() as db:
@@ -560,8 +560,6 @@ def save_admin_media_upload(upload, media_type):
                 except DATABASE_ERROR_TYPES as error:
                     app.logger.exception("Media metadata write failed")
                     raise CloudStorageError("Fayl manzili ma’lumotlar bazasiga saqlanmadi.") from error
-        elif DATABASE_URL:
-            raise CloudStorageError("PostgreSQL ishlatilganda R2 sozlamalari ham kerak.")
         return f"/media/{media_subdirectory}/{filename}"
     except (OSError, IOError) as error:
         raise ValueError("Serverga faylni saqlab bo‘lmadi. Disk xotirasi va yozish ruxsatini tekshiring.") from error
@@ -2771,6 +2769,7 @@ def admin_content_save():
     if not session.get("admin_authenticated"):
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     data = request.form.to_dict() if request.mimetype == "multipart/form-data" else request.get_json(silent=True) or {}
+    prefer_local_media = str(data.get("server_media_fallback", "")).strip() == "1"
     content_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
     if not str(data.get("title", "")).strip():
         return jsonify({"ok": False, "error": "Nomi majburiy"}), 400
@@ -2797,8 +2796,12 @@ def admin_content_save():
     if len(screenshot_urls) > 15:
         return jsonify({"ok": False, "error": "Ko‘pi bilan 15 ta screenshot URL kiriting"}), 400
     try:
-        poster_upload = save_admin_media_upload(request.files.get("poster_file"), "poster")
-        video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
+        poster_upload = save_admin_media_upload(
+            request.files.get("poster_file"), "poster", prefer_local=prefer_local_media
+        )
+        video_upload = save_admin_media_upload(
+            request.files.get("video_file"), "video", prefer_local=prefer_local_media
+        )
     except CloudStorageError as error:
         return jsonify({"ok": False, "error": str(error)}), 503
     except (ValueError, OSError, IOError) as error:
@@ -3244,11 +3247,14 @@ def admin_episode_save():
     if not session.get("admin_authenticated"):
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     data = request.form.to_dict() if request.mimetype == "multipart/form-data" else request.get_json(silent=True) or {}
+    prefer_local_media = str(data.get("server_media_fallback", "")).strip() == "1"
     episode_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
     if not str(data.get("content_id", "")).strip():
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
     try:
-        video_upload = save_admin_media_upload(request.files.get("video_file"), "video")
+        video_upload = save_admin_media_upload(
+            request.files.get("video_file"), "video", prefer_local=prefer_local_media
+        )
     except CloudStorageError as error:
         return jsonify({"ok": False, "error": str(error)}), 503
     except (ValueError, OSError, IOError) as error:

@@ -58,7 +58,7 @@
   <meta name="google-site-verification" content="{{ google_site_verification }}">
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v='mobile-search-1') }}">
 </head>
 <body>
   <section class="intro-screen" id="introScreen" role="dialog" aria-modal="true" aria-label="Kinoon intro">
@@ -115,7 +115,7 @@
         <form class="search-box" id="searchForm" role="search">
           <label class="sr-only" for="catalogSearch">Kino, serial yoki anime qidirish</label>
           <span class="search-icon" aria-hidden="true">⌕</span>
-          <input id="catalogSearch" type="search" placeholder="Kino qidirish..." autocomplete="off">
+          <input id="catalogSearch" type="search" placeholder="Kino, serial yoki anime qidirish..." autocomplete="off">
           <button class="search-clear" id="clearSearch" type="button" aria-label="Qidiruvni tozalash" hidden>×</button>
         </form>
         <button class="icon-btn">♢</button>
@@ -293,24 +293,18 @@
 
       <section class="content-section public-view search-results" data-view="search" id="searchResults" aria-live="polite">
         <div class="search-panel-mobile-header">
-          <form id="searchPanelForm" role="search">
-            <label class="sr-only" for="searchPanelInput">Kino nomi yoki kodi</label>
-            <span aria-hidden="true">⌕</span>
-            <input id="searchPanelInput" type="search" placeholder="Kino nomi yoki kodi" autocomplete="off">
-          </form>
+          <div id="searchPanelFormHost"></div>
           <button type="button" id="closeSearchPanel" aria-label="Qidiruvni yopish">×</button>
         </div>
         <div class="search-discovery">
           <div class="search-sticky-heading">
             <div><p>KINOON KATALOGI</p><h2>Kino qidirish</h2></div>
-            <span>Nom, janr, til yoki kod</span>
+            <span>Nom, original nom yoki janr</span>
           </div>
           <div class="popular-searches"><strong>Top qidiruvlar</strong><div id="popularSearches"></div></div>
-          <div class="section-heading"><h3>Sizga qiziq bo‘lishi mumkin</h3></div>
-          <div class="poster-row search-suggestions" id="searchSuggestions"></div>
         </div>
         <div class="section-heading">
-          <h2>Qidiruv natijalari</h2>
+          <h2 id="searchResultsHeading">Barcha kino, serial va animelar</h2>
           <span id="searchCount"></span>
         </div>
         <div class="poster-row" id="searchGrid"></div>
@@ -917,6 +911,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='mobile-search-1') }}"></script>
 </body>
 </html>

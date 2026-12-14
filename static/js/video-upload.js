@@ -160,3 +160,34 @@ export async function registerR2VideoUpload(uploadToken) {
   }
   return readJsonResponse(response, 'R2')
 }
+
+export async function uploadVideoWithFallback(
+  file,
+  title,
+  onBunnyProgress,
+  onR2Progress,
+  onBunnyFailure
+) {
+  try {
+    const videoUrl = await uploadVideoToBunny(file, title, onBunnyProgress)
+    return {videoUrl, provider: 'Bunny'}
+  } catch (bunnyError) {
+    const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
+    onBunnyFailure?.(bunnyMessage)
+    try {
+      const authorization = await prepareR2VideoUpload(file)
+      const upload = await uploadVideoToR2(file, authorization, onR2Progress)
+      const registeredUpload = await registerR2VideoUpload(upload.uploadToken)
+      return {
+        videoUrl: registeredUpload.publicUrl,
+        provider: 'R2',
+        fallbackError: bunnyMessage
+      }
+    } catch (r2Error) {
+      const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
+      throw new Error(
+        `Bunny yuklashda xato: ${bunnyMessage}. R2 zaxira yuklashi ham ishlamadi: ${r2Message}`
+      )
+    }
+  }
+}

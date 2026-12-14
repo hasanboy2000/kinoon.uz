@@ -295,6 +295,9 @@ function showErrorToast(message) {
   window.setTimeout(() => toast.remove(), 6000)
 }
 const pendingWatchHistoryKey = 'kinoon-pending-watch-history'
+let pendingWatchHistorySync = null
+let pendingWatchHistoryRetryTimer = null
+let pendingWatchHistoryRetryDelay = 30000
 function readPendingWatchHistory() {
   try {
     const stored = window.localStorage.getItem(pendingWatchHistoryKey)
@@ -305,7 +308,7 @@ function readPendingWatchHistory() {
       typeof entry.content_id === 'string' && entry.content_id.trim()
     ).slice(0, 100) : []
   } catch (error) {
-    showErrorToast('Qurilmadagi ko‘rishlar tarixini o‘qib bo‘lmadi.')
+    console.warn('Qurilmadagi ko‘rishlar tarixini o‘qib bo‘lmadi.', error)
     return []
   }
 }
@@ -317,7 +320,7 @@ function savePendingWatchHistory(entry) {
     window.localStorage.setItem(pendingWatchHistoryKey, JSON.stringify(entries.slice(0, 100)))
     return true
   } catch (error) {
-    showErrorToast('Ko‘rishlar tarixini qurilmada vaqtincha saqlab bo‘lmadi.')
+    console.warn('Ko‘rishlar tarixini qurilmada vaqtincha saqlab bo‘lmadi.', error)
     return false
   }
 }
@@ -328,6 +331,11 @@ async function recordContentView(contentId = '') {
     viewed_at: new Date().toISOString()
   }
   const savedBeforeRequest = !isAuthenticated && savePendingWatchHistory(entry)
+  if (!navigator.onLine) {
+    if (isAuthenticated) savePendingWatchHistory(entry)
+    return
+  }
+
   try {
     const response = await fetch('/api/view', {
       method: 'POST',
@@ -336,37 +344,61 @@ async function recordContentView(contentId = '') {
     })
     const data = await response.json()
     if (!response.ok || !data.ok) throw new Error(data.error || 'Ko‘rish tarixini saqlab bo‘lmadi.')
-  } catch (error) {
+  } catch {
     const savedLocally = isAuthenticated
       ? savePendingWatchHistory(entry)
       : savedBeforeRequest
-    showErrorToast(savedLocally
-      ? 'Server bilan aloqa yo‘q. Ko‘rish tarixi qurilmada saqlandi va keyin sinxronlanadi.'
-      : error.message || 'Ko‘rish tarixini saqlab bo‘lmadi.')
+    if (savedLocally && isAuthenticated && navigator.onLine) {
+      syncPendingWatchHistoryInBackground()
+    }
   }
 }
 
-async function syncPendingWatchHistory() {
-  if (!isAuthenticated) return
-  const history = readPendingWatchHistory()
-  if (!history.length) return
-  const response = await fetch('/api/profile/sync-watch-history', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({history})
+function syncPendingWatchHistory() {
+  if (!isAuthenticated || !navigator.onLine) return Promise.resolve()
+  if (pendingWatchHistorySync) return pendingWatchHistorySync
+
+  pendingWatchHistorySync = (async () => {
+    const history = readPendingWatchHistory()
+    if (!history.length) return
+    const response = await fetch('/api/profile/sync-watch-history', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({history})
+    })
+    const data = await response.json()
+    if (!response.ok || !data.ok) {
+      throw new Error(data.error || 'Ko‘rishlar tarixini sinxronlab bo‘lmadi.')
+    }
+    window.localStorage.removeItem(pendingWatchHistoryKey)
+  })().finally(() => {
+    pendingWatchHistorySync = null
   })
-  const data = await response.json()
-  if (!response.ok || !data.ok) {
-    throw new Error(data.error || 'Ko‘rishlar tarixini sinxronlab bo‘lmadi.')
-  }
-  window.localStorage.removeItem(pendingWatchHistoryKey)
+  return pendingWatchHistorySync
 }
 
-if (isAuthenticated) {
-  syncPendingWatchHistory().catch(error => {
-    showErrorToast(error.message || 'Ko‘rishlar tarixini sinxronlab bo‘lmadi.')
+function syncPendingWatchHistoryInBackground() {
+  if (!isAuthenticated || !navigator.onLine) return
+  syncPendingWatchHistory().then(() => {
+    if (pendingWatchHistoryRetryTimer) window.clearTimeout(pendingWatchHistoryRetryTimer)
+    pendingWatchHistoryRetryTimer = null
+    pendingWatchHistoryRetryDelay = 30000
+  }).catch(error => {
+    console.debug('Ko‘rishlar tarixi keyinroq qayta sinxronlanadi.', error)
+    if (pendingWatchHistoryRetryTimer) return
+    pendingWatchHistoryRetryTimer = window.setTimeout(() => {
+      pendingWatchHistoryRetryTimer = null
+      syncPendingWatchHistoryInBackground()
+    }, pendingWatchHistoryRetryDelay)
+    pendingWatchHistoryRetryDelay = Math.min(pendingWatchHistoryRetryDelay * 2, 300000)
   })
 }
+
+window.addEventListener('online', syncPendingWatchHistoryInBackground)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') syncPendingWatchHistoryInBackground()
+})
+syncPendingWatchHistoryInBackground()
 let currentAccountProfile = {}
 let profileAvatarObjectUrl = ''
 function renderAccountAvatar(target, avatarUrl, displayName) {
@@ -451,7 +483,7 @@ async function openAccountModal(tab = 'favorites') {
   document.getElementById('accountModalTitle').textContent = tabTitles[tab] || tabTitles.settings
   try {
     await syncPendingWatchHistory().catch(error => {
-      showErrorToast(error.message || 'Ko‘rishlar tarixini sinxronlab bo‘lmadi.')
+      console.debug('Ko‘rishlar tarixi keyinroq qayta sinxronlanadi.', error)
     })
     const response = await fetch('/api/profile')
     const data = await response.json()
@@ -978,27 +1010,32 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
     detailInlineHls.attachMedia(video)
     detailInlineHls.on(Hls.Events.ERROR, (_event, data) => {
       if (!data.fatal) return
-      message.textContent = 'HLS video manbasini yuklab yoki ochib bo‘lmadi.'
-      message.hidden = false
+      showVideoPlaybackMessage(video, message, data)
     })
     detailInlineHls.on(Hls.Events.MANIFEST_PARSED, () => {
-      video.play().catch(() => {
-        showVideoPlaybackMessage(video, message)
-      })
+      video.play().catch(error => showVideoPlaybackMessage(video, message, error))
     })
     return
   }
 
   video.src = url
-  video.play().catch(() => {
-    showVideoPlaybackMessage(video, message)
-  })
+  video.play().catch(error => showVideoPlaybackMessage(video, message, error))
 }
 
-function showVideoPlaybackMessage(video, message) {
+function showVideoPlaybackMessage(video, message, playbackError) {
+  const isNetworkError = !navigator.onLine ||
+    video.error?.code === 2 ||
+    playbackError?.name === 'NetworkError' ||
+    playbackError?.type === 'networkError'
+  if (isNetworkError) {
+    message.textContent = 'Video ijro bo‘lmadi. Internet ulanishida muammo bor. Ulanishni tekshirib, qayta urinib ko‘ring.'
+    message.hidden = false
+    return
+  }
+
   const mediaErrorMessages = {
     1: 'Video ijrosi bekor qilindi. Qismni qayta tanlab ko‘ring.',
-    2: 'Videoni yuklab bo‘lmadi. Internet ulanishi yoki video manbasini tekshiring.',
+    2: 'Video ijro bo‘lmadi. Internet ulanishida muammo bor. Ulanishni tekshirib, qayta urinib ko‘ring.',
     3: 'Video fayli buzilgan yoki kodeki brauzerda qo‘llab-quvvatlanmaydi.',
     4: 'Video formati qo‘llab-quvvatlanmaydi yoki fayl manzili topilmadi.'
   }
@@ -1937,14 +1974,10 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
     hlsInstance.attachMedia(video)
     hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
       if (!data.fatal) return
-      playerMessage.textContent = 'HLS video manbasini yuklab yoki ochib bo‘lmadi.'
-      playerMessage.hidden = false
+      showVideoPlaybackMessage(video, playerMessage, data)
     })
     hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-      video.play().catch(() => {
-        playerMessage.textContent = 'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
-        playerMessage.hidden = false
-      })
+      video.play().catch(error => showVideoPlaybackMessage(video, playerMessage, error))
     })
   } else {
     video.src = url
@@ -1954,10 +1987,8 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
   })
   if (embedUrl) return
   if (hlsInstance && url.toLowerCase().includes('.m3u8')) return
-  video.play().catch(() => {
-    const message = document.getElementById('playerMessage')
-    message.textContent = 'Videoni boshlash uchun pleerdagi ▶ tugmasini bosing.'
-    message.hidden = false
+  video.play().catch(error => {
+    showVideoPlaybackMessage(video, document.getElementById('playerMessage'), error)
   })
 }
 
@@ -2127,10 +2158,18 @@ function syncTouchPlayIcon() {
 
 function toggleActiveVideo() {
   if (youtubeEmbedFrame) {
+    const message = document.getElementById('playerMessage')
+    if (!navigator.onLine) {
+      showVideoPlaybackMessage(playerVideo, message, {name: 'NetworkError'})
+      return
+    }
+    message.hidden = true
     youtubePlayerPaused = !youtubePlayerPaused
     sendYouTubeCommand(youtubePlayerPaused ? 'pauseVideo' : 'playVideo')
   } else if (playerVideo.paused) {
-    playerVideo.play().catch(() => {})
+    const message = document.getElementById('playerMessage')
+    message.hidden = true
+    playerVideo.play().catch(error => showVideoPlaybackMessage(playerVideo, message, error))
   } else {
     playerVideo.pause()
   }
@@ -2277,13 +2316,13 @@ function closeMobileSearchPanel() {
   searchView.classList.remove('is-open')
   searchView.classList.add('is-closing')
   searchInput.blur()
-  searchPanelInput.blur()
   document.body.style.overflow = mobileSearchPreviousOverflow
   const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 340
   mobileSearchCloseTimer = window.setTimeout(() => {
     searchView.classList.remove('active', 'mobile-search-panel', 'is-closing')
     searchView.removeAttribute('role')
     searchView.removeAttribute('aria-modal')
+    restoreSearchForm()
     mobileSearchPanelOpen = false
     showPublicView(mobileSearchReturnSection, true)
     window.scrollTo(0, mobileSearchReturnScroll)
@@ -2301,6 +2340,7 @@ function showPublicView(section, preserveScroll = false) {
     mobileSearchPanelOpen = false
     document.getElementById('searchResults').removeAttribute('role')
     document.getElementById('searchResults').removeAttribute('aria-modal')
+    restoreSearchForm()
     document.body.style.overflow = mobileSearchPreviousOverflow
   }
   if (section === 'search' && window.matchMedia('(max-width: 600px)').matches) {
@@ -2313,7 +2353,7 @@ function showPublicView(section, preserveScroll = false) {
     window.clearTimeout(mobileSearchCloseTimer)
     mobileSearchPanelOpen = true
     document.body.style.overflow = 'hidden'
-    searchPanelInput.value = searchInput.value
+    moveSearchFormToMobilePanel()
     searchView.setAttribute('role', 'dialog')
     searchView.setAttribute('aria-modal', 'true')
     searchView.classList.remove('is-closing')
@@ -2740,16 +2780,33 @@ window.addEventListener('keydown', event => {
 
 const searchInput = document.getElementById('catalogSearch')
 const searchForm = document.getElementById('searchForm')
-const searchPanelInput = document.getElementById('searchPanelInput')
-const searchPanelForm = document.getElementById('searchPanelForm')
+const searchPanelFormHost = document.getElementById('searchPanelFormHost')
+const searchFormHome = searchForm.parentElement
+const searchFormHomeNextSibling = searchForm.nextSibling
 const clearSearchButton = document.getElementById('clearSearch')
 const searchGrid = document.getElementById('searchGrid')
 const searchCount = document.getElementById('searchCount')
+const searchResultsHeading = document.getElementById('searchResultsHeading')
 const searchEmpty = document.getElementById('searchEmpty')
 const searchItems = JSON.parse(document.getElementById('searchData').textContent || '[]')
 const recommendationItems = JSON.parse(
   document.getElementById('recommendationData')?.textContent || '[]'
 )
+
+function moveSearchFormToMobilePanel() {
+  if (searchForm.parentElement !== searchPanelFormHost) {
+    searchPanelFormHost.append(searchForm)
+  }
+}
+
+function restoreSearchForm() {
+  if (searchForm.parentElement === searchFormHome) return
+  if (searchFormHomeNextSibling?.parentNode === searchFormHome) {
+    searchFormHome.insertBefore(searchForm, searchFormHomeNextSibling)
+  } else {
+    searchFormHome.append(searchForm)
+  }
+}
 const exploreItems = JSON.parse(document.getElementById('exploreData')?.textContent || '[]')
 const mostLikedItems = JSON.parse(document.getElementById('mostLikedData')?.textContent || '[]')
 const newestItems = JSON.parse(document.getElementById('newestData')?.textContent || '[]')
@@ -3128,7 +3185,11 @@ function closeKinoonAi() {
 function kinoonAiMatches(query) {
   const normalized = query.trim().toLocaleLowerCase()
   if (!normalized) {
-    const suggestions = [...filterContentByViewerAge(recommendationItems)].sort((left, right) =>
+    const eligibleRecommendations = filterContentByViewerAge(recommendationItems)
+    const suggestionsSource = eligibleRecommendations.length
+      ? eligibleRecommendations
+      : filterContentByViewerAge(searchItems)
+    const suggestions = [...suggestionsSource].sort((left, right) =>
       (right.good_likes_count || 0) - (left.good_likes_count || 0) ||
       (right.views_count || 0) - (left.views_count || 0)
     )
@@ -3207,7 +3268,6 @@ document.querySelectorAll('[data-bottom-action]').forEach(button => {
     const action = button.dataset.bottomAction
     if (action === 'search') {
       searchInput.value = ''
-      searchPanelInput.value = ''
       searchCount.textContent = ''
       searchEmpty.hidden = true
       clearSearchButton.hidden = true
@@ -3215,8 +3275,8 @@ document.querySelectorAll('[data-bottom-action]').forEach(button => {
       renderPosterRowPagination(searchGrid, true)
       showPublicView('search')
       renderSearchSuggestions()
-      if (window.matchMedia('(max-width: 600px)').matches) searchPanelInput.focus()
-      else searchInput.focus()
+      renderAllSearchItems()
+      searchInput.focus()
     } else if (action === 'shorts') {
       openShorts()
     } else if (action === 'profile') {
@@ -4189,15 +4249,8 @@ function renderKinoonNews() {
 }
 
 function renderSearchSuggestions() {
-  const container = document.getElementById('searchSuggestions')
   const popular = document.getElementById('popularSearches')
-  if (!container || !popular) return
-  const suggestions = [...filterContentByViewerAge(recommendationItems)].sort((left, right) =>
-    (right.views_month || 0) - (left.views_month || 0) ||
-    (right.rating_average || 0) - (left.rating_average || 0) ||
-    (right.views_count || 0) - (left.views_count || 0)
-  ).slice(0, 12)
-  container.replaceChildren(...suggestions.map(item => createSearchCard(item)))
+  if (!popular) return
 
   const terms = new Map()
   filterContentByViewerAge(searchItems).forEach(item => {
@@ -4258,7 +4311,6 @@ document.querySelectorAll('.poster-row').forEach(row => renderPosterRowPaginatio
 
 function renderSearch(query, updateUrl) {
   searchInput.value = query
-  searchPanelInput.value = query
   const normalizedQuery = query.trim().toLocaleLowerCase()
   if (!normalizedQuery) {
     clearSearch()
@@ -4266,6 +4318,8 @@ function renderSearch(query, updateUrl) {
   }
   const results = filterContentByViewerAge(searchItems).filter(item => [
     item.title,
+    item.original_title,
+    item.russian_title,
     item.genre,
     item.language,
     searchLanguageNames[item.language],
@@ -4274,25 +4328,37 @@ function renderSearch(query, updateUrl) {
   ].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalizedQuery))
   searchGrid.replaceChildren(...results.map(createSearchCard))
   renderPosterRowPagination(searchGrid, true)
+  searchResultsHeading.textContent = 'Qidiruv natijalari'
   searchCount.textContent = `${results.length} ta natija`
+  searchEmpty.textContent = 'Bu nom bo‘yicha kino, serial yoki anime topilmadi.'
   searchEmpty.hidden = results.length > 0
   clearSearchButton.hidden = false
   showPublicView('search')
   if (updateUrl) history.replaceState(null, '', `#search/${encodeURIComponent(query.trim())}`)
 }
 
+function renderAllSearchItems() {
+  const results = filterContentByViewerAge(searchItems)
+  searchGrid.replaceChildren(...results.map(createSearchCard))
+  renderPosterRowPagination(searchGrid, true)
+  searchResultsHeading.textContent = 'Barcha kino, serial va animelar'
+  searchCount.textContent = `${results.length} ta video`
+  searchEmpty.textContent = 'Katalogda hozircha kino, serial yoki anime yo‘q.'
+  searchEmpty.hidden = results.length > 0
+}
+
 function clearSearch() {
   searchInput.value = ''
-  searchPanelInput.value = ''
   clearSearchButton.hidden = true
+  if (mobileSearchPanelOpen) {
+    renderAllSearchItems()
+    renderSearchSuggestions()
+    return
+  }
   searchGrid.replaceChildren()
   renderPosterRowPagination(searchGrid, true)
   searchCount.textContent = ''
   searchEmpty.hidden = true
-  if (mobileSearchPanelOpen) {
-    renderSearchSuggestions()
-    return
-  }
   showPublicView(lastPublicSection)
   const route = lastSectionHash || `#${lastPublicSection}`
   if (location.hash !== route) history.replaceState(null, '', route)
@@ -4302,23 +4368,17 @@ searchForm.addEventListener('submit', event => {
   event.preventDefault()
   renderSearch(searchInput.value, true)
 })
-searchPanelForm.addEventListener('submit', event => {
-  event.preventDefault()
-  renderSearch(searchPanelInput.value, true)
-})
 searchInput.addEventListener('focus', () => {
   if (window.matchMedia('(max-width: 600px)').matches || lastPublicSection !== 'search') {
     showPublicView('search')
     renderSearchSuggestions()
+    if (!searchInput.value.trim() && !searchGrid.querySelector('.poster')) {
+      renderAllSearchItems()
+    }
   }
 })
 searchInput.addEventListener('input', () => {
-  searchPanelInput.value = searchInput.value
   renderSearch(searchInput.value, true)
-})
-searchPanelInput.addEventListener('input', () => {
-  searchInput.value = searchPanelInput.value
-  renderSearch(searchPanelInput.value, true)
 })
 clearSearchButton.addEventListener('click', clearSearch)
 document.getElementById('closeSearchPanel').addEventListener('click', closeMobileSearchPanel)

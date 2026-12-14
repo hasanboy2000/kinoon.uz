@@ -1,46 +1,49 @@
+{% from "_brand_logo.html" import kinoon_logo %}
 <!doctype html>
 <html lang="uz">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KINOON — Bunny video yuklash</title>
-  <style>
-    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e14;color:#edf0f5;font-family:Arial,sans-serif}
-    main{width:min(520px,calc(100% - 32px));padding:24px;border:1px solid #303641;border-radius:10px;background:#10141a}
-    h1{margin-top:0;font-size:22px}
-    p{color:#aeb4bf;line-height:1.5}
-    label{display:block;margin:20px 0 8px}
-    input{box-sizing:border-box;width:100%;padding:11px;border:1px solid #303641;border-radius:6px;background:#0b0e14;color:#edf0f5}
-    input[type=file]{padding:10px 0;border:0}
-    button{margin-top:14px;padding:12px 18px;border:0;border-radius:6px;background:#7c3aed;color:white;font-weight:700;cursor:pointer}
-    button:disabled{opacity:.6;cursor:wait}
-    .message{min-height:1.5em;padding:10px 12px;border-radius:6px;background:#1a2029}
-    .error{color:#ff858d}
-    a{color:#c4b5fd}
-    progress{width:100%;height:12px;accent-color:#7c3aed}
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>KINOON — Video yuklash</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='mobile-design-6') }}">
 </head>
-<body>
-  <main>
-    <h1>Bunny orqali video yuklash</h1>
-    <p>Video Bunny Stream va Cloudflare R2’ga bevosita yuklanadi. Yuklash davomida sahifani yopmang.</p>
-    <label for="videoTitle">Video nomi</label>
-    <input id="videoTitle" type="text" maxlength="255" placeholder="Video nomini kiriting" required>
-    <label for="videoFile">Video fayl</label>
-    <input id="videoFile" type="file" accept="video/*" required>
-    <button id="uploadButton" type="button">Videoni yuklash</button>
-    <p id="uploadStatus" class="message" role="status" aria-live="polite">Yuklashga tayyor.</p>
-    <progress id="progressBar" value="0" max="100" aria-label="Video yuklanish jarayoni"></progress>
-    <p id="progress">0%</p>
-    <p><a href="{{ url_for('admin') }}">Admin panelga qaytish</a></p>
+<body class="bunny-upload-page">
+  <header class="bunny-upload-header">
+    <a class="upload-back" href="{{ url_for('admin') }}" aria-label="Admin panelga qaytish">←</a>
+    <div class="bunny-upload-brand">{{ kinoon_logo() }}<span>Video yuklash</span></div>
+    <div class="mini-avatar" aria-label="Admin">A</div>
+  </header>
+  <main class="bunny-upload-shell">
+    <div class="bunny-upload-heading">
+      <span class="admin-hero-kicker">KINOONUZ · ADMIN</span>
+      <h1>Video yuklash</h1>
+      <p>Video avval Bunny Stream’ga yuklanadi. Bunny’da xato bo‘lsa, R2 zaxira sifatida ishlatiladi.</p>
+    </div>
+    <section class="bunny-upload-card" aria-label="Video yuklash formasi">
+      <label class="video-dropzone" for="videoFile">
+        <input id="videoFile" class="video-file-input" type="file" accept="video/*" required>
+        <span class="upload-cloud" aria-hidden="true">⇧</span>
+        <strong>Video faylni tanlang</strong>
+        <small>Video faylni tanlash uchun tugmani bosing</small>
+        <span class="dropzone-button">▱ &nbsp; Fayl tanlash</span>
+      </label>
+      <label class="upload-field-label" for="videoTitle">Video nomi</label>
+      <input class="upload-title-input" id="videoTitle" type="text" maxlength="255" placeholder="Video nomini kiriting" required>
+      <button id="uploadButton" class="upload-submit-button" type="button">Videoni yuklash <span aria-hidden="true">↗</span></button>
+      <div class="upload-progress-card">
+        <div class="upload-progress-heading"><b>Yuklash jarayoni</b><span id="progress">0%</span></div>
+        <progress id="progressBar" value="0" max="100" aria-label="Video yuklanish jarayoni"></progress>
+        <p id="uploadStatus" class="upload-status message" role="status" aria-live="polite">Yuklashga tayyor.</p>
+      </div>
+      <p class="upload-provider-note">Yuklash davomida sahifani yopmang. Bunny’da muammo bo‘lsa, video R2’ga zaxiralanadi.</p>
+    </section>
+    <a class="upload-back-link" href="{{ url_for('admin') }}">← Admin panelga qaytish</a>
   </main>
   <script type="module">
     import {
-      prepareR2VideoUpload,
-      registerR2VideoUpload,
-      uploadVideoToBunny,
-      uploadVideoToR2
-    } from "{{ url_for('static', filename='js/video-upload.js') }}";
+      uploadVideoWithFallback
+    } from "{{ url_for('static', filename='js/video-upload.js', v='provider-fallback-1') }}";
 
     const fileInput = document.getElementById("videoFile");
     const titleInput = document.getElementById("videoTitle");
@@ -65,35 +68,33 @@
       progress.textContent = "0%";
 
       try {
-        status.textContent = "R2’da joy tayyorlanmoqda...";
-        const r2Authorization = await prepareR2VideoUpload(file);
-
         status.textContent = "Video Bunny’ga yuklanmoqda...";
-        const bunnyEmbedUrl = await uploadVideoToBunny(file, title, percent => {
-          progress.textContent = `Bunny: ${percent}%`;
-          progressBar.value = percent;
-        });
-
-        status.textContent = "Bunny tayyor. R2 nusxasi yuklanmoqda...";
-        const r2Upload = await uploadVideoToR2(file, r2Authorization, percent => {
-          progress.textContent = `R2: ${percent}%`;
-          progressBar.value = percent;
-        });
-        const r2 = await registerR2VideoUpload(r2Upload.uploadToken);
+        const uploadedVideo = await uploadVideoWithFallback(
+          file,
+          title,
+          percent => {
+            progress.textContent = `Bunny: ${percent}%`;
+            progressBar.value = percent;
+          },
+          percent => {
+            progress.textContent = `R2 zaxira: ${percent}%`;
+            progressBar.value = percent;
+          },
+          reason => {
+            status.textContent = `Bunny xatosi: ${reason}. R2 zaxiraga o‘tilmoqda...`;
+          }
+        );
 
         status.classList.remove("error");
-        status.textContent = "Video Bunny va R2’ga yuklandi: ";
-        const bunnyLink = document.createElement("a");
-        bunnyLink.href = bunnyEmbedUrl;
-        bunnyLink.target = "_blank";
-        bunnyLink.rel = "noopener noreferrer";
-        bunnyLink.textContent = "Bunny player";
-        const r2Link = document.createElement("a");
-        r2Link.href = r2.publicUrl;
-        r2Link.target = "_blank";
-        r2Link.rel = "noopener noreferrer";
-        r2Link.textContent = "R2 nusxasi";
-        status.append(bunnyLink, document.createTextNode(" · "), r2Link);
+        status.textContent = uploadedVideo.provider === "Bunny"
+          ? "Video Bunny Stream’ga yuklandi: "
+          : `Bunny xatosi sabab video R2’da zaxira sifatida yuklandi (${uploadedVideo.fallbackError}): `;
+        const videoLink = document.createElement("a");
+        videoLink.href = uploadedVideo.videoUrl;
+        videoLink.target = "_blank";
+        videoLink.rel = "noopener noreferrer";
+        videoLink.textContent = uploadedVideo.provider === "Bunny" ? "Bunny player" : "R2 video";
+        status.append(videoLink);
         progressBar.value = 100;
         progress.textContent = "100%";
         uploadButton.disabled = false;

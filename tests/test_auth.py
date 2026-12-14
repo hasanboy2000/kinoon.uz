@@ -22,6 +22,9 @@ class AuthenticationTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.original_db_file = zenvio.DB_FILE
         zenvio.DB_FILE = Path(self.temp_dir.name) / "test.db"
+        r2_configured_patcher = patch.object(zenvio, "R2_CONFIGURED", False)
+        r2_configured_patcher.start()
+        self.addCleanup(r2_configured_patcher.stop)
         with zenvio.get_db() as db:
             db.executescript("""
                 CREATE TABLE accounts (
@@ -213,6 +216,7 @@ class AuthenticationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
         html = response.get_data(as_text=True)
         self.assertNotIn("KOD ", html)
         self.assertNotIn("catalog-code", html)
@@ -226,6 +230,7 @@ class AuthenticationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
 
     def tearDown(self):
         zenvio.DB_FILE = self.original_db_file
@@ -539,9 +544,14 @@ class AuthenticationTests(unittest.TestCase):
         admin = self.client.get("/admin")
 
         self.assertEqual(page.status_code, 200)
-        self.assertIn("Bunny orqali video yuklash", page.get_data(as_text=True))
+        page_html = page.get_data(as_text=True)
+        self.assertIn("Video yuklash", page_html)
+        self.assertIn('class="bunny-upload-page"', page_html)
+        self.assertIn("mobile-design-6", page_html)
+        self.assertIn("video-dropzone", page_html)
         self.assertEqual(admin.status_code, 200)
-        self.assertIn("/admin/bunny-video-upload", admin.get_data(as_text=True))
+        admin_html = admin.get_data(as_text=True)
+        self.assertIn("/admin/bunny-video-upload", admin_html)
 
     def test_bunny_video_upload_creation_requires_admin_session(self):
         response = self.client.post(
@@ -609,7 +619,7 @@ class AuthenticationTests(unittest.TestCase):
 
     def test_video_upload_saves_allowed_video_in_configured_media_directory(self):
         upload_dir = Path(self.temp_dir.name) / "uploads"
-        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", upload_dir):
+        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", upload_dir), patch.object(zenvio, "R2_CONFIGURED", False):
             with self.client.session_transaction() as browser_session:
                 browser_session["admin_authenticated"] = True
             response = self.client.post(
@@ -641,7 +651,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("Fayl formati noto‘g‘ri", response.get_data(as_text=True))
 
-    def test_admin_dashboard_uses_local_video_upload(self):
+    def test_admin_dashboard_renders_current_upload_and_responsive_ui(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
         response = self.client.get("/admin")
@@ -651,8 +661,13 @@ class AuthenticationTests(unittest.TestCase):
         self.assertNotIn("Yangi video yuklash tizimi", html)
         self.assertNotIn("upload-pipeline", html)
         self.assertNotIn("sozlanmagan yoki public URL", html)
-        self.assertIn("static/uploads/content/videos", html)
         self.assertIn("Boshqaruv paneli", html)
+        self.assertIn("mobile-design-6", html)
+        self.assertIn('class="admin-hero"', html)
+        self.assertIn("dashboard-stat-grid", html)
+        self.assertIn('class="nav-icon"', html)
+        self.assertIn('id="mobileNavToggle"', html)
+        self.assertIn('class="mobile-bottom-nav"', html)
 
     def test_local_and_r2_uploaded_videos_are_available_in_premium_selection(self):
         with self.client.session_transaction() as browser_session:
@@ -743,6 +758,12 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
+        self.assertIn("mobile-search-1", page)
+        self.assertIn("js/app.js?v=mobile-search-1", page)
+        self.assertIn('id="searchPanelFormHost"', page)
+        self.assertEqual(page.count('id="searchForm"'), 1)
+        self.assertEqual(page.count('id="catalogSearch"'), 1)
+        self.assertNotIn('id="searchPanelForm"', page)
         self.assertNotIn("Premium", page)
         self.assertNotIn("Balans", page)
         self.assertIn('class="site-footer"', page)
@@ -967,10 +988,11 @@ class AuthenticationTests(unittest.TestCase):
             browser_session["admin_authenticated"] = True
         media_dir = Path(self.temp_dir.name) / "media"
 
-        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", media_dir):
+        with patch.object(zenvio, "MEDIA_UPLOAD_DIR", media_dir), patch.object(zenvio, "R2_CONFIGURED", True):
             content_response = self.client.post(
                 "/admin/content",
                 data={
+                    "server_media_fallback": "1",
                     "type": "anime",
                     "title": "Hech kim ishonmaydigan ma'buda",
                     "video_url": "",
@@ -1010,6 +1032,7 @@ class AuthenticationTests(unittest.TestCase):
             episode_response = self.client.post(
                 "/admin/episode",
                 data={
+                    "server_media_fallback": "1",
                     "content_id": content_id,
                     "title": "1-qism",
                     "season": "1",
@@ -1052,6 +1075,27 @@ class AuthenticationTests(unittest.TestCase):
         admin_html = self.client.get("/admin").get_data(as_text=True)
         self.assertIn('name="video_url" inputmode="url"', admin_html)
         self.assertNotIn('name="video_url" type="hidden"', admin_html)
+
+    def test_r2_fallback_url_persists_as_the_anime_playback_source(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        fallback_url = "https://media.example.com/content/videos/fallback.mp4"
+
+        response = self.client.post("/admin/content", json={
+            "type": "anime",
+            "title": "R2 fallback anime",
+            "video_url": fallback_url,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        with zenvio.get_db() as db:
+            content = db.execute(
+                "SELECT video_url,backup_video_url FROM content WHERE id=?",
+                (response.get_json()["id"],),
+            ).fetchone()
+        self.assertEqual(content["video_url"], fallback_url)
+        self.assertEqual(content["backup_video_url"], "")
+        self.assertIn(f'data-video="{fallback_url}"', self.client.get("/").get_data(as_text=True))
 
     def test_bunny_stream_video_is_recognized_as_uploaded_media(self):
         self.assertTrue(

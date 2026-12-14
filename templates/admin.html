@@ -6,39 +6,69 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>KINOON — Admin Panel</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='mobile-design-6') }}">
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="brand">{{ kinoon_logo() }} <b>Admin Panel</b></div>
+  <aside class="sidebar" id="adminSidebar" aria-label="Admin menyusi">
+    <div class="brand">
+      {{ kinoon_logo() }}
+      <b>Admin Panel</b>
+      <button type="button" class="mobile-nav-close" id="mobileNavClose" aria-label="Menyuni yopish">×</button>
+    </div>
     <nav>
-      <button class="active" title="Boshqaruv paneli" aria-label="Boshqaruv paneli" data-panel="dashboard">⌂ <span>Boshqaruv paneli</span></button>
-      <a href="{{ url_for('bunny_video_upload') }}" title="Bunny orqali video yuklash" aria-label="Bunny orqali video yuklash">⬆ <span>Video yuklash</span></a>
-      <button title="Shorts" aria-label="Shorts" data-panel="shorts">▶ <span>Shorts</span></button>
-      <button title="Barcha videolar" aria-label="Barcha videolar" data-panel="all-videos">▣ <span>Barcha videolar</span></button>
+      <button class="active" title="Boshqaruv paneli" aria-label="Boshqaruv paneli" data-panel="dashboard"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Boshqaruv paneli</span></button>
+      <a href="{{ url_for('bunny_video_upload') }}" title="Bunny orqali video yuklash" aria-label="Bunny orqali video yuklash"><span class="nav-icon" aria-hidden="true">⬆</span><span class="nav-label">Video yuklash</span></a>
+      <button title="Shorts" aria-label="Shorts" data-panel="shorts"><span class="nav-icon" aria-hidden="true">▶</span><span class="nav-label">Shorts</span></button>
+      <button title="Barcha videolar" aria-label="Barcha videolar" data-panel="all-videos"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Barcha videolar</span></button>
       {% for section in movie_sections %}
-      <button title="{{ section.label }} kinolari" aria-label="{{ section.label }} kinolari" data-panel="movies-{{ section.code }}" data-title="{{ section.label }} kinolari">▦ <span>{{ section.label.split(' ')[0] if section.code != 'other' else 'Boshqa' }}</span></button>
+      <button title="{{ section.label }} kinolari" aria-label="{{ section.label }} kinolari" data-panel="movies-{{ section.code }}" data-title="{{ section.label }} kinolari"><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-label">{{ section.label.split(' ')[0] if section.code != 'other' else 'Boshqa' }}</span></button>
       {% endfor %}
-      <button title="Seriallar" aria-label="Seriallar" data-panel="serials">◫ <span>Seriallar</span></button>
-      <button title="Serial qismlari" aria-label="Serial qismlari" data-panel="serial-episodes">▶ <span>Serial qismlari</span></button>
-      <button title="Kino qismlari" aria-label="Kino qismlari" data-panel="movie-episodes">▣ <span>Kino qismlari</span></button>
-      <button title="Anime" aria-label="Anime" data-panel="anime">♧ <span>Anime</span></button>
-      <button title="Premium videolar" aria-label="Premium videolar" data-panel="premium">★ <span>Premium videolar</span></button>
-      <button title="Murojaatlar" aria-label="Murojaatlar" data-panel="contacts">✉ <span>Murojaatlar</span></button>
-      <button title="Telegram bot" aria-label="Telegram bot" data-panel="bot">✈ <span>Telegram bot</span></button>
-      <button title="Statistika" aria-label="Statistika" data-panel="stats">▥ <span>Statistika</span></button>
-      <button title="Sozlamalar" aria-label="Sozlamalar" data-panel="settings">⚙ <span>Sozlamalar</span></button>
+      <button title="Seriallar" aria-label="Seriallar" data-panel="serials"><span class="nav-icon" aria-hidden="true">◫</span><span class="nav-label">Seriallar</span></button>
+      <button title="Serial qismlari" aria-label="Serial qismlari" data-panel="serial-episodes"><span class="nav-icon" aria-hidden="true">▶</span><span class="nav-label">Serial qismlari</span></button>
+      <button title="Kino qismlari" aria-label="Kino qismlari" data-panel="movie-episodes"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Kino qismlari</span></button>
+      <button title="Anime" aria-label="Anime" data-panel="anime"><span class="nav-icon" aria-hidden="true">♧</span><span class="nav-label">Anime</span></button>
+      <button title="Premium videolar" aria-label="Premium videolar" data-panel="premium"><span class="nav-icon" aria-hidden="true">★</span><span class="nav-label">Premium videolar</span></button>
+      <button title="Murojaatlar" aria-label="Murojaatlar" data-panel="contacts"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">Murojaatlar</span></button>
+      <button title="Telegram bot" aria-label="Telegram bot" data-panel="bot"><span class="nav-icon" aria-hidden="true">✈</span><span class="nav-label">Telegram bot</span></button>
+      <button title="Statistika" aria-label="Statistika" data-panel="stats"><span class="nav-icon" aria-hidden="true">▥</span><span class="nav-label">Statistika</span></button>
+      <button title="Sozlamalar" aria-label="Sozlamalar" data-panel="settings"><span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-label">Sozlamalar</span></button>
     </nav>
     <form method="post" action="/admin/logout"><button class="logout-link" type="submit" title="Chiqish" aria-label="Chiqish"><span aria-hidden="true">↪</span><span>Chiqish</span></button></form>
   </aside>
 
   <main class="admin-main">
     <header class="admin-header">
-      <h1 id="panelTitle">Boshqaruv paneli</h1>
+      <div class="admin-header-title">
+        <button type="button" class="mobile-menu-toggle" id="mobileNavToggle" aria-label="Menyuni ochish" aria-controls="adminSidebar" aria-expanded="false"><span aria-hidden="true">☰</span></button>
+        <div class="mobile-brand">{{ kinoon_logo() }}<span>ADMIN</span></div>
+        <span class="header-divider" aria-hidden="true"></span>
+        <h1 id="panelTitle">Boshqaruv paneli</h1>
+      </div>
       <div class="header-tools"><div class="mini-avatar">A</div><div><b>Admin</b><small>Super Admin</small></div></div>
     </header>
 
     <section class="admin-panel active" id="dashboard-panel">
+      <section class="admin-hero" aria-label="Admin panel boshqaruvi">
+        <div class="admin-hero-copy">
+          <span class="admin-hero-kicker">KINOONUZ · ADMIN</span>
+          <h2>Kontentingizni<br>bir joydan boshqaring</h2>
+          <p>Videolar, kinolar va seriallar katalogini oson boshqaring.</p>
+          <a class="admin-hero-action" href="{{ url_for('bunny_video_upload') }}">Video yuklash <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="admin-hero-art" aria-hidden="true">
+          <span class="hero-orbit hero-orbit-one"></span>
+          <span class="hero-orbit hero-orbit-two"></span>
+          <span class="hero-play">▶</span>
+          <span class="hero-spark hero-spark-one">✦</span>
+          <span class="hero-spark hero-spark-two">✧</span>
+        </div>
+      </section>
+      <div class="stats dashboard-stat-grid">
+        <article><div class="stat-icon movie">▦</div><div><b>Faol kinolar</b><strong>{{ stats.movies }}</strong></div></article>
+        <article><div class="stat-icon anime">◫</div><div><b>Faol seriallar</b><strong>{{ stats.serials }}</strong></div></article>
+        <article><div class="stat-icon users">♧</div><div><b>Faol anime</b><strong>{{ stats.anime }}</strong></div></article>
+        <article><div class="stat-icon views">▱</div><div><b>Jami ko‘rishlar</b><strong>{{ stats.views }}</strong></div></article>
+      </div>
       <div class="dashboard-overview">
         <div class="dashboard-primary">
           <div class="panel premiere-admin-panel">
@@ -56,10 +86,6 @@
           </div>
         </div>
         <div class="dashboard-secondary">
-          <div class="stats">
-            <article><div class="stat-icon movie">▦</div><div><b>Jami kinolar</b><strong>{{ stats.movies }}</strong></div></article>
-            <article><div class="stat-icon anime">♧</div><div><b>Jami anime</b><strong>{{ stats.anime }}</strong></div></article>
-          </div>
           <div class="panel">
             <div class="panel-title">
               <b>Ochiq katalogni yangilash</b>
@@ -328,6 +354,18 @@
     </section>
   </main>
 
+  <div class="mobile-nav-backdrop" id="mobileNavBackdrop" hidden></div>
+  <nav class="mobile-bottom-nav" aria-label="Mobil navigatsiya">
+    <button class="active" type="button" data-panel="dashboard" aria-label="Bosh sahifa"><span class="nav-icon" aria-hidden="true">⌂</span><span>Bosh sahifa</span></button>
+    <button type="button" data-panel="all-videos" aria-label="Videolar"><span class="nav-icon" aria-hidden="true">▣</span><span>Videolar</span></button>
+    <button type="button" data-panel="movies-uz" aria-label="O‘zbek kinolari"><span class="nav-icon" aria-hidden="true">▦</span><span>Kinolar</span></button>
+    <button type="button" data-panel="serials" aria-label="Seriallar"><span class="nav-icon" aria-hidden="true">◫</span><span>Seriallar</span></button>
+    <button type="button" data-panel="anime" aria-label="Anime"><span class="nav-icon" aria-hidden="true">♧</span><span>Anime</span></button>
+    <a href="{{ url_for('bunny_video_upload') }}" aria-label="Video yuklash"><span class="nav-icon" aria-hidden="true">⬆</span><span>Yuklash</span></a>
+    <button type="button" data-panel="stats" aria-label="Statistika"><span class="nav-icon" aria-hidden="true">▥</span><span>Statistika</span></button>
+    <button type="button" id="mobileMoreButton" aria-label="Boshqa bo‘limlar" aria-controls="adminSidebar" aria-expanded="false"><span class="nav-icon" aria-hidden="true">•••</span><span>Boshqa</span></button>
+  </nav>
+
   <div class="content-modal-backdrop" id="contentModal" hidden>
     <form class="content-modal" id="contentForm">
       <h2 id="contentModalTitle">Yangi kontent</h2>
@@ -384,7 +422,7 @@
       <label>Video URL (o‘z serveringizdagi video)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/anime.mp4">
       <small>To‘g‘ridan-to‘g‘ri MP4 yoki M3U8 manzilini kiriting.</small>
       <label>Yoki kompyuterdan video tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
-      <small>Tanlangan video Bunny Stream va Cloudflare R2’ga to‘g‘ridan-to‘g‘ri yuklanadi; poster Cloudflare R2’da saqlanadi.</small>
+      <small>Video avval Bunny Stream’ga, xato bo‘lsa R2’ga yuboriladi. Ikkalasi ishlamasa, video server diskiga saqlanadi. Poster R2’da yoki lokal server diskida saqlanadi.</small>
       <label>Sifat</label><select name="quality"><option>4K</option><option>Full HD</option><option>HD</option><option>SD</option></select>
       <label>Tartib</label><input name="sort_order" type="number" value="0">
       <label>Holat</label><select name="active"><option value="1">Faol</option><option value="0">Nofaol</option></select>
@@ -403,7 +441,7 @@
       <label>Mavsum</label><input name="season" type="number" min="1" value="1"><small>Mavsumlar soniga yuqori chegara yo‘q.</small>
       <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
       <label>Yoki kompyuterdan qism video faylini tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
-      <small>Tanlangan qism videosi Bunny Stream va Cloudflare R2’ga to‘g‘ridan-to‘g‘ri yuklanadi.</small>
+      <small>Qism videosi avval Bunny Stream’ga, xato bo‘lsa R2’ga yuboriladi. Ikkalasi ishlamasa, video server diskiga saqlanadi.</small>
       <label>Yoki video URL (o‘z serveringizdagi MP4 / M3U8)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
       <small>M3U8 uchun video serverida saytingizga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
       <label>Tartib</label><input name="sort_order" type="number" value="0">
@@ -430,6 +468,6 @@
     </section>
   </div>
 
-  <script src="{{ url_for('static', filename='js/admin.js', v='upload-progress-1') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='provider-fallback-1') }}"></script>
 </body>
 </html>

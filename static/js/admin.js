@@ -14,18 +14,46 @@ const panelTitles = {
   settings: 'Sozlamalar'
 }
 
-document.querySelectorAll('[data-panel]').forEach(button => {
+const adminNavItems = [...document.querySelectorAll('[data-panel]')]
+const adminSidebar = document.getElementById('adminSidebar')
+const mobileNavToggle = document.getElementById('mobileNavToggle')
+const mobileNavClose = document.getElementById('mobileNavClose')
+const mobileNavBackdrop = document.getElementById('mobileNavBackdrop')
+const mobileMoreButton = document.getElementById('mobileMoreButton')
+
+function setMobileNavigationOpen(isOpen) {
+  adminSidebar.classList.toggle('mobile-nav-open', isOpen)
+  document.body.classList.toggle('mobile-nav-open', isOpen)
+  mobileNavBackdrop.hidden = !isOpen
+  mobileNavToggle.setAttribute('aria-expanded', String(isOpen))
+  mobileMoreButton.setAttribute('aria-expanded', String(isOpen))
+}
+
+mobileNavToggle.addEventListener('click', () => setMobileNavigationOpen(true))
+mobileMoreButton.addEventListener('click', () => {
+  setMobileNavigationOpen(!adminSidebar.classList.contains('mobile-nav-open'))
+})
+mobileNavClose.addEventListener('click', () => {
+  setMobileNavigationOpen(false)
+  mobileNavToggle.focus()
+})
+mobileNavBackdrop.addEventListener('click', () => setMobileNavigationOpen(false))
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && adminSidebar.classList.contains('mobile-nav-open')) {
+    setMobileNavigationOpen(false)
+    mobileNavToggle.focus()
+  }
+})
+
+adminNavItems.forEach(button => {
   button.addEventListener('click', () => {
-    document.querySelectorAll('[data-panel]').forEach(item => item.classList.remove('active'))
+    adminNavItems.forEach(item => {
+      item.classList.toggle('active', item.dataset.panel === button.dataset.panel)
+    })
     document.querySelectorAll('.admin-panel').forEach(panel => panel.classList.remove('active'))
-    button.classList.add('active')
     document.getElementById(`${button.dataset.panel}-panel`).classList.add('active')
     document.getElementById('panelTitle').textContent = button.dataset.title || panelTitles[button.dataset.panel]
-    button.scrollIntoView({
-      block: 'nearest',
-      inline: 'center',
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-    })
+    setMobileNavigationOpen(false)
   })
 })
 
@@ -452,9 +480,11 @@ contentForm?.addEventListener('submit', async event => {
   const isNewContent = !data.get('id')
   const hasUpload = Boolean(videoFile || posterFile)
   const uploadLabel = videoFile
-    ? (data.get('type') === 'anime' ? 'Anime videosi va ma’lumotlari' : 'Video va ma’lumotlar')
+    ? 'Video va ma’lumotlar'
     : posterFile ? 'Poster va ma’lumotlar' : 'Ma’lumotlar'
   button.disabled = true
+  let videoUploadResult = null
+  let videoProviderFallbackError = ''
   updateUploadStatus(
     status,
     progress,
@@ -463,35 +493,65 @@ contentForm?.addEventListener('submit', async event => {
   )
   try {
     if (videoFile) {
-      const {prepareR2VideoUpload, uploadVideoToBunny, uploadVideoToR2} =
-        await import('/static/js/video-upload.js')
+      const {uploadVideoWithFallback} =
+        await import('/static/js/video-upload.js?v=provider-fallback-1')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'R2’da joy tayyorlanmoqda...', 'loading', 0)
-      const r2Authorization = await prepareR2VideoUpload(videoFile)
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
-      const bunnyEmbedUrl = await uploadVideoToBunny(videoFile, videoTitle, percent => {
+      try {
+        videoUploadResult = await uploadVideoWithFallback(
+          videoFile,
+          videoTitle,
+          percent => updateUploadStatus(
+            status,
+            progress,
+            `Video Bunny’ga yuklanmoqda: ${percent}%`,
+            'loading',
+            percent
+          ),
+          percent => updateUploadStatus(
+            status,
+            progress,
+            `Bunny ishlamadi. R2 zaxiraga yuklanmoqda: ${percent}%`,
+            'loading',
+            percent
+          ),
+          reason => updateUploadStatus(
+            status,
+            progress,
+            `Bunny xatosi: ${reason}. R2 zaxiraga o‘tilmoqda...`,
+            'loading',
+            0
+          )
+        )
+        data.set('video_url', videoUploadResult.videoUrl)
+        data.delete('backup_video_token')
+        data.delete('video_file')
+      } catch (providerError) {
+        videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
+        videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
+        data.set('server_media_fallback', '1')
+        data.set('video_file', videoFile)
+        data.set('video_url', '')
+        data.delete('backup_video_token')
         updateUploadStatus(
           status,
           progress,
-          `Video Bunny’ga yuklanmoqda: ${percent}%`,
+          `Bunny/R2 yuklashda xato: ${videoProviderFallbackError}. Video serverga yuborilmoqda...`,
           'loading',
-          percent
+          0
         )
-      })
-      updateUploadStatus(status, progress, 'Bunny tayyor. R2 nusxasi yuklanmoqda: 0%', 'loading', 0)
-      const r2Upload = await uploadVideoToR2(videoFile, r2Authorization, percent => {
-        updateUploadStatus(
-          status,
-          progress,
-          `R2 nusxasi yuklanmoqda: ${percent}%`,
-          'loading',
-          percent
-        )
-      })
-      data.set('video_url', bunnyEmbedUrl)
-      data.set('backup_video_token', r2Upload.uploadToken)
-      data.delete('video_file')
-      updateUploadStatus(status, progress, 'Bunny va R2 nusxalari yuklandi. Ma’lumotlar saqlanmoqda...', 'loading', 100)
+      }
+      updateUploadStatus(
+        status,
+        progress,
+        videoUploadResult.provider === 'Server'
+          ? 'Video ilova serveriga yuborilmoqda. Ma’lumotlar saqlanmoqda...'
+          : videoUploadResult.provider === 'Bunny'
+            ? 'Video Bunny’da yuklandi. Ma’lumotlar saqlanmoqda...'
+            : 'Bunny xatosi bo‘lgani uchun video R2’da saqlandi. Ma’lumotlar saqlanmoqda...',
+        'loading',
+        videoUploadResult.provider === 'Server' ? 0 : 100
+      )
     }
     const xhr = await postAdminFormWithProgress('/admin/content', data, percent => {
       updateUploadStatus(
@@ -508,7 +568,11 @@ contentForm?.addEventListener('submit', async event => {
     updateUploadStatus(
       status,
       progress,
-      videoFile ? 'Video Bunny va R2’ga saqlandi.' : 'Kontent muvaffaqiyatli saqlandi.',
+      videoUploadResult?.provider === 'Server'
+        ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Video server diskiga saqlandi.`
+        : videoUploadResult?.provider === 'R2'
+          ? `Bunny xatosi: ${videoUploadResult.fallbackError}. Video R2’da saqlandi.`
+          : videoFile ? 'Video Bunny Stream’da saqlandi.' : 'Kontent muvaffaqiyatli saqlandi.',
       'success'
     )
     if (isNewContent && result.id) {
@@ -520,10 +584,13 @@ contentForm?.addEventListener('submit', async event => {
     await new Promise(resolve => setTimeout(resolve, 500))
     reloadCurrentAdminPanel()
   } catch (error) {
+    const saveError = error.message || "Kontentni saqlab bo'lmadi."
     updateUploadStatus(
       status,
       progress,
-      `Xatolik: ${error.message || "Kontentni saqlab bo'lmadi."}`,
+      videoProviderFallbackError
+        ? `Bunny/R2 xatosi: ${videoProviderFallbackError}. Serverga saqlash ham muvaffaqiyatsiz: ${saveError}`
+        : `Xatolik: ${saveError}`,
       'error'
     )
     button.disabled = false
@@ -875,37 +942,69 @@ episodeForm?.addEventListener('submit', async event => {
     videoFile ? `${uploadLabel} yuklanmoqda...` : 'Qism ma’lumotlari saqlanmoqda...',
     'loading'
   )
+  let videoUploadResult = null
+  let videoProviderFallbackError = ''
   try {
     if (videoFile) {
-      const {prepareR2VideoUpload, uploadVideoToBunny, uploadVideoToR2} =
-        await import('/static/js/video-upload.js')
+      const {uploadVideoWithFallback} =
+        await import('/static/js/video-upload.js?v=provider-fallback-1')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'R2’da joy tayyorlanmoqda...', 'loading', 0)
-      const r2Authorization = await prepareR2VideoUpload(videoFile)
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
-      const bunnyEmbedUrl = await uploadVideoToBunny(videoFile, videoTitle, percent => {
+      try {
+        videoUploadResult = await uploadVideoWithFallback(
+          videoFile,
+          videoTitle,
+          percent => updateUploadStatus(
+            status,
+            progress,
+            `Video Bunny’ga yuklanmoqda: ${percent}%`,
+            'loading',
+            percent
+          ),
+          percent => updateUploadStatus(
+            status,
+            progress,
+            `Bunny ishlamadi. R2 zaxiraga yuklanmoqda: ${percent}%`,
+            'loading',
+            percent
+          ),
+          reason => updateUploadStatus(
+            status,
+            progress,
+            `Bunny xatosi: ${reason}. R2 zaxiraga o‘tilmoqda...`,
+            'loading',
+            0
+          )
+        )
+        data.set('video_url', videoUploadResult.videoUrl)
+        data.delete('backup_video_token')
+        data.delete('video_file')
+      } catch (providerError) {
+        videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
+        videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
+        data.set('server_media_fallback', '1')
+        data.set('video_file', videoFile)
+        data.set('video_url', '')
+        data.delete('backup_video_token')
         updateUploadStatus(
           status,
           progress,
-          `Video Bunny’ga yuklanmoqda: ${percent}%`,
+          `Bunny/R2 yuklashda xato: ${videoProviderFallbackError}. Video serverga yuborilmoqda...`,
           'loading',
-          percent
+          0
         )
-      })
-      updateUploadStatus(status, progress, 'Bunny tayyor. R2 nusxasi yuklanmoqda: 0%', 'loading', 0)
-      const r2Upload = await uploadVideoToR2(videoFile, r2Authorization, percent => {
-        updateUploadStatus(
-          status,
-          progress,
-          `R2 nusxasi yuklanmoqda: ${percent}%`,
-          'loading',
-          percent
-        )
-      })
-      data.set('video_url', bunnyEmbedUrl)
-      data.set('backup_video_token', r2Upload.uploadToken)
-      data.delete('video_file')
-      updateUploadStatus(status, progress, 'Bunny va R2 nusxalari yuklandi. Qism ma’lumotlari saqlanmoqda...', 'loading', 100)
+      }
+      updateUploadStatus(
+        status,
+        progress,
+        videoUploadResult.provider === 'Server'
+          ? 'Video ilova serveriga yuborilmoqda. Qism ma’lumotlari saqlanmoqda...'
+          : videoUploadResult.provider === 'Bunny'
+            ? 'Video Bunny’da yuklandi. Qism ma’lumotlari saqlanmoqda...'
+            : 'Bunny xatosi bo‘lgani uchun video R2’da saqlandi. Qism ma’lumotlari saqlanmoqda...',
+        'loading',
+        videoUploadResult.provider === 'Server' ? 0 : 100
+      )
     }
     const xhr = await postAdminFormWithProgress('/admin/episode', data, percent => {
       updateUploadStatus(
@@ -922,7 +1021,11 @@ episodeForm?.addEventListener('submit', async event => {
     updateUploadStatus(
       status,
       progress,
-      videoFile ? 'Qism videosi Bunny va R2’ga saqlandi.' : 'Qism muvaffaqiyatli saqlandi.',
+      videoUploadResult?.provider === 'Server'
+        ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Qism videosi server diskiga saqlandi.`
+        : videoUploadResult?.provider === 'R2'
+          ? `Bunny xatosi: ${videoUploadResult.fallbackError}. Qism videosi R2’da saqlandi.`
+          : videoFile ? 'Qism videosi Bunny Stream’da saqlandi.' : 'Qism muvaffaqiyatli saqlandi.',
       'success'
     )
     const selectedContent = episodeContentSelect.selectedOptions[0]
@@ -935,10 +1038,13 @@ episodeForm?.addEventListener('submit', async event => {
     await new Promise(resolve => setTimeout(resolve, 500))
     reloadCurrentAdminPanel()
   } catch (error) {
+    const saveError = error.message || 'Qism saqlanmadi.'
     updateUploadStatus(
       status,
       progress,
-      `Xatolik: ${error.message || 'Qism saqlanmadi.'}`,
+      videoProviderFallbackError
+        ? `Bunny/R2 xatosi: ${videoProviderFallbackError}. Serverga saqlash ham muvaffaqiyatsiz: ${saveError}`
+        : `Xatolik: ${saveError}`,
       'error'
     )
     button.disabled = false
