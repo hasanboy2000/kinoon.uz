@@ -81,6 +81,46 @@ function postAdminFormWithProgress(url, data, onProgress) {
   })
 }
 
+async function uploadVideoToBunny(file, title, onProgress) {
+  const response = await fetch('/admin/create-video-upload', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({title})
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(data.error || `Bunny’da video yaratilmadi (HTTP ${response.status}).`)
+  }
+
+  const {Upload} = await import('https://esm.sh/tus-js-client@4')
+  return new Promise((resolve, reject) => {
+    const upload = new Upload(file, {
+      endpoint: 'https://video.bunnycdn.com/tusupload',
+      headers: {
+        AuthorizationSignature: data.signature,
+        AuthorizationExpire: String(data.expirationTime),
+        LibraryId: String(data.libraryId),
+        VideoId: data.videoId
+      },
+      metadata: {
+        filetype: file.type || 'video/mp4',
+        title
+      },
+      retryDelays: [0, 3000, 5000, 10000, 20000],
+      onProgress(bytesUploaded, bytesTotal) {
+        onProgress(Math.round(bytesUploaded / bytesTotal * 100))
+      },
+      onSuccess() {
+        resolve(data.embedUrl)
+      },
+      onError(error) {
+        reject(new Error(`Bunny’ga video yuklanmadi: ${error.message}`))
+      }
+    })
+    upload.start()
+  })
+}
+
 function readAdminXhrJsonResponse(xhr) {
   const contentType = xhr.getResponseHeader('content-type') || ''
   if (!contentType.includes('application/json')) {
@@ -462,6 +502,22 @@ contentForm?.addEventListener('submit', async event => {
     'loading'
   )
   try {
+    if (videoFile) {
+      const videoTitle = String(data.get('title') || '').trim()
+      updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
+      const bunnyEmbedUrl = await uploadVideoToBunny(videoFile, videoTitle, percent => {
+        updateUploadStatus(
+          status,
+          progress,
+          `Video Bunny’ga yuklanmoqda: ${percent}%`,
+          'loading',
+          percent
+        )
+      })
+      data.set('video_url', bunnyEmbedUrl)
+      data.delete('video_file')
+      updateUploadStatus(status, progress, 'Video Bunny’ga yuklandi. Ma’lumotlar saqlanmoqda...', 'loading', 100)
+    }
     const xhr = await postAdminFormWithProgress('/admin/content', data, percent => {
       updateUploadStatus(
         status,
@@ -840,6 +896,22 @@ episodeForm?.addEventListener('submit', async event => {
     'loading'
   )
   try {
+    if (videoFile) {
+      const videoTitle = String(data.get('title') || '').trim()
+      updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
+      const bunnyEmbedUrl = await uploadVideoToBunny(videoFile, videoTitle, percent => {
+        updateUploadStatus(
+          status,
+          progress,
+          `Video Bunny’ga yuklanmoqda: ${percent}%`,
+          'loading',
+          percent
+        )
+      })
+      data.set('video_url', bunnyEmbedUrl)
+      data.delete('video_file')
+      updateUploadStatus(status, progress, 'Video Bunny’ga yuklandi. Qism ma’lumotlari saqlanmoqda...', 'loading', 100)
+    }
     const xhr = await postAdminFormWithProgress('/admin/episode', data, percent => {
       updateUploadStatus(
         status,

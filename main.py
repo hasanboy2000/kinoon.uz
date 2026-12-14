@@ -322,6 +322,25 @@ def is_uploaded_video_url(video_url):
     return video_url.startswith("/media/") or (
         bool(R2_PUBLIC_URL)
         and video_url.startswith(f"{R2_PUBLIC_URL}/content/videos/")
+    ) or is_bunny_embed_url(video_url)
+
+
+def is_bunny_embed_url(video_url):
+    if not isinstance(video_url, str):
+        return False
+    try:
+        parsed_url = urlparse(video_url)
+    except ValueError:
+        return False
+    return (
+        parsed_url.scheme == "https"
+        and parsed_url.hostname == "player.mediadelivery.net"
+        and parsed_url.username is None
+        and parsed_url.password is None
+        and bool(re.fullmatch(
+            r"/embed/[A-Za-z0-9_-]+/[A-Za-z0-9-]+/?",
+            parsed_url.path,
+        ))
     )
 
 

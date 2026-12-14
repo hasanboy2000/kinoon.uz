@@ -958,10 +958,11 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
   }
 
   const embedUrl = getYouTubeEmbedUrl(url)
-  if (embedUrl) {
+  const bunnyEmbedUrl = getBunnyEmbedUrl(url)
+  if (embedUrl || bunnyEmbedUrl) {
     const frame = document.createElement('iframe')
-    frame.src = embedUrl
-    frame.title = `${title} — rasmiy YouTube video`
+    frame.src = embedUrl || bunnyEmbedUrl
+    frame.title = embedUrl ? `${title} — rasmiy YouTube video` : `${title} — Bunny Stream`
     frame.allow = 'autoplay; encrypted-media; picture-in-picture; web-share'
     frame.allowFullscreen = true
     frame.referrerPolicy = 'strict-origin-when-cross-origin'
@@ -1506,6 +1507,17 @@ function getYouTubeEmbedUrl(rawUrl) {
   }
 }
 
+function getBunnyEmbedUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl)
+    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'player.mediadelivery.net') return ''
+    if (!/^\/embed\/[A-Za-z0-9_-]+\/[A-Za-z0-9-]+\/?$/.test(url.pathname)) return ''
+    return url.href
+  } catch (error) {
+    return ''
+  }
+}
+
 function initializePremiereCarousel() {
   const dataElement = document.getElementById('premiereData')
   const track = document.getElementById('premiereTrack')
@@ -1860,7 +1872,9 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
   const embedHost = document.getElementById('videoEmbedHost')
   const qualitySelect = document.getElementById('qualitySelect')
   const playerMessage = document.getElementById('playerMessage')
-  const embedUrl = getYouTubeEmbedUrl(url)
+  const youtubeEmbedUrl = getYouTubeEmbedUrl(url)
+  const bunnyEmbedUrl = getBunnyEmbedUrl(url)
+  const embedUrl = youtubeEmbedUrl || bunnyEmbedUrl
   playerMessage.hidden = true
   qualitySelect.hidden = true
   video.preload = 'auto'
@@ -1894,17 +1908,23 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
   syncTouchPlayIcon()
   syncTouchMuteIcon()
   if (embedUrl) {
+    const isBunnyEmbed = Boolean(bunnyEmbedUrl)
     video.hidden = true
     const frame = document.createElement('iframe')
     frame.src = embedUrl
-    frame.title = `${title} — rasmiy YouTube video`
+    frame.title = isBunnyEmbed ? `${title} — Bunny Stream` : `${title} — rasmiy YouTube video`
     frame.allow = 'autoplay; encrypted-media; picture-in-picture; web-share'
     frame.allowFullscreen = true
     frame.referrerPolicy = 'strict-origin-when-cross-origin'
     embedHost.appendChild(frame)
-    youtubeEmbedFrame = frame
-    youtubePlayerPaused = false
-    youtubePlayerMuted = false
+    if (youtubeEmbedUrl) {
+      youtubeEmbedFrame = frame
+      youtubePlayerPaused = false
+      youtubePlayerMuted = false
+    } else {
+      document.getElementById('videoTapZone').hidden = true
+      document.getElementById('videoTouchControls').hidden = true
+    }
     embedHost.hidden = false
   } else if (url.toLowerCase().includes('.m3u8') && window.Hls?.isSupported()) {
     hlsInstance = new Hls({

@@ -383,8 +383,8 @@
       <input name="poster" type="hidden">
       <label>Video URL (o‘z serveringizdagi video)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/anime.mp4">
       <small>To‘g‘ridan-to‘g‘ri MP4 yoki M3U8 manzilini kiriting.</small>
-      <label>Yoki notebookdan video fayl tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
-      <small>{% if cloud_storage_enabled %}Tanlangan video Cloudflare R2 bulutiga saqlanadi.{% else %}Mahalliy sinovda video `static/uploads/content/videos` papkasiga saqlanadi; production uchun R2 sozlang.{% endif %}</small>
+      <label>Yoki kompyuterdan video tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
+      <small>Tanlangan video Bunny Stream’ga to‘g‘ridan-to‘g‘ri yuklanadi; poster Cloudflare R2’da saqlanadi.</small>
       <label>Sifat</label><select name="quality"><option>4K</option><option>Full HD</option><option>HD</option><option>SD</option></select>
       <label>Tartib</label><input name="sort_order" type="number" value="0">
       <label>Holat</label><select name="active"><option value="1">Faol</option><option value="0">Nofaol</option></select>
@@ -402,8 +402,8 @@
       <label>Qism nomi</label><input name="title" placeholder="1-qism" required>
       <label>Mavsum</label><input name="season" type="number" min="1" value="1"><small>Mavsumlar soniga yuqori chegara yo‘q.</small>
       <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
-      <label>Yoki notebookdan qism video faylini tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
-      <small>{% if cloud_storage_enabled %}Tanlangan video Cloudflare R2 bulutiga saqlanadi.{% else %}Mahalliy sinovda video `static/uploads/content/videos` papkasiga saqlanadi; production uchun R2 sozlang.{% endif %}</small>
+      <label>Yoki kompyuterdan qism video faylini tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
+      <small>Tanlangan qism videosi Bunny Stream’ga to‘g‘ridan-to‘g‘ri yuklanadi.</small>
       <label>Yoki video URL (o‘z serveringizdagi MP4 / M3U8)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
       <small>M3U8 uchun video serverida saytingizga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
       <label>Tartib</label><input name="sort_order" type="number" value="0">

@@ -1032,6 +1032,18 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('name="video_url" inputmode="url"', admin_html)
         self.assertNotIn('name="video_url" type="hidden"', admin_html)
 
+    def test_bunny_stream_video_is_recognized_as_uploaded_media(self):
+        self.assertTrue(
+            zenvio.is_uploaded_video_url(
+                "https://player.mediadelivery.net/embed/12345/abcdef12-3456-7890-abcd-ef1234567890"
+            )
+        )
+        self.assertFalse(
+            zenvio.is_uploaded_video_url(
+                "https://player.mediadelivery.net.example.com/embed/12345/video-id"
+            )
+        )
+
     def test_admin_rejects_unsafe_or_malformed_anime_video_url(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
