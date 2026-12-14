@@ -93,6 +93,44 @@ test('waits until Bunny finishes transcoding before publishing the embed URL', a
   assert.deepEqual(statuses, [])
 })
 
+test('returns after Bunny receives the video while processing continues', async () => {
+  const requests = []
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(200, {
+        signature: 'signature',
+        expirationTime: 123,
+        libraryId: 'library',
+        videoId: 'background-video',
+        embedUrl: 'https://player.mediadelivery.net/embed/library/background-video'
+      })
+    }
+    if (url === '/admin/video-upload-status/background-video') {
+      return new Promise(() => {})
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  const result = await uploader.uploadVideoWithFallback(
+    {},
+    'Background processing',
+    () => {},
+    () => {},
+    () => {},
+    () => {},
+    {waitForProcessing: false}
+  )
+
+  assert.equal(result.provider, 'Bunny')
+  assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/background-video')
+  assert.deepEqual(requests, [
+    '/admin/create-video-upload',
+    '/admin/video-upload-status/background-video'
+  ])
+})
+
 test('rejects Bunny processing failures instead of treating them as playable', async () => {
   globalThis.fetch = async () => jsonResponse(200, {status: 5, encodeProgress: 0})
 

@@ -99,7 +99,13 @@ export async function waitForBunnyVideoReady(
   }
 }
 
-export async function uploadVideoToBunny(file, title, onProgress, onProcessing) {
+export async function uploadVideoToBunny(
+  file,
+  title,
+  onProgress,
+  onProcessing,
+  {waitForProcessing = true} = {}
+) {
   const cached = bunnyUploads.get(file)
   if (cached?.title === title) {
     onProgress(100)
@@ -136,9 +142,24 @@ export async function uploadVideoToBunny(file, title, onProgress, onProcessing) 
         onProgress(Math.round(bytesUploaded / bytesTotal * 100))
       },
       onSuccess() {
+        const cacheUpload = () => {
+          bunnyUploads.set(file, {title, embedUrl: data.embedUrl})
+        }
+        if (!waitForProcessing) {
+          cacheUpload()
+          resolve(data.embedUrl)
+          waitForBunnyVideoReady(data.videoId, onProcessing).catch(error => {
+            if (onProcessing) {
+              onProcessing(null, error)
+            } else {
+              console.error('Bunny video processing failed:', error)
+            }
+          })
+          return
+        }
         waitForBunnyVideoReady(data.videoId, onProcessing)
           .then(() => {
-            bunnyUploads.set(file, {title, embedUrl: data.embedUrl})
+            cacheUpload()
             resolve(data.embedUrl)
           })
           .catch(reject)
@@ -213,10 +234,17 @@ export async function uploadVideoWithFallback(
   onBunnyProgress,
   onR2Progress,
   onBunnyFailure,
-  onBunnyProcessing
+  onBunnyProcessing,
+  {waitForProcessing = true} = {}
 ) {
   try {
-    const videoUrl = await uploadVideoToBunny(file, title, onBunnyProgress, onBunnyProcessing)
+    const videoUrl = await uploadVideoToBunny(
+      file,
+      title,
+      onBunnyProgress,
+      onBunnyProcessing,
+      {waitForProcessing}
+    )
     return {videoUrl, provider: 'Bunny'}
   } catch (bunnyError) {
     if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError

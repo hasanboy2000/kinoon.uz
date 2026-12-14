@@ -482,6 +482,7 @@ contentForm?.addEventListener('submit', async event => {
   const button = contentForm.querySelector('button[type="submit"]')
   const isNewContent = !data.get('id')
   const hasUpload = Boolean(videoFile || posterFile)
+  let saveComplete = false
   const uploadLabel = videoFile
     ? 'Video va ma’lumotlar'
     : posterFile ? 'Poster va ma’lumotlar' : 'Ma’lumotlar'
@@ -497,7 +498,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=admin-auth-refresh-1')
+        await import('/static/js/video-upload.js?v=bunny-background-processing-1')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -525,13 +526,25 @@ contentForm?.addEventListener('submit', async event => {
             'loading',
             0
           ),
-          percent => updateUploadStatus(
-            status,
-            progress,
-            `Bunny’da video qayta ishlanmoqda: ${percent}%`,
-            'loading',
-            percent
-          )
+          (percent, error) => {
+            if (error) {
+              updateUploadStatus(
+                status,
+                progress,
+                `Video Bunny’ga yuklandi, ammo qayta ishlashda xato: ${error.message}`,
+                'error'
+              )
+            } else if (!saveComplete) {
+              updateUploadStatus(
+                status,
+                progress,
+                `Bunny’da video qayta ishlanmoqda: ${percent}%. Ma’lumotlar birga saqlanmoqda...`,
+                'loading',
+                percent
+              )
+            }
+          },
+          {waitForProcessing: false}
         )
         data.set('video_url', videoUploadResult.videoUrl)
         data.delete('backup_video_token')
@@ -576,6 +589,7 @@ contentForm?.addEventListener('submit', async event => {
       )
     })
     const result = readAdminXhrJsonResponse(xhr)
+    saveComplete = true
     updateUploadStatus(
       status,
       progress,
@@ -583,7 +597,7 @@ contentForm?.addEventListener('submit', async event => {
         ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Video server diskiga saqlandi.`
         : videoUploadResult?.provider === 'R2'
           ? `Bunny xatosi: ${videoUploadResult.fallbackError}. Video R2’da saqlandi.`
-          : videoFile ? 'Video Bunny Stream’da saqlandi.' : 'Kontent muvaffaqiyatli saqlandi.',
+          : videoFile ? 'Video Bunny’ga yuklandi; qayta ishlash fonda davom etadi.' : 'Kontent muvaffaqiyatli saqlandi.',
       'success'
     )
     if (isNewContent && result.id) {
@@ -955,10 +969,11 @@ episodeForm?.addEventListener('submit', async event => {
   )
   let videoUploadResult = null
   let videoProviderFallbackError = ''
+  let saveComplete = false
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=admin-auth-refresh-1')
+        await import('/static/js/video-upload.js?v=bunny-background-processing-1')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -986,13 +1001,25 @@ episodeForm?.addEventListener('submit', async event => {
             'loading',
             0
           ),
-          percent => updateUploadStatus(
-            status,
-            progress,
-            `Bunny’da video qayta ishlanmoqda: ${percent}%`,
-            'loading',
-            percent
-          )
+          (percent, error) => {
+            if (error) {
+              updateUploadStatus(
+                status,
+                progress,
+                `Qism videosi Bunny’ga yuklandi, ammo qayta ishlashda xato: ${error.message}`,
+                'error'
+              )
+            } else if (!saveComplete) {
+              updateUploadStatus(
+                status,
+                progress,
+                `Bunny’da video qayta ishlanmoqda: ${percent}%. Qism ma’lumotlari birga saqlanmoqda...`,
+                'loading',
+                percent
+              )
+            }
+          },
+          {waitForProcessing: false}
         )
         data.set('video_url', videoUploadResult.videoUrl)
         data.delete('backup_video_token')
@@ -1037,6 +1064,7 @@ episodeForm?.addEventListener('submit', async event => {
       )
     })
     const result = readAdminXhrJsonResponse(xhr)
+    saveComplete = true
     updateUploadStatus(
       status,
       progress,
@@ -1044,7 +1072,7 @@ episodeForm?.addEventListener('submit', async event => {
         ? `Bunny/R2 xatosi: ${videoUploadResult.fallbackError}. Qism videosi server diskiga saqlandi.`
         : videoUploadResult?.provider === 'R2'
           ? `Bunny xatosi: ${videoUploadResult.fallbackError}. Qism videosi R2’da saqlandi.`
-          : videoFile ? 'Qism videosi Bunny Stream’da saqlandi.' : 'Qism muvaffaqiyatli saqlandi.',
+          : videoFile ? 'Qism videosi Bunny’ga yuklandi; qayta ishlash fonda davom etadi.' : 'Qism muvaffaqiyatli saqlandi.',
       'success'
     )
     const selectedContent = episodeContentSelect.selectedOptions[0]
