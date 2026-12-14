@@ -678,8 +678,18 @@ let detailPlayback = null
 let detailInlineHls = null
 let activeWatchContent = null
 let watchEpisodeRequest = 0
+let detailEpisodeRequest = 0
+let detailEpisodesRefreshTimer = null
 let watchSimilarActivePage = 0
 let watchSimilarCarouselInitialized = false
+
+function stopDetailEpisodesRefresh() {
+  detailEpisodeRequest += 1
+  if (detailEpisodesRefreshTimer !== null) {
+    clearInterval(detailEpisodesRefreshTimer)
+    detailEpisodesRefreshTimer = null
+  }
+}
 
 function ensureWatchPlayerLayout() {
   const player = document.querySelector('.player-modal')
@@ -1061,6 +1071,7 @@ function openContentDetail(button) {
     openFooterPanel('age')
     return
   }
+  stopDetailEpisodesRefresh()
   const poster = safeImageUrl(button.dataset.poster) || button.querySelector('img')?.src || ''
   const backdrop = safeImageUrl(button.dataset.backdrop) || poster
   const contentId = button.dataset.contentId || ''
@@ -1097,6 +1108,7 @@ function openContentDetail(button) {
   document.getElementById('detailEpisodeCount').textContent = ''
   document.getElementById('watchVideoMeta').textContent =
     [button.dataset.genre, button.dataset.year, button.dataset.language ? (searchLanguageNames[button.dataset.language] || button.dataset.language) : ''].filter(Boolean).join(' · ')
+  const baseVideoMeta = document.getElementById('watchVideoMeta').textContent
   if (backdrop) {
     backdropElement.src = backdrop
     heroBackdrop.hidden = false
@@ -1169,60 +1181,108 @@ function openContentDetail(button) {
   const seasonTabs = document.getElementById('episodeSeasons')
   seasonTabs.replaceChildren()
   seasonTabs.hidden = true
+  const list = document.getElementById('episodeList')
 
   if (contentId) {
-    fetch(`/api/episodes?content_id=${encodeURIComponent(contentId)}`)
-      .then(response => response.json())
-      .then(data => {
+    const requestId = detailEpisodeRequest
+    let isRefreshingEpisodes = false
+    let hasLoadedEpisodes = false
+    let lastEpisodeSignature = null
+    const refreshEpisodes = async () => {
+      if (isRefreshingEpisodes) return
+      isRefreshingEpisodes = true
+      try {
+        const response = await fetch(
+          `/api/episodes?content_id=${encodeURIComponent(contentId)}`,
+          {cache: 'no-store'}
+        )
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
+        if (
+          requestId !== detailEpisodeRequest ||
+          detailModal.hidden ||
+          window.currentContentId !== contentId
+        ) return
+
         const episodes = (data.episodes || []).filter(episode => episode.video_url)
+        const episodeSignature = JSON.stringify(episodes)
+        hasLoadedEpisodes = true
+        if (episodeSignature === lastEpisodeSignature) return
+        lastEpisodeSignature = episodeSignature
+
         if (!episodes.length) {
           document.getElementById('detailEpisodeCount').textContent =
             isEpisodic ? 'Qismlar mavjud emas' : ''
           document.getElementById('watchVideoMeta').textContent =
-            `${document.getElementById('watchVideoMeta').textContent}${document.getElementById('watchVideoMeta').textContent ? ' · ' : ''}1 video`
-          return
-        }
-        episodesSection.hidden = false
-        if (!button.dataset.video) {
-          detailPlayback = () => {
-            showCurrentDetailEpisode(episodes[0])
-            playContent(title, episodes[0].video_url, contentId, poster, episodes[0].id)
-          }
-        }
-        const seasons = [...new Set(episodes.map(episode => Number(episode.season) || 1))].sort((a, b) => a - b)
-        let selectedSeason = seasons[0]
-        seasonTabs.hidden = seasons.length < 2
-        const list = document.getElementById('episodeList')
-        const renderEpisodes = () => {
+            `${baseVideoMeta}${baseVideoMeta ? ' · ' : ''}1 video`
           list.replaceChildren()
-          episodes.filter(episode => (Number(episode.season) || 1) === selectedSeason).forEach(episode => {
-            const item = document.createElement('button')
-            item.className = 'episode-item'
-            item.innerHTML = `<span class="episode-index">${escapeHtml(String(episode.episode_number || 1))}</span><span class="episode-item-info"><b>${escapeHtml(episode.title)}</b><small>${episode.season}-mavsum · ${episode.episode_number}-qism</small></span>`
-            item.addEventListener('click', () => {
-              document.getElementById('detailInlineStage')?.scrollIntoView({behavior: 'smooth', block: 'center'})
-              showCurrentDetailEpisode(episode)
-              playDetailVideo(title, episode.video_url, contentId, poster, episode.id)
+          const emptyMessage = document.createElement('p')
+          emptyMessage.textContent = 'Qismlar mavjud emas'
+          list.appendChild(emptyMessage)
+        } else {
+          episodesSection.hidden = false
+          const episodeCount = document.getElementById('detailEpisodeCount')
+          if (['Qismlar mavjud emas', 'Qismlarni yuklab bo‘lmadi', 'Qismlarni yangilab bo‘lmadi'].includes(episodeCount.textContent)) {
+            episodeCount.textContent = ''
+          }
+          document.getElementById('watchVideoMeta').textContent = baseVideoMeta
+          if (!button.dataset.video) {
+            detailPlayback = () => {
+              showCurrentDetailEpisode(episodes[0])
+              playContent(title, episodes[0].video_url, contentId, poster, episodes[0].id)
+            }
+          }
+          const seasons = [...new Set(episodes.map(episode => Number(episode.season) || 1))].sort((a, b) => a - b)
+          let selectedSeason = Number(seasonTabs.querySelector('.active')?.dataset.season) || seasons[0]
+          if (!seasons.includes(selectedSeason)) selectedSeason = seasons[0]
+          seasonTabs.hidden = seasons.length < 2
+          const renderEpisodes = () => {
+            list.replaceChildren()
+            episodes.filter(episode => (Number(episode.season) || 1) === selectedSeason).forEach(episode => {
+              const item = document.createElement('button')
+              item.className = 'episode-item'
+              item.innerHTML = `<span class="episode-index">${escapeHtml(String(episode.episode_number || 1))}</span><span class="episode-item-info"><b>${escapeHtml(episode.title)}</b><small>${episode.season}-mavsum · ${episode.episode_number}-qism</small></span>`
+              item.addEventListener('click', () => {
+                document.getElementById('detailInlineStage')?.scrollIntoView({behavior: 'smooth', block: 'center'})
+                showCurrentDetailEpisode(episode)
+                playDetailVideo(title, episode.video_url, contentId, poster, episode.id)
+              })
+              list.appendChild(item)
             })
-            list.appendChild(item)
+          }
+          seasonTabs.replaceChildren()
+          seasons.forEach(season => {
+            const tab = document.createElement('button')
+            tab.type = 'button'
+            tab.className = 'episode-season-tab'
+            tab.dataset.season = String(season)
+            tab.textContent = `${season}-mavsum`
+            tab.classList.toggle('active', season === selectedSeason)
+            tab.addEventListener('click', () => {
+              selectedSeason = season
+              seasonTabs.querySelectorAll('button').forEach(button => button.classList.toggle('active', button === tab))
+              renderEpisodes()
+            })
+            seasonTabs.appendChild(tab)
           })
+          renderEpisodes()
         }
-        seasonTabs.replaceChildren()
-        seasons.forEach(season => {
-          const tab = document.createElement('button')
-          tab.type = 'button'
-          tab.className = 'episode-season-tab'
-          tab.textContent = `${season}-mavsum`
-          tab.classList.toggle('active', season === selectedSeason)
-          tab.addEventListener('click', () => {
-            selectedSeason = season
-            seasonTabs.querySelectorAll('button').forEach(button => button.classList.toggle('active', button === tab))
-            renderEpisodes()
-          })
-          seasonTabs.appendChild(tab)
-        })
-        renderEpisodes()
-      })
+      } catch (error) {
+        if (requestId !== detailEpisodeRequest) return
+        if (!hasLoadedEpisodes) {
+          document.getElementById('detailEpisodeCount').textContent =
+            isEpisodic ? 'Qismlarni yuklab bo‘lmadi' : ''
+        }
+        console.error('Qismlar yuklanmadi.', error)
+      } finally {
+        isRefreshingEpisodes = false
+      }
+    }
+
+    refreshEpisodes()
+    if (isEpisodic) {
+      detailEpisodesRefreshTimer = setInterval(refreshEpisodes, 5000)
+    }
   }
 
   buildRelatedContent(button)
@@ -2049,6 +2109,7 @@ document.addEventListener('error', event => {
 }, true)
 
 document.getElementById('closeDetail').addEventListener('click', () => {
+  stopDetailEpisodesRefresh()
   resetDetailInlinePlayer()
   document.getElementById('detailModal').hidden = true
   if (siteFooter?.parentNode === document.querySelector('.detail-panel')) restoreSiteFooter()
@@ -2065,6 +2126,7 @@ document.querySelectorAll('.brand-home').forEach(logo => {
     anonymousPlaybackStartedAt = 0
     anonymousPlaybackQualified = false
     if (!playerModal.hidden) document.getElementById('closePlayer').click()
+    stopDetailEpisodesRefresh()
     document.getElementById('detailModal').hidden = true
     while (siteFooter?.parentNode !== siteFooterHome.parentNode && siteFooterPositions.length) {
       restoreSiteFooter()
