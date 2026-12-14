@@ -20,6 +20,24 @@ const mobileNavToggle = document.getElementById('mobileNavToggle')
 const mobileNavClose = document.getElementById('mobileNavClose')
 const mobileNavBackdrop = document.getElementById('mobileNavBackdrop')
 const mobileMoreButton = document.getElementById('mobileMoreButton')
+const adminSessionRefreshIntervalMs = 5 * 60 * 1000
+
+async function refreshAdminSession() {
+  try {
+    const response = await fetch('/admin/session', {
+      cache: 'no-store',
+      credentials: 'same-origin'
+    })
+    if (!response.ok) {
+      console.error(`Admin sessiyasini yangilab bo‘lmadi (HTTP ${response.status}).`)
+    }
+  } catch (error) {
+    console.error('Admin sessiyasini yangilashda tarmoq xatosi.', error)
+  }
+}
+
+refreshAdminSession()
+setInterval(refreshAdminSession, adminSessionRefreshIntervalMs)
 
 function setMobileNavigationOpen(isOpen) {
   adminSidebar.classList.toggle('mobile-nav-open', isOpen)

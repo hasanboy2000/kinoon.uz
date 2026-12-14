@@ -128,6 +128,8 @@ app = Flask(__name__)
 app.secret_key = FLASK_SECRET_KEY or "local-development-secret-change-before-deploy"
 app.config["TEMPLATES_AUTO_RELOAD"] = not IS_PRODUCTION
 app.config["MAX_CONTENT_LENGTH"] = MAX_VIDEO_UPLOAD_BYTES + MAX_POSTER_UPLOAD_BYTES + 1024 * 1024
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+app.config["SESSION_REFRESH_EACH_REQUEST"] = True
 R2_VIDEO_UPLOAD_TTL_SECONDS = 6 * 60 * 60
 
 
@@ -1781,9 +1783,19 @@ def admin_login():
         and hmac.compare_digest(username, ADMIN_USERNAME.encode("utf-8"))
         and hmac.compare_digest(password, ADMIN_PASSWORD.encode("utf-8"))
     ):
+        session.permanent = True
         session["admin_authenticated"] = True
         return redirect(url_for("admin"))
     return render_template("admin_login.html", error="Login yoki parol noto'g'ri")
+
+
+@app.get("/admin/session")
+def refresh_admin_session():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 401
+    session.permanent = True
+    session.modified = True
+    return jsonify({"ok": True})
 
 
 @app.route("/upload", methods=["GET", "POST"])
@@ -2019,6 +2031,7 @@ def get_video_upload_status(video_id):
 @app.post("/admin/logout")
 def admin_logout():
     session.pop("admin_authenticated", None)
+    session.permanent = False
     return redirect(url_for("admin"))
 
 

@@ -232,6 +232,35 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
 
+    def test_admin_login_creates_a_permanent_session(self):
+        with (
+            patch.object(zenvio, "ADMIN_USERNAME", "site-admin"),
+            patch.object(zenvio, "ADMIN_PASSWORD", "strong-password"),
+        ):
+            response = self.client.post(
+                "/admin/login",
+                data={"username": "site-admin", "password": "strong-password"},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        with self.client.session_transaction() as browser_session:
+            self.assertTrue(browser_session.permanent)
+            self.assertTrue(browser_session["admin_authenticated"])
+
+    def test_admin_session_refresh_requires_authentication_and_renews_cookie(self):
+        unauthorized = self.client.get("/admin/session")
+        self.assertEqual(unauthorized.status_code, 401)
+
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        response = self.client.get("/admin/session")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Expires=", response.headers["Set-Cookie"])
+        with self.client.session_transaction() as browser_session:
+            self.assertTrue(browser_session.permanent)
+
     def tearDown(self):
         zenvio.DB_FILE = self.original_db_file
         self.temp_dir.cleanup()
