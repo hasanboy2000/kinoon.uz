@@ -513,6 +513,79 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(urlparse(response.headers["Location"]).path, "/admin")
 
+    def test_bunny_video_upload_page_requires_admin_session(self):
+        response = self.client.get("/admin/bunny-video-upload")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(urlparse(response.headers["Location"]).path, "/admin")
+
+    def test_bunny_video_upload_page_and_admin_link_render(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        page = self.client.get("/admin/bunny-video-upload")
+        admin = self.client.get("/admin")
+
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Bunny orqali video yuklash", page.get_data(as_text=True))
+        self.assertEqual(admin.status_code, 200)
+        self.assertIn("/admin/bunny-video-upload", admin.get_data(as_text=True))
+
+    def test_bunny_video_upload_creation_requires_admin_session(self):
+        response = self.client.post(
+            "/admin/create-video-upload",
+            json={"title": "Sinov video"},
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json()["error"], "Admin sifatida tizimga kiring")
+
+    def test_bunny_video_upload_creation_returns_tus_signature(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        bunny_video = io.BytesIO(b'{"guid":"bunny-video-id"}')
+        with (
+            patch.object(zenvio, "BUNNY_LIBRARY_ID", "library-id"),
+            patch.object(zenvio, "BUNNY_API_KEY", "secret-api-key"),
+            patch.object(zenvio, "time") as mocked_time,
+            patch.object(zenvio, "urlopen", return_value=bunny_video) as mocked_urlopen,
+        ):
+            mocked_time.time.return_value = 1_700_000_000
+            response = self.client.post(
+                "/admin/create-video-upload",
+                json={"title": "  Sinov video  "},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        result = response.get_json()
+        expiration = 1_700_000_000 + 86400
+        expected_signature = zenvio.hashlib.sha256(
+            f"library-idsecret-api-key{expiration}bunny-video-id".encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(result["videoId"], "bunny-video-id")
+        self.assertEqual(result["libraryId"], "library-id")
+        self.assertEqual(result["expirationTime"], expiration)
+        self.assertEqual(result["signature"], expected_signature)
+        self.assertEqual(
+            result["embedUrl"],
+            "https://player.mediadelivery.net/embed/library-id/bunny-video-id",
+        )
+        bunny_request = mocked_urlopen.call_args.args[0]
+        self.assertEqual(json.loads(bunny_request.data), {"title": "Sinov video"})
+        self.assertEqual(bunny_request.get_header("Accesskey"), "secret-api-key")
+
+    def test_bunny_video_upload_rejects_empty_title_without_calling_bunny(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with patch.object(zenvio, "urlopen") as mocked_urlopen:
+            response = self.client.post(
+                "/admin/create-video-upload",
+                json={"title": "   "},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        mocked_urlopen.assert_not_called()
+
     def test_video_upload_saves_allowed_video_in_configured_media_directory(self):
         upload_dir = Path(self.temp_dir.name) / "uploads"
         with patch.object(zenvio, "MEDIA_UPLOAD_DIR", upload_dir):

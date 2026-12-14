@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KINOON — Bunny video yuklash</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e14;color:#edf0f5;font-family:Arial,sans-serif}
+    main{width:min(520px,calc(100% - 32px));padding:24px;border:1px solid #303641;border-radius:10px;background:#10141a}
+    h1{margin-top:0;font-size:22px}
+    p{color:#aeb4bf;line-height:1.5}
+    label{display:block;margin:20px 0 8px}
+    input{box-sizing:border-box;width:100%;padding:11px;border:1px solid #303641;border-radius:6px;background:#0b0e14;color:#edf0f5}
+    input[type=file]{padding:10px 0;border:0}
+    button{margin-top:14px;padding:12px 18px;border:0;border-radius:6px;background:#7c3aed;color:white;font-weight:700;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}
+    .message{min-height:1.5em;padding:10px 12px;border-radius:6px;background:#1a2029}
+    .error{color:#ff858d}
+    a{color:#c4b5fd}
+    progress{width:100%;height:12px;accent-color:#7c3aed}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Bunny orqali video yuklash</h1>
+    <p>Video Bunny Stream’ga to‘g‘ridan-to‘g‘ri yuklanadi. Yuklash davomida sahifani yopmang.</p>
+    <label for="videoTitle">Video nomi</label>
+    <input id="videoTitle" type="text" maxlength="255" placeholder="Video nomini kiriting" required>
+    <label for="videoFile">Video fayl</label>
+    <input id="videoFile" type="file" accept="video/*" required>
+    <button id="uploadButton" type="button">Videoni yuklash</button>
+    <p id="uploadStatus" class="message" role="status" aria-live="polite">Yuklashga tayyor.</p>
+    <progress id="progressBar" value="0" max="100" aria-label="Video yuklanish jarayoni"></progress>
+    <p id="progress">0%</p>
+    <p><a href="{{ url_for('admin') }}">Admin panelga qaytish</a></p>
+  </main>
+  <script type="module">
+    import { Upload } from "https://esm.sh/tus-js-client@4";
+
+    const fileInput = document.getElementById("videoFile");
+    const titleInput = document.getElementById("videoTitle");
+    const uploadButton = document.getElementById("uploadButton");
+    const progressBar = document.getElementById("progressBar");
+    const progress = document.getElementById("progress");
+    const status = document.getElementById("uploadStatus");
+
+    uploadButton.addEventListener("click", async () => {
+      const file = fileInput.files[0];
+      const title = titleInput.value.trim();
+      if (!file || !title) {
+        status.textContent = "Video va nomini kiriting!";
+        status.classList.add("error");
+        return;
+      }
+
+      uploadButton.disabled = true;
+      status.classList.remove("error");
+      status.textContent = "Bunny’da video uchun joy tayyorlanmoqda...";
+      progressBar.value = 0;
+      progress.textContent = "0%";
+
+      try {
+        const response = await fetch("/admin/create-video-upload", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({title})
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || "Video yaratishda xatolik!");
+        }
+
+        status.textContent = "Video yuklanmoqda...";
+        const upload = new Upload(file, {
+          endpoint: "https://video.bunnycdn.com/tusupload",
+          headers: {
+            AuthorizationSignature: data.signature,
+            AuthorizationExpire: String(data.expirationTime),
+            LibraryId: String(data.libraryId),
+            VideoId: data.videoId
+          },
+          metadata: {
+            filetype: file.type || "video/mp4",
+            title
+          },
+          retryDelays: [0, 3000, 5000, 10000, 20000],
+          onProgress(bytesUploaded, bytesTotal) {
+            const percent = Math.round(bytesUploaded / bytesTotal * 100);
+            progress.textContent = `${percent}%`;
+            progressBar.value = percent;
+          },
+          onSuccess() {
+            status.classList.remove("error");
+            status.textContent = "Video Bunny’ga yuklandi: ";
+            const link = document.createElement("a");
+            link.href = data.embedUrl;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "videoni ko‘rish";
+            status.append(link);
+            uploadButton.disabled = false;
+          },
+          onError(error) {
+            status.textContent = `Yuklashda xato: ${error.message}`;
+            status.classList.add("error");
+            uploadButton.disabled = false;
+          }
+        });
+        upload.start();
+      } catch (error) {
+        status.textContent = error.message || "Video yaratishda xatolik!";
+        status.classList.add("error");
+        uploadButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

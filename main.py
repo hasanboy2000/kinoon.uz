@@ -59,6 +59,8 @@ IS_PRODUCTION = APP_ENV == "production"
 FLASK_SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin" if not IS_PRODUCTION else "")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "123456" if not IS_PRODUCTION else "")
+BUNNY_LIBRARY_ID = os.environ.get("BUNNY_LIBRARY_ID", "").strip()
+BUNNY_API_KEY = os.environ.get("BUNNY_API_KEY", "").strip()
 
 if IS_PRODUCTION:
     missing_settings = [
@@ -1703,6 +1705,69 @@ def video_upload():
         uploaded_url=uploaded_url,
         cloud_storage_enabled=R2_CONFIGURED,
     )
+
+
+@app.get("/admin/bunny-video-upload")
+def bunny_video_upload():
+    if not session.get("admin_authenticated"):
+        return redirect(url_for("admin"))
+    return render_template("bunny_video_upload.html")
+
+
+@app.post("/admin/create-video-upload")
+def create_video_upload():
+    if not session.get("admin_authenticated"):
+        return jsonify({"error": "Admin sifatida tizimga kiring"}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Noto‘g‘ri so‘rov"}), 400
+    title = data.get("title", "")
+    if not isinstance(title, str) or not title.strip():
+        return jsonify({"error": "Video nomini kiriting"}), 400
+
+    if not BUNNY_LIBRARY_ID or not BUNNY_API_KEY:
+        return jsonify({"error": "Bunny sozlamalari kiritilmagan"}), 503
+
+    bunny_request = Request(
+        f"https://video.bunnycdn.com/library/{BUNNY_LIBRARY_ID}/videos",
+        data=json.dumps({"title": title.strip()}).encode("utf-8"),
+        headers={
+            "AccessKey": BUNNY_API_KEY,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(bunny_request, timeout=30) as bunny_response:
+            video = json.loads(bunny_response.read().decode("utf-8"))
+    except (
+        HTTPError,
+        URLError,
+        TimeoutError,
+        OSError,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+    ):
+        return jsonify({"error": "Bunny video yaratishda xato"}), 502
+
+    video_id = video.get("guid") if isinstance(video, dict) else None
+    if not isinstance(video_id, str) or not video_id:
+        return jsonify({"error": "Bunny video yaratishda xato"}), 502
+
+    expiration = int(time.time()) + 86400
+    signature = hashlib.sha256(
+        f"{BUNNY_LIBRARY_ID}{BUNNY_API_KEY}{expiration}{video_id}".encode("utf-8")
+    ).hexdigest()
+
+    return jsonify({
+        "videoId": video_id,
+        "libraryId": BUNNY_LIBRARY_ID,
+        "expirationTime": expiration,
+        "signature": signature,
+        "embedUrl": f"https://player.mediadelivery.net/embed/{BUNNY_LIBRARY_ID}/{video_id}",
+    })
 
 
 @app.post("/admin/logout")

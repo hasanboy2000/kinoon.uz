@@ -13,6 +13,7 @@
     <div class="brand">{{ kinoon_logo() }} <b>Admin Panel</b></div>
     <nav>
       <button class="active" title="Boshqaruv paneli" aria-label="Boshqaruv paneli" data-panel="dashboard">⌂ <span>Boshqaruv paneli</span></button>
+      <a href="{{ url_for('bunny_video_upload') }}" title="Bunny orqali video yuklash" aria-label="Bunny orqali video yuklash">⬆ <span>Video yuklash</span></a>
       <button title="Shorts" aria-label="Shorts" data-panel="shorts">▶ <span>Shorts</span></button>
       <button title="Barcha videolar" aria-label="Barcha videolar" data-panel="all-videos">▣ <span>Barcha videolar</span></button>
       {% for section in movie_sections %}
