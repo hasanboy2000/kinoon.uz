@@ -53,6 +53,7 @@ class AuthenticationTests(unittest.TestCase):
                     language TEXT DEFAULT '',
                     poster TEXT,
                     video_url TEXT,
+                    backup_video_url TEXT NOT NULL DEFAULT '',
                     premium INTEGER NOT NULL DEFAULT 0,
                     quality TEXT DEFAULT '4K',
                     active INTEGER DEFAULT 1,
@@ -87,6 +88,7 @@ class AuthenticationTests(unittest.TestCase):
                     season INTEGER DEFAULT 1,
                     episode_number INTEGER DEFAULT 1,
                     video_url TEXT,
+                    backup_video_url TEXT NOT NULL DEFAULT '',
                     sort_order INTEGER DEFAULT 0
                 );
                 CREATE TABLE views (
@@ -535,6 +537,15 @@ class AuthenticationTests(unittest.TestCase):
         response = self.client.post(
             "/admin/create-video-upload",
             json={"title": "Sinov video"},
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json()["error"], "Admin sifatida tizimga kiring")
+
+    def test_r2_video_upload_creation_requires_admin_session(self):
+        response = self.client.post(
+            "/admin/create-r2-video-upload",
+            json={"filename": "video.mp4", "size": 10},
         )
 
         self.assertEqual(response.status_code, 401)
@@ -1043,6 +1054,178 @@ class AuthenticationTests(unittest.TestCase):
                 "https://player.mediadelivery.net.example.com/embed/12345/video-id"
             )
         )
+
+    def test_video_upload_saves_to_r2_and_uses_bunny_for_playback(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.execute("""
+                CREATE TABLE r2_media_objects (
+                    path TEXT PRIMARY KEY,
+                    storage_key TEXT NOT NULL UNIQUE,
+                    public_url TEXT NOT NULL UNIQUE,
+                    content_type TEXT NOT NULL,
+                    byte_size INTEGER NOT NULL
+                )
+            """)
+
+        r2 = Mock()
+        r2.generate_presigned_url.return_value = "https://r2.example/upload-token"
+        r2.head_object.return_value = {
+            "ContentLength": 11,
+            "ContentType": "video/mp4",
+        }
+        with (
+            patch.object(zenvio, "R2_CONFIGURED", True),
+            patch.object(zenvio, "R2_BUCKET_NAME", "test-bucket"),
+            patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"),
+            patch.object(zenvio, "r2_client", return_value=r2),
+        ):
+            upload_response = self.client.post(
+                "/admin/create-r2-video-upload",
+                json={"filename": "anime.mp4", "size": 11},
+            )
+            self.assertEqual(upload_response.status_code, 200)
+            upload = upload_response.get_json()
+            content_response = self.client.post(
+                "/admin/content",
+                json={
+                    "type": "anime",
+                    "title": "Bunny va R2 sinovi",
+                    "video_url": "https://player.mediadelivery.net/embed/12345/video-guid",
+                    "backup_video_token": upload["uploadToken"],
+                },
+            )
+
+        self.assertEqual(content_response.status_code, 200)
+        with zenvio.get_db() as db:
+            content = db.execute(
+                "SELECT video_url,backup_video_url FROM content WHERE id=?",
+                (content_response.get_json()["id"],),
+            ).fetchone()
+            stored_media = db.execute(
+                "SELECT public_url,byte_size FROM r2_media_objects"
+            ).fetchone()
+        self.assertEqual(
+            content["video_url"],
+            "https://player.mediadelivery.net/embed/12345/video-guid",
+        )
+        self.assertEqual(content["backup_video_url"], stored_media["public_url"])
+        self.assertTrue(
+            stored_media["public_url"].startswith(
+                "https://media.example.com/content/videos/"
+            )
+        )
+        self.assertEqual(stored_media["byte_size"], 11)
+        r2.head_object.assert_called_once()
+
+    def test_episode_video_upload_saves_bunny_and_r2_urls(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.execute("""
+                CREATE TABLE r2_media_objects (
+                    path TEXT PRIMARY KEY,
+                    storage_key TEXT NOT NULL UNIQUE,
+                    public_url TEXT NOT NULL UNIQUE,
+                    content_type TEXT NOT NULL,
+                    byte_size INTEGER NOT NULL
+                )
+            """)
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("anime-for-r2-episode", "anime", "R2 anime test"),
+            )
+
+        r2 = Mock()
+        r2.generate_presigned_url.return_value = "https://r2.example/upload-token"
+        r2.head_object.return_value = {
+            "ContentLength": 11,
+            "ContentType": "video/mp4",
+        }
+        with (
+            patch.object(zenvio, "R2_CONFIGURED", True),
+            patch.object(zenvio, "R2_BUCKET_NAME", "test-bucket"),
+            patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"),
+            patch.object(zenvio, "r2_client", return_value=r2),
+        ):
+            upload_response = self.client.post(
+                "/admin/create-r2-video-upload",
+                json={"filename": "episode.mp4", "size": 11},
+            )
+            episode_response = self.client.post(
+                "/admin/episode",
+                json={
+                    "content_id": "anime-for-r2-episode",
+                    "title": "Birinchi qism",
+                    "video_url": "https://player.mediadelivery.net/embed/12345/episode-guid",
+                    "backup_video_token": upload_response.get_json()["uploadToken"],
+                },
+            )
+
+        self.assertEqual(episode_response.status_code, 200)
+        with zenvio.get_db() as db:
+            episode = db.execute(
+                "SELECT video_url,backup_video_url FROM episodes WHERE id=?",
+                (episode_response.get_json()["id"],),
+            ).fetchone()
+        self.assertEqual(
+            episode["video_url"],
+            "https://player.mediadelivery.net/embed/12345/episode-guid",
+        )
+        self.assertTrue(
+            episode["backup_video_url"].startswith(
+                "https://media.example.com/content/videos/"
+            )
+        )
+
+    def test_video_upload_shows_r2_failure_reason(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.execute("""
+                CREATE TABLE r2_media_objects (
+                    path TEXT PRIMARY KEY,
+                    storage_key TEXT NOT NULL UNIQUE,
+                    public_url TEXT NOT NULL UNIQUE,
+                    content_type TEXT NOT NULL,
+                    byte_size INTEGER NOT NULL
+                )
+            """)
+        r2 = Mock()
+        r2.generate_presigned_url.return_value = "https://r2.example/upload-token"
+        r2.head_object.side_effect = zenvio.ClientError(
+            {
+                "Error": {
+                    "Code": "AccessDenied",
+                    "Message": "R2 read permission is required",
+                }
+            },
+            "HeadObject",
+        )
+        with (
+            patch.object(zenvio, "R2_CONFIGURED", True),
+            patch.object(zenvio, "R2_BUCKET_NAME", "test-bucket"),
+            patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"),
+            patch.object(zenvio, "r2_client", return_value=r2),
+        ):
+            upload_response = self.client.post(
+                "/admin/create-r2-video-upload",
+                json={"filename": "anime.mp4", "size": 11},
+            )
+            content_response = self.client.post(
+                "/admin/content",
+                json={
+                    "type": "anime",
+                    "title": "R2 xato sinovi",
+                    "video_url": "https://player.mediadelivery.net/embed/12345/video-guid",
+                    "backup_video_token": upload_response.get_json()["uploadToken"],
+                },
+            )
+
+        self.assertEqual(content_response.status_code, 502)
+        self.assertIn("AccessDenied", content_response.get_json()["error"])
+        self.assertIn("R2 read permission is required", content_response.get_json()["error"])
 
     def test_admin_rejects_unsafe_or_malformed_anime_video_url(self):
         with self.client.session_transaction() as browser_session:

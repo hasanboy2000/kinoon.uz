@@ -31,8 +31,10 @@ import jwt
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+from boto3.exceptions import S3UploadFailedError
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import BotoCoreError, ClientError
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 try:
     import psycopg2
@@ -126,6 +128,7 @@ app = Flask(__name__)
 app.secret_key = FLASK_SECRET_KEY or "local-development-secret-change-before-deploy"
 app.config["TEMPLATES_AUTO_RELOAD"] = not IS_PRODUCTION
 app.config["MAX_CONTENT_LENGTH"] = MAX_VIDEO_UPLOAD_BYTES + MAX_POSTER_UPLOAD_BYTES + 1024 * 1024
+R2_VIDEO_UPLOAD_TTL_SECONDS = 6 * 60 * 60
 
 
 @app.errorhandler(RequestEntityTooLarge)
@@ -269,6 +272,76 @@ def r2_client():
     )
 
 
+def r2_upload_token_serializer():
+    return URLSafeTimedSerializer(app.secret_key, salt="r2-video-upload")
+
+
+def describe_r2_error(error):
+    if isinstance(error, ClientError):
+        error_details = error.response.get("Error", {})
+        code = str(error_details.get("Code") or "R2 API xatosi")
+        message = str(error_details.get("Message") or "").strip()
+        return f"{code}: {message}"[:300]
+    return (str(error).strip() or type(error).__name__)[:300]
+
+
+def register_r2_video_upload(db, upload_token):
+    try:
+        upload = r2_upload_token_serializer().loads(
+            upload_token,
+            max_age=R2_VIDEO_UPLOAD_TTL_SECONDS,
+        )
+    except SignatureExpired as error:
+        raise CloudStorageError("R2 yuklash ruxsati muddati tugagan. Videoni qayta yuklang.") from error
+    except BadSignature as error:
+        raise CloudStorageError("R2 yuklash ruxsati noto‘g‘ri. Videoni qayta yuklang.") from error
+
+    storage_key = upload.get("storage_key") if isinstance(upload, dict) else None
+    size = upload.get("size") if isinstance(upload, dict) else None
+    content_type = upload.get("content_type") if isinstance(upload, dict) else None
+    if (
+        not isinstance(storage_key, str)
+        or not re.fullmatch(r"content/videos/[0-9a-f]{32}\.[a-z0-9]+", storage_key)
+        or not isinstance(size, int)
+        or not isinstance(content_type, str)
+    ):
+        raise CloudStorageError("R2 yuklash ruxsati ma’lumotlari noto‘g‘ri.")
+
+    try:
+        uploaded_object = r2_client().head_object(
+            Bucket=R2_BUCKET_NAME,
+            Key=storage_key,
+        )
+    except ClientError as error:
+        raise CloudStorageError(f"R2 faylini tekshirishda xato: {describe_r2_error(error)}") from error
+    except (BotoCoreError, OSError) as error:
+        raise CloudStorageError(f"R2 faylini tekshirishda xato: {describe_r2_error(error)}") from error
+
+    if uploaded_object.get("ContentLength") != size:
+        raise CloudStorageError(
+            "R2’dagi video hajmi yuborilgan fayl hajmiga mos kelmadi."
+        )
+    if uploaded_object.get("ContentType") != content_type:
+        raise CloudStorageError(
+            "R2’dagi video fayl turi yuborilgan fayl turiga mos kelmadi."
+        )
+
+    relative_path = storage_key[len("content/"):]
+    public_url = f"{R2_PUBLIC_URL}/{quote(storage_key, safe='/')}"
+    db.execute(
+        """INSERT INTO r2_media_objects
+           (path,storage_key,public_url,content_type,byte_size)
+           VALUES (?,?,?,?,?)
+           ON CONFLICT(path) DO UPDATE SET
+               storage_key=excluded.storage_key,
+               public_url=excluded.public_url,
+               content_type=excluded.content_type,
+               byte_size=excluded.byte_size""",
+        (relative_path, storage_key, public_url, content_type, size),
+    )
+    return public_url
+
+
 def save_r2_media(db, relative_path, stream, size, content_type):
     relative = Path(relative_path)
     if "\\" in str(relative_path) or relative.is_absolute() or ".." in relative.parts:
@@ -291,9 +364,12 @@ def save_r2_media(db, relative_path, stream, size, content_type):
                 use_threads=True,
             ),
         )
-    except (BotoCoreError, ClientError, OSError) as error:
+    except ClientError as error:
         app.logger.exception("Cloud media upload failed")
-        raise CloudStorageError("Fayl Cloudflare R2’ga saqlanmadi.") from error
+        raise CloudStorageError(f"Fayl R2’ga saqlanmadi: {describe_r2_error(error)}") from error
+    except (BotoCoreError, S3UploadFailedError, OSError) as error:
+        app.logger.exception("Cloud media upload failed")
+        raise CloudStorageError(f"Fayl R2’ga saqlanmadi: {describe_r2_error(error)}") from error
 
     try:
         db.execute(
@@ -393,7 +469,10 @@ def save_admin_media_upload(upload, media_type):
                     )
             except DATABASE_ERROR_TYPES as error:
                 app.logger.exception("Media metadata write failed")
-                raise CloudStorageError("Fayl manzili ma’lumotlar bazasiga saqlanmadi.") from error
+                raise CloudStorageError(
+                    "Fayl R2’ga yuklandi, lekin bazaga yozilmadi: "
+                    f"{describe_r2_error(error)}"
+                ) from error
 
     temporary_directory = tempfile.TemporaryDirectory(prefix="kino-media-") if DATABASE_URL or R2_CONFIGURED else None
     target_directory = (
@@ -767,6 +846,7 @@ def init_db():
                 language TEXT DEFAULT '',
                 poster TEXT,
                 video_url TEXT,
+                backup_video_url TEXT NOT NULL DEFAULT '',
                 premium INTEGER NOT NULL DEFAULT 0,
                 quality TEXT DEFAULT '4K',
                 active INTEGER DEFAULT 1,
@@ -818,6 +898,7 @@ def init_db():
                 season INTEGER DEFAULT 1,
                 episode_number INTEGER DEFAULT 1,
                 video_url TEXT,
+                backup_video_url TEXT NOT NULL DEFAULT '',
                 sort_order INTEGER DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS views (
@@ -962,11 +1043,17 @@ def init_db():
             "kp_rating": "TEXT NOT NULL DEFAULT ''",
             "imdb_rating": "TEXT NOT NULL DEFAULT ''",
             "premium": "INTEGER NOT NULL DEFAULT 0",
+            "backup_video_url": "TEXT NOT NULL DEFAULT ''",
         }.items():
             if column not in content_columns:
                 column_name = f'"{column}"' if column in {"cast", "operator"} else column
                 db.execute(f"ALTER TABLE content ADD COLUMN {column_name} {definition}")
                 content_columns.add(column)
+        episode_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(episodes)").fetchall()
+        }
+        if "backup_video_url" not in episode_columns:
+            db.execute("ALTER TABLE episodes ADD COLUMN backup_video_url TEXT NOT NULL DEFAULT ''")
         db.execute(
             "CREATE INDEX IF NOT EXISTS idx_content_ratings_content ON content_ratings(content_id)"
         )
@@ -1733,6 +1820,85 @@ def bunny_video_upload():
     return render_template("bunny_video_upload.html")
 
 
+@app.post("/admin/create-r2-video-upload")
+def create_r2_video_upload():
+    if not session.get("admin_authenticated"):
+        return jsonify({"error": "Admin sifatida tizimga kiring"}), 401
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Noto‘g‘ri so‘rov"}), 400
+    filename = secure_filename(str(data.get("filename", "")))
+    extension = Path(filename).suffix.lower()
+    size = data.get("size")
+    if extension not in MEDIA_UPLOAD_EXTENSIONS["video"]:
+        return jsonify({"error": "Video fayl formati qo‘llab-quvvatlanmaydi"}), 400
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        return jsonify({"error": "Video fayli bo‘sh yoki hajmi noto‘g‘ri"}), 400
+    if size > MAX_VIDEO_UPLOAD_BYTES:
+        return jsonify({"error": "Video fayli 5 GB dan oshmasligi kerak"}), 400
+    if not R2_CONFIGURED:
+        return jsonify({"error": "R2 sozlamalari kiritilmagan yoki to‘liq emas"}), 503
+
+    content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    storage_key = f"content/videos/{uuid.uuid4().hex}{extension}"
+    try:
+        upload_url = r2_client().generate_presigned_url(
+            "put_object",
+            Params={
+                "Bucket": R2_BUCKET_NAME,
+                "Key": storage_key,
+                "ContentType": content_type,
+            },
+            ExpiresIn=R2_VIDEO_UPLOAD_TTL_SECONDS,
+        )
+    except ClientError as error:
+        app.logger.exception("R2 presigned upload URL generation failed")
+        return jsonify({
+            "error": f"R2 yuklash manzilini tayyorlay olmadi: {describe_r2_error(error)}"
+        }), 502
+    except (BotoCoreError, OSError, CloudStorageError) as error:
+        app.logger.exception("R2 presigned upload URL generation failed")
+        return jsonify({
+            "error": f"R2 yuklash manzilini tayyorlay olmadi: {describe_r2_error(error)}"
+        }), 502
+
+    upload_token = r2_upload_token_serializer().dumps({
+        "storage_key": storage_key,
+        "size": size,
+        "content_type": content_type,
+    })
+    return jsonify({
+        "uploadUrl": upload_url,
+        "uploadToken": upload_token,
+        "contentType": content_type,
+        "publicUrl": f"{R2_PUBLIC_URL}/{quote(storage_key, safe='/')}",
+        "expirationTime": int(time.time()) + R2_VIDEO_UPLOAD_TTL_SECONDS,
+    })
+
+
+@app.post("/admin/register-r2-video-upload")
+def admin_register_r2_video_upload():
+    if not session.get("admin_authenticated"):
+        return jsonify({"error": "Admin sifatida tizimga kiring"}), 401
+    data = request.get_json(silent=True)
+    upload_token = data.get("uploadToken") if isinstance(data, dict) else None
+    if not isinstance(upload_token, str) or not upload_token:
+        return jsonify({"error": "R2 yuklash ruxsati topilmadi"}), 400
+
+    try:
+        with get_db() as db:
+            public_url = register_r2_video_upload(db, upload_token)
+    except CloudStorageError as error:
+        return jsonify({"error": str(error)}), 502
+    except DATABASE_ERROR_TYPES as error:
+        app.logger.exception("R2 video metadata registration failed")
+        return jsonify({
+            "error": f"R2 fayli yuklangan, lekin bazaga yozilmadi: {describe_r2_error(error)}"
+        }), 500
+    return jsonify({"ok": True, "publicUrl": public_url})
+
+
 @app.post("/admin/create-video-upload")
 def create_video_upload():
     if not session.get("admin_authenticated"):
@@ -1761,19 +1927,34 @@ def create_video_upload():
     try:
         with urlopen(bunny_request, timeout=30) as bunny_response:
             video = json.loads(bunny_response.read().decode("utf-8"))
-    except (
-        HTTPError,
-        URLError,
-        TimeoutError,
-        OSError,
-        UnicodeDecodeError,
-        json.JSONDecodeError,
-    ):
-        return jsonify({"error": "Bunny video yaratishda xato"}), 502
+    except HTTPError as error:
+        try:
+            response_body = json.loads(error.read().decode("utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            response_body = {}
+        detail = ""
+        if isinstance(response_body, dict):
+            detail = str(
+                response_body.get("Message")
+                or response_body.get("message")
+                or response_body.get("error")
+                or ""
+            ).strip()
+        if not detail:
+            detail = f"HTTP {error.code}"
+        app.logger.warning("Bunny video create rejected: %s", detail)
+        return jsonify({"error": f"Bunny API xatosi: {detail[:240]}"}), 502
+    except (URLError, TimeoutError, OSError) as error:
+        app.logger.exception("Could not connect to Bunny video API")
+        reason = getattr(error, "reason", None) or str(error)
+        return jsonify({"error": f"Bunny xizmatiga ulanib bo‘lmadi: {str(reason)[:240]}"}), 502
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        app.logger.exception("Bunny returned an invalid video response")
+        return jsonify({"error": f"Bunny javobini o‘qib bo‘lmadi: {error}"}), 502
 
     video_id = video.get("guid") if isinstance(video, dict) else None
     if not isinstance(video_id, str) or not video_id:
-        return jsonify({"error": "Bunny video yaratishda xato"}), 502
+        return jsonify({"error": "Bunny javobida video ID (guid) topilmadi"}), 502
 
     expiration = int(time.time()) + 86400
     signature = hashlib.sha256(
@@ -2616,7 +2797,9 @@ def admin_content_save():
     if poster_upload:
         data["poster"] = poster_upload
     if video_upload:
-        data["video_url"] = video_upload
+        data["backup_video_url"] = video_upload
+        if not is_bunny_embed_url(data.get("video_url")):
+            data["video_url"] = video_upload
     video_url = str(data.get("video_url", "")).strip()
     if video_url:
         try:
@@ -2658,15 +2841,22 @@ def admin_content_save():
         "kp_rating": str(data.get("kp_rating", "")).strip(),
         "imdb_rating": str(data.get("imdb_rating", "")).strip(),
     }
-    with get_db() as db:
-        db.execute("""
+    try:
+        with get_db() as db:
+            backup_video_url = str(data.get("backup_video_url", "")).strip()
+            upload_token = str(data.get("backup_video_token", "")).strip()
+            if upload_token:
+                backup_video_url = register_r2_video_upload(db, upload_token)
+            db.execute("""
             INSERT INTO content (
-                id,type,title,year,genre,summary,language,poster,video_url,quality,active,sort_order,created_at,min_age,
+                id,type,title,year,genre,summary,language,poster,video_url,backup_video_url,quality,active,sort_order,created_at,min_age,
                 original_title,russian_title,country,release_date,world_premiere,duration,director,writer,producer,"operator",editor,"cast",screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url,kp_rating,imdb_rating
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 type=excluded.type,title=excluded.title,year=excluded.year,genre=excluded.genre,summary=excluded.summary,language=excluded.language,
-                poster=excluded.poster,video_url=excluded.video_url,quality=excluded.quality,
+                poster=excluded.poster,video_url=excluded.video_url,
+                backup_video_url=COALESCE(NULLIF(excluded.backup_video_url,''),content.backup_video_url),
+                quality=excluded.quality,
                 active=excluded.active,sort_order=excluded.sort_order,min_age=excluded.min_age,
                 original_title=excluded.original_title,russian_title=excluded.russian_title,country=excluded.country,
                 release_date=excluded.release_date,world_premiere=excluded.world_premiere,duration=excluded.duration,
@@ -2675,20 +2865,28 @@ def admin_content_save():
                 backdrop=excluded.backdrop,download_url=excluded.download_url,telegram_download_url=excluded.telegram_download_url,
                 google_play_url=excluded.google_play_url,app_store_url=excluded.app_store_url,
                 kp_rating=excluded.kp_rating,imdb_rating=excluded.imdb_rating
-        """, (
-            content_id, content_type, str(data.get("title", "")).strip(),
-            str(data.get("year", "")).strip(), genre,
-            str(data.get("summary", "")).strip(), content_language,
-            str(data.get("poster", "")).strip(), video_url,
-            str(data.get("quality", "4K")).strip(), int(data.get("active", 1)),
-            int(data.get("sort_order", 0)), datetime.utcnow().isoformat(), min_age,
-            details["original_title"], details["russian_title"], details["country"], details["release_date"],
-            details["world_premiere"], details["duration"],
-            details["director"], details["writer"], details["producer"], details["operator"],
-            details["editor"], details["cast"], details["screenshots"], details["backdrop"],
-            details["download_url"], details["telegram_download_url"], details["google_play_url"], details["app_store_url"],
-            details["kp_rating"], details["imdb_rating"],
-        ))
+            """, (
+                content_id, content_type, str(data.get("title", "")).strip(),
+                str(data.get("year", "")).strip(), genre,
+                str(data.get("summary", "")).strip(), content_language,
+                str(data.get("poster", "")).strip(), video_url, backup_video_url,
+                str(data.get("quality", "4K")).strip(), int(data.get("active", 1)),
+                int(data.get("sort_order", 0)), datetime.utcnow().isoformat(), min_age,
+                details["original_title"], details["russian_title"], details["country"], details["release_date"],
+                details["world_premiere"], details["duration"],
+                details["director"], details["writer"], details["producer"], details["operator"],
+                details["editor"], details["cast"], details["screenshots"], details["backdrop"],
+                details["download_url"], details["telegram_download_url"], details["google_play_url"], details["app_store_url"],
+                details["kp_rating"], details["imdb_rating"],
+            ))
+    except CloudStorageError as error:
+        return jsonify({"ok": False, "error": str(error)}), 502
+    except DATABASE_ERROR_TYPES as error:
+        app.logger.exception("Admin content save failed")
+        return jsonify({
+            "ok": False,
+            "error": f"Ma’lumotlar bazasiga saqlashda xato: {describe_r2_error(error)}",
+        }), 500
     return jsonify({"ok": True, "id": content_id})
 
 
@@ -3047,20 +3245,38 @@ def admin_episode_save():
     except (ValueError, OSError, IOError) as error:
         return jsonify({"ok": False, "error": str(error)}), 400
     if video_upload:
-        data["video_url"] = video_upload
-    with get_db() as db:
-        db.execute("""
-            INSERT INTO episodes (id,content_id,title,season,episode_number,video_url,sort_order)
-            VALUES (?,?,?,?,?,?,?)
-            ON CONFLICT(id) DO UPDATE SET
-                content_id=excluded.content_id,title=excluded.title,season=excluded.season,
-                episode_number=excluded.episode_number,video_url=excluded.video_url,
-                sort_order=excluded.sort_order
-        """, (
-            episode_id, str(data["content_id"]), str(data.get("title", "")).strip(),
-            int(data.get("season", 1)), int(data.get("episode_number", 1)),
-            str(data.get("video_url", "")).strip(), int(data.get("sort_order", 0)),
-        ))
+        data["backup_video_url"] = video_upload
+        if not is_bunny_embed_url(data.get("video_url")):
+            data["video_url"] = video_upload
+    try:
+        with get_db() as db:
+            backup_video_url = str(data.get("backup_video_url", "")).strip()
+            upload_token = str(data.get("backup_video_token", "")).strip()
+            if upload_token:
+                backup_video_url = register_r2_video_upload(db, upload_token)
+            db.execute("""
+                INSERT INTO episodes
+                    (id,content_id,title,season,episode_number,video_url,backup_video_url,sort_order)
+                VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    content_id=excluded.content_id,title=excluded.title,season=excluded.season,
+                    episode_number=excluded.episode_number,video_url=excluded.video_url,
+                    backup_video_url=COALESCE(NULLIF(excluded.backup_video_url,''),episodes.backup_video_url),
+                    sort_order=excluded.sort_order
+            """, (
+                episode_id, str(data["content_id"]), str(data.get("title", "")).strip(),
+                int(data.get("season", 1)), int(data.get("episode_number", 1)),
+                str(data.get("video_url", "")).strip(), backup_video_url,
+                int(data.get("sort_order", 0)),
+            ))
+    except CloudStorageError as error:
+        return jsonify({"ok": False, "error": str(error)}), 502
+    except DATABASE_ERROR_TYPES as error:
+        app.logger.exception("Admin episode save failed")
+        return jsonify({
+            "ok": False,
+            "error": f"Qism ma’lumotlarini bazaga saqlashda xato: {describe_r2_error(error)}",
+        }), 500
     return jsonify({"ok": True, "id": episode_id})
 
 

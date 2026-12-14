@@ -23,7 +23,7 @@
 <body>
   <main>
     <h1>Bunny orqali video yuklash</h1>
-    <p>Video Bunny Stream’ga to‘g‘ridan-to‘g‘ri yuklanadi. Yuklash davomida sahifani yopmang.</p>
+    <p>Video Bunny Stream va Cloudflare R2’ga bevosita yuklanadi. Yuklash davomida sahifani yopmang.</p>
     <label for="videoTitle">Video nomi</label>
     <input id="videoTitle" type="text" maxlength="255" placeholder="Video nomini kiriting" required>
     <label for="videoFile">Video fayl</label>
@@ -35,7 +35,12 @@
     <p><a href="{{ url_for('admin') }}">Admin panelga qaytish</a></p>
   </main>
   <script type="module">
-    import { Upload } from "https://esm.sh/tus-js-client@4";
+    import {
+      prepareR2VideoUpload,
+      registerR2VideoUpload,
+      uploadVideoToBunny,
+      uploadVideoToR2
+    } from "{{ url_for('static', filename='js/video-upload.js') }}";
 
     const fileInput = document.getElementById("videoFile");
     const titleInput = document.getElementById("videoTitle");
@@ -60,53 +65,38 @@
       progress.textContent = "0%";
 
       try {
-        const response = await fetch("/admin/create-video-upload", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({title})
-        });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || "Video yaratishda xatolik!");
-        }
+        status.textContent = "R2’da joy tayyorlanmoqda...";
+        const r2Authorization = await prepareR2VideoUpload(file);
 
-        status.textContent = "Video yuklanmoqda...";
-        const upload = new Upload(file, {
-          endpoint: "https://video.bunnycdn.com/tusupload",
-          headers: {
-            AuthorizationSignature: data.signature,
-            AuthorizationExpire: String(data.expirationTime),
-            LibraryId: String(data.libraryId),
-            VideoId: data.videoId
-          },
-          metadata: {
-            filetype: file.type || "video/mp4",
-            title
-          },
-          retryDelays: [0, 3000, 5000, 10000, 20000],
-          onProgress(bytesUploaded, bytesTotal) {
-            const percent = Math.round(bytesUploaded / bytesTotal * 100);
-            progress.textContent = `${percent}%`;
-            progressBar.value = percent;
-          },
-          onSuccess() {
-            status.classList.remove("error");
-            status.textContent = "Video Bunny’ga yuklandi: ";
-            const link = document.createElement("a");
-            link.href = data.embedUrl;
-            link.target = "_blank";
-            link.rel = "noopener noreferrer";
-            link.textContent = "videoni ko‘rish";
-            status.append(link);
-            uploadButton.disabled = false;
-          },
-          onError(error) {
-            status.textContent = `Yuklashda xato: ${error.message}`;
-            status.classList.add("error");
-            uploadButton.disabled = false;
-          }
+        status.textContent = "Video Bunny’ga yuklanmoqda...";
+        const bunnyEmbedUrl = await uploadVideoToBunny(file, title, percent => {
+          progress.textContent = `Bunny: ${percent}%`;
+          progressBar.value = percent;
         });
-        upload.start();
+
+        status.textContent = "Bunny tayyor. R2 nusxasi yuklanmoqda...";
+        const r2Upload = await uploadVideoToR2(file, r2Authorization, percent => {
+          progress.textContent = `R2: ${percent}%`;
+          progressBar.value = percent;
+        });
+        const r2 = await registerR2VideoUpload(r2Upload.uploadToken);
+
+        status.classList.remove("error");
+        status.textContent = "Video Bunny va R2’ga yuklandi: ";
+        const bunnyLink = document.createElement("a");
+        bunnyLink.href = bunnyEmbedUrl;
+        bunnyLink.target = "_blank";
+        bunnyLink.rel = "noopener noreferrer";
+        bunnyLink.textContent = "Bunny player";
+        const r2Link = document.createElement("a");
+        r2Link.href = r2.publicUrl;
+        r2Link.target = "_blank";
+        r2Link.rel = "noopener noreferrer";
+        r2Link.textContent = "R2 nusxasi";
+        status.append(bunnyLink, document.createTextNode(" · "), r2Link);
+        progressBar.value = 100;
+        progress.textContent = "100%";
+        uploadButton.disabled = false;
       } catch (error) {
         status.textContent = error.message || "Video yaratishda xatolik!";
         status.classList.add("error");

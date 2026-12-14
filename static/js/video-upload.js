@@ -1,0 +1,136 @@
+const bunnyUploads = new WeakMap()
+const r2Authorizations = new WeakMap()
+const r2Uploads = new WeakMap()
+
+async function readJsonResponse(response, provider) {
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(data.error || `${provider} xatosi (HTTP ${response.status}).`)
+  }
+  return data
+}
+
+export async function prepareR2VideoUpload(file) {
+  const cached = r2Authorizations.get(file)
+  if (cached && cached.expirationTime * 1000 > Date.now() + 60_000) {
+    return cached
+  }
+
+  let response
+  try {
+    response = await fetch('/admin/create-r2-video-upload', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({filename: file.name, size: file.size})
+    })
+  } catch (error) {
+    throw new Error(`R2 yuklash ruxsatini olib bo‘lmadi: ${error.message}`)
+  }
+  const authorization = await readJsonResponse(response, 'R2')
+  r2Authorizations.set(file, authorization)
+  return authorization
+}
+
+export async function uploadVideoToBunny(file, title, onProgress) {
+  const cached = bunnyUploads.get(file)
+  if (cached?.title === title) {
+    onProgress(100)
+    return cached.embedUrl
+  }
+
+  let response
+  try {
+    response = await fetch('/admin/create-video-upload', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({title})
+    })
+  } catch (error) {
+    throw new Error(`Bunny upload ruxsatini olib bo‘lmadi: ${error.message}`)
+  }
+  const data = await readJsonResponse(response, 'Bunny')
+  const {Upload} = await import('https://esm.sh/tus-js-client@4')
+  return new Promise((resolve, reject) => {
+    const upload = new Upload(file, {
+      endpoint: 'https://video.bunnycdn.com/tusupload',
+      headers: {
+        AuthorizationSignature: data.signature,
+        AuthorizationExpire: String(data.expirationTime),
+        LibraryId: String(data.libraryId),
+        VideoId: data.videoId
+      },
+      metadata: {
+        filetype: file.type || 'video/mp4',
+        title
+      },
+      retryDelays: [0, 3000, 5000, 10000, 20000],
+      onProgress(bytesUploaded, bytesTotal) {
+        onProgress(Math.round(bytesUploaded / bytesTotal * 100))
+      },
+      onSuccess() {
+        bunnyUploads.set(file, {title, embedUrl: data.embedUrl})
+        resolve(data.embedUrl)
+      },
+      onError(error) {
+        reject(new Error(`Bunny’ga video yuklanmadi: ${error.message}`))
+      }
+    })
+    upload.start()
+  })
+}
+
+export function uploadVideoToR2(file, authorization, onProgress) {
+  const cached = r2Uploads.get(file)
+  if (cached && cached.expirationTime * 1000 > Date.now() + 60_000) {
+    onProgress(100)
+    return Promise.resolve(cached)
+  }
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', authorization.uploadUrl)
+    xhr.setRequestHeader('Content-Type', authorization.contentType)
+    xhr.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
+      }
+    })
+    xhr.addEventListener('load', () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const code = xhr.responseText.match(/<Code>([^<]+)<\/Code>/i)?.[1]
+        const message = xhr.responseText.match(/<Message>([^<]+)<\/Message>/i)?.[1]
+        const detail = [code, message].filter(Boolean).join(': ')
+        reject(new Error(`R2 faylni qabul qilmadi (HTTP ${xhr.status})${detail ? `: ${detail}` : '.'}`))
+        return
+      }
+      const upload = {
+        uploadToken: authorization.uploadToken,
+        publicUrl: authorization.publicUrl,
+        expirationTime: authorization.expirationTime
+      }
+      r2Uploads.set(file, upload)
+      resolve(upload)
+    })
+    xhr.addEventListener('error', () => {
+      reject(new Error(
+        'R2’ga ulanish muvaffaqiyatsiz. Internet yoki R2 bucket CORS ruxsatlarini (sayt domeni, PUT, Content-Type) tekshiring.'
+      ))
+    })
+    xhr.addEventListener('abort', () => reject(new Error('R2 yuklash bekor qilindi.')))
+    xhr.send(file)
+  })
+}
+
+export async function registerR2VideoUpload(uploadToken) {
+  let response
+  try {
+    response = await fetch('/admin/register-r2-video-upload', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({uploadToken})
+    })
+  } catch (error) {
+    throw new Error(`R2 fayl manzilini saqlab bo‘lmadi: ${error.message}`)
+  }
+  return readJsonResponse(response, 'R2')
+}

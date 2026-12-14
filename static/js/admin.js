@@ -81,46 +81,6 @@ function postAdminFormWithProgress(url, data, onProgress) {
   })
 }
 
-async function uploadVideoToBunny(file, title, onProgress) {
-  const response = await fetch('/admin/create-video-upload', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({title})
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) {
-    throw new Error(data.error || `Bunny’da video yaratilmadi (HTTP ${response.status}).`)
-  }
-
-  const {Upload} = await import('https://esm.sh/tus-js-client@4')
-  return new Promise((resolve, reject) => {
-    const upload = new Upload(file, {
-      endpoint: 'https://video.bunnycdn.com/tusupload',
-      headers: {
-        AuthorizationSignature: data.signature,
-        AuthorizationExpire: String(data.expirationTime),
-        LibraryId: String(data.libraryId),
-        VideoId: data.videoId
-      },
-      metadata: {
-        filetype: file.type || 'video/mp4',
-        title
-      },
-      retryDelays: [0, 3000, 5000, 10000, 20000],
-      onProgress(bytesUploaded, bytesTotal) {
-        onProgress(Math.round(bytesUploaded / bytesTotal * 100))
-      },
-      onSuccess() {
-        resolve(data.embedUrl)
-      },
-      onError(error) {
-        reject(new Error(`Bunny’ga video yuklanmadi: ${error.message}`))
-      }
-    })
-    upload.start()
-  })
-}
-
 function readAdminXhrJsonResponse(xhr) {
   const contentType = xhr.getResponseHeader('content-type') || ''
   if (!contentType.includes('application/json')) {
@@ -503,7 +463,11 @@ contentForm?.addEventListener('submit', async event => {
   )
   try {
     if (videoFile) {
+      const {prepareR2VideoUpload, uploadVideoToBunny, uploadVideoToR2} =
+        await import('/static/js/video-upload.js')
       const videoTitle = String(data.get('title') || '').trim()
+      updateUploadStatus(status, progress, 'R2’da joy tayyorlanmoqda...', 'loading', 0)
+      const r2Authorization = await prepareR2VideoUpload(videoFile)
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
       const bunnyEmbedUrl = await uploadVideoToBunny(videoFile, videoTitle, percent => {
         updateUploadStatus(
@@ -514,9 +478,20 @@ contentForm?.addEventListener('submit', async event => {
           percent
         )
       })
+      updateUploadStatus(status, progress, 'Bunny tayyor. R2 nusxasi yuklanmoqda: 0%', 'loading', 0)
+      const r2Upload = await uploadVideoToR2(videoFile, r2Authorization, percent => {
+        updateUploadStatus(
+          status,
+          progress,
+          `R2 nusxasi yuklanmoqda: ${percent}%`,
+          'loading',
+          percent
+        )
+      })
       data.set('video_url', bunnyEmbedUrl)
+      data.set('backup_video_token', r2Upload.uploadToken)
       data.delete('video_file')
-      updateUploadStatus(status, progress, 'Video Bunny’ga yuklandi. Ma’lumotlar saqlanmoqda...', 'loading', 100)
+      updateUploadStatus(status, progress, 'Bunny va R2 nusxalari yuklandi. Ma’lumotlar saqlanmoqda...', 'loading', 100)
     }
     const xhr = await postAdminFormWithProgress('/admin/content', data, percent => {
       updateUploadStatus(
@@ -530,7 +505,12 @@ contentForm?.addEventListener('submit', async event => {
       )
     })
     const result = readAdminXhrJsonResponse(xhr)
-    updateUploadStatus(status, progress, 'Kontent muvaffaqiyatli saqlandi.', 'success')
+    updateUploadStatus(
+      status,
+      progress,
+      videoFile ? 'Video Bunny va R2’ga saqlandi.' : 'Kontent muvaffaqiyatli saqlandi.',
+      'success'
+    )
     if (isNewContent && result.id) {
       sessionStorage.setItem(lastCreatedContentKey, JSON.stringify({
         id: result.id,
@@ -897,7 +877,11 @@ episodeForm?.addEventListener('submit', async event => {
   )
   try {
     if (videoFile) {
+      const {prepareR2VideoUpload, uploadVideoToBunny, uploadVideoToR2} =
+        await import('/static/js/video-upload.js')
       const videoTitle = String(data.get('title') || '').trim()
+      updateUploadStatus(status, progress, 'R2’da joy tayyorlanmoqda...', 'loading', 0)
+      const r2Authorization = await prepareR2VideoUpload(videoFile)
       updateUploadStatus(status, progress, 'Video Bunny’ga yuklanmoqda: 0%', 'loading', 0)
       const bunnyEmbedUrl = await uploadVideoToBunny(videoFile, videoTitle, percent => {
         updateUploadStatus(
@@ -908,9 +892,20 @@ episodeForm?.addEventListener('submit', async event => {
           percent
         )
       })
+      updateUploadStatus(status, progress, 'Bunny tayyor. R2 nusxasi yuklanmoqda: 0%', 'loading', 0)
+      const r2Upload = await uploadVideoToR2(videoFile, r2Authorization, percent => {
+        updateUploadStatus(
+          status,
+          progress,
+          `R2 nusxasi yuklanmoqda: ${percent}%`,
+          'loading',
+          percent
+        )
+      })
       data.set('video_url', bunnyEmbedUrl)
+      data.set('backup_video_token', r2Upload.uploadToken)
       data.delete('video_file')
-      updateUploadStatus(status, progress, 'Video Bunny’ga yuklandi. Qism ma’lumotlari saqlanmoqda...', 'loading', 100)
+      updateUploadStatus(status, progress, 'Bunny va R2 nusxalari yuklandi. Qism ma’lumotlari saqlanmoqda...', 'loading', 100)
     }
     const xhr = await postAdminFormWithProgress('/admin/episode', data, percent => {
       updateUploadStatus(
@@ -924,7 +919,12 @@ episodeForm?.addEventListener('submit', async event => {
       )
     })
     const result = readAdminXhrJsonResponse(xhr)
-    updateUploadStatus(status, progress, 'Qism muvaffaqiyatli saqlandi.', 'success')
+    updateUploadStatus(
+      status,
+      progress,
+      videoFile ? 'Qism videosi Bunny va R2’ga saqlandi.' : 'Qism muvaffaqiyatli saqlandi.',
+      'success'
+    )
     const selectedContent = episodeContentSelect.selectedOptions[0]
     if (selectedContent?.value) {
       sessionStorage.setItem(lastCreatedContentKey, JSON.stringify({
