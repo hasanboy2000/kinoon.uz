@@ -1,6 +1,7 @@
 const bunnyUploads = new WeakMap()
 const r2Authorizations = new WeakMap()
 const r2Uploads = new WeakMap()
+let tusClientPromise
 
 async function readJsonResponse(response, provider) {
   const data = await response.json().catch(() => ({}))
@@ -8,6 +9,31 @@ async function readJsonResponse(response, provider) {
     throw new Error(data.error || `${provider} xatosi (HTTP ${response.status}).`)
   }
   return data
+}
+
+function loadTusClient() {
+  if (window.tus?.Upload) {
+    return Promise.resolve(window.tus)
+  }
+  if (!tusClientPromise) {
+    tusClientPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script')
+      script.src = 'https://cdn.jsdelivr.net/npm/tus-js-client@4/dist/tus.min.js'
+      script.onload = () => {
+        if (window.tus?.Upload) {
+          resolve(window.tus)
+        } else {
+          reject(new Error('TUS yuklash kutubxonasi brauzerda ishga tushmadi.'))
+        }
+      }
+      script.onerror = () => reject(new Error('TUS yuklash kutubxonasini yuklab bo‘lmadi.'))
+      document.head.append(script)
+    }).catch(error => {
+      tusClientPromise = undefined
+      throw error
+    })
+  }
+  return tusClientPromise
 }
 
 export async function prepareR2VideoUpload(file) {
@@ -38,6 +64,7 @@ export async function uploadVideoToBunny(file, title, onProgress) {
     return cached.embedUrl
   }
 
+  const {Upload} = await loadTusClient()
   let response
   try {
     response = await fetch('/admin/create-video-upload', {
@@ -49,7 +76,6 @@ export async function uploadVideoToBunny(file, title, onProgress) {
     throw new Error(`Bunny upload ruxsatini olib bo‘lmadi: ${error.message}`)
   }
   const data = await readJsonResponse(response, 'Bunny')
-  const {Upload} = await import('https://esm.sh/tus-js-client@4')
   return new Promise((resolve, reject) => {
     const upload = new Upload(file, {
       endpoint: 'https://video.bunnycdn.com/tusupload',
