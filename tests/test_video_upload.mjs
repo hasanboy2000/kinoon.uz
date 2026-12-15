@@ -260,6 +260,48 @@ test('uses R2 immediately when direct playback is preferred', async () => {
   ])
 })
 
+test('retries an R2 upload after a network error', async () => {
+  let attempts = 0
+  globalThis.window = {}
+  globalThis.XMLHttpRequest = class {
+    constructor() {
+      attempts += 1
+      this.listeners = {}
+      this.upload = {addEventListener() {}}
+      this.status = attempts === 1 ? 0 : 200
+      this.responseText = ''
+    }
+    open() {}
+    setRequestHeader() {}
+    addEventListener(name, callback) {
+      this.listeners[name] = callback
+    }
+    abort() {}
+    send() {
+      if (attempts === 1) {
+        this.listeners.error()
+      } else {
+        this.listeners.load()
+      }
+    }
+  }
+
+  const result = await uploader.uploadVideoToR2(
+    {name: 'retry.mp4'},
+    {
+      uploadUrl: 'https://r2.example/upload',
+      contentType: 'video/mp4',
+      uploadToken: 'token',
+      publicUrl: 'https://media.example.com/retry.mp4',
+      expirationTime: Date.now() / 1000 + 600
+    },
+    () => {}
+  )
+
+  assert.equal(attempts, 2)
+  assert.equal(result.publicUrl, 'https://media.example.com/retry.mp4')
+})
+
 test('does not publish an unprocessed Bunny embed when preferred R2 upload fails', async () => {
   const requests = []
   globalThis.fetch = async url => {

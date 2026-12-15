@@ -172,23 +172,37 @@ export async function uploadVideoToBunny(
   })
 }
 
-export function uploadVideoToR2(file, authorization, onProgress) {
+export async function uploadVideoToR2(file, authorization, onProgress) {
   const cached = r2Uploads.get(file)
   if (cached && cached.expirationTime * 1000 > Date.now() + 60_000) {
     onProgress(100)
     return Promise.resolve(cached)
   }
 
-  return new Promise((resolve, reject) => {
+  const uploadOnce = () => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
+    let stallTimer
+    let lastLoaded = 0
+    let maxTimeout
+
+    const clearTimers = () => {
+      if (stallTimer) clearInterval(stallTimer)
+      if (maxTimeout) clearTimeout(maxTimeout)
+    }
+
     xhr.open('PUT', authorization.uploadUrl)
     xhr.setRequestHeader('Content-Type', authorization.contentType)
+    if ('timeout' in xhr) {
+      xhr.timeout = 30 * 60 * 1000
+    }
     xhr.upload.addEventListener('progress', event => {
       if (event.lengthComputable) {
+        lastLoaded = event.loaded
         onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
       }
     })
     xhr.addEventListener('load', () => {
+      clearTimers()
       if (xhr.status < 200 || xhr.status >= 300) {
         const code = xhr.responseText.match(/<Code>([^<]+)<\/Code>/i)?.[1]
         const message = xhr.responseText.match(/<Message>([^<]+)<\/Message>/i)?.[1]
@@ -205,13 +219,53 @@ export function uploadVideoToR2(file, authorization, onProgress) {
       resolve(upload)
     })
     xhr.addEventListener('error', () => {
+      clearTimers()
       reject(new Error(
         'R2’ga ulanish muvaffaqiyatsiz. Internet yoki R2 bucket CORS ruxsatlarini (sayt domeni, PUT, Content-Type) tekshiring.'
       ))
     })
-    xhr.addEventListener('abort', () => reject(new Error('R2 yuklash bekor qilindi.')))
+    xhr.addEventListener('timeout', () => {
+      clearTimers()
+      xhr.abort()
+      reject(new Error('R2 yuklashi vaqti tugadi. Internet aloqasi va fayl hajmini tekshirib, qayta urinib ko‘ring.'))
+    })
+    xhr.addEventListener('abort', () => {
+      clearTimers()
+      reject(new Error('R2 yuklash bekor qilindi.'))
+    })
+
+    let stallLoaded = 0
+    stallTimer = setInterval(() => {
+      if (lastLoaded === stallLoaded) {
+        clearTimers()
+        xhr.abort()
+        reject(new Error('R2 yuklash tarmoqda 2 daqiqa harakatsiz qoldi. Qayta urinilmoqda.'))
+        return
+      }
+      stallLoaded = lastLoaded
+    }, 120_000)
+    maxTimeout = setTimeout(() => {
+      clearTimers()
+      xhr.abort()
+      reject(new Error('R2 yuklash 30 daqiqadan ortiq davom etdi.'))
+    }, 30 * 60 * 1000)
+
     xhr.send(file)
   })
+
+  let lastError
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await uploadOnce()
+    } catch (error) {
+      lastError = error
+      if (attempt < 3) {
+        onProgress(0)
+        await new Promise(resolve => setTimeout(resolve, attempt * 1500))
+      }
+    }
+  }
+  throw lastError
 }
 
 export async function registerR2VideoUpload(uploadToken) {
