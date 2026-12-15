@@ -20,7 +20,7 @@ const mobileNavToggle = document.getElementById('mobileNavToggle')
 const mobileNavClose = document.getElementById('mobileNavClose')
 const mobileNavBackdrop = document.getElementById('mobileNavBackdrop')
 const mobileMoreButton = document.getElementById('mobileMoreButton')
-const adminSessionRefreshIntervalMs = 60 * 1000
+const adminSessionRefreshIntervalMs = 5 * 60 * 1000
 
 async function refreshAdminSession() {
   try {
@@ -80,7 +80,7 @@ if (typeof EventSource === 'function') {
 }
 
 checkAdminCatalogConnection()
-setInterval(checkAdminCatalogConnection, 15_000)
+setInterval(checkAdminCatalogConnection, 60_000)
 
 function setMobileNavigationOpen(isOpen) {
   adminSidebar.classList.toggle('mobile-nav-open', isOpen)
@@ -670,7 +670,7 @@ contentForm?.addEventListener('submit', async event => {
         type: data.get('type')
       }))
     }
-    await new Promise(resolve => setTimeout(resolve, 500))
+    await Promise.resolve()
     reloadCurrentAdminPanel()
   } catch (error) {
     const saveError = error.message || "Kontentni saqlab bo'lmadi."

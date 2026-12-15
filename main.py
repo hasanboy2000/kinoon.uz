@@ -211,16 +211,25 @@ def save_settings(settings):
 
 
 def get_catalog_revision():
+    global _catalog_revision_cache
+    if _catalog_revision_cache is not None:
+        return _catalog_revision_cache
     settings = get_settings()
     try:
-        return int(settings.get("catalog_revision", 0))
+        _catalog_revision_cache = int(settings.get("catalog_revision", 0))
     except (TypeError, ValueError):
-        return 0
+        _catalog_revision_cache = 0
+    return _catalog_revision_cache
+
+
+_catalog_revision_cache = None
 
 
 def bump_catalog_revision():
+    global _catalog_revision_cache
     settings = get_settings()
-    settings["catalog_revision"] = get_catalog_revision() + 1
+    _catalog_revision_cache = get_catalog_revision() + 1
+    settings["catalog_revision"] = _catalog_revision_cache
     save_settings(settings)
 
 
@@ -237,7 +246,7 @@ def catalog_events():
         last_revision = get_catalog_revision()
         yield f"data: {json.dumps({'revision': last_revision})}\n\n"
         while True:
-            time.sleep(3)
+            time.sleep(10)
             revision = get_catalog_revision()
             if revision != last_revision:
                 last_revision = revision
@@ -1686,6 +1695,12 @@ def _cached_home(revision, authenticated, auth_error):
 def admin():
     if not session.get("admin_authenticated"):
         return render_template("admin_login.html")
+    return _cached_admin(get_catalog_revision())
+
+
+@lru_cache(maxsize=4)
+def _cached_admin(revision):
+    del revision
     settings = get_settings()
     with get_db() as db:
         content = [dict(row) for row in db.execute(

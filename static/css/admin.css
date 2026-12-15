@@ -808,6 +808,14 @@ body{background:radial-gradient(ellipse at 82% -15%,rgba(124,58,237,.14),transpa
   .sidebar,.mobile-bottom-nav .nav-icon,.upload-submit-button{transition:none!important}
 }
 
+.stats-animate article,.analytics-grid>.panel,.weekly-chart-panel,
+.admin-panel.active table tbody tr{animation:none!important}
+.admin-panel.active table tbody tr:nth-child(2n),
+.admin-panel.active table tbody tr:nth-child(3n){animation-delay:0!important}
+.content-modal-backdrop,.delete-confirm-backdrop{backdrop-filter:none!important}
+.panel{box-shadow:none!important}
+.content-modal,.delete-confirm-dialog{box-shadow:0 12px 36px rgba(0,0,0,.42)!important}
+
 @media(max-width:700px){
   .admin-header{height:64px}
   .admin-header h1{font-size:14px}
