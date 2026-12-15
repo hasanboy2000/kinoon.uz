@@ -153,6 +153,8 @@ def prevent_dynamic_page_caching(response):
         response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+    elif request.path.startswith("/static/js/") or request.path.startswith("/static/css/"):
+        response.headers["Cache-Control"] = "public, max-age=86400"
     return response
 
 
@@ -1534,6 +1536,13 @@ def sitemap():
 
 @app.get("/")
 def home():
+    authenticated = session.get("authenticated", False)
+    auth_error = session.pop("auth_error", "")
+    return _cached_home(get_catalog_revision(), authenticated, auth_error)
+
+
+@lru_cache(maxsize=16)
+def _cached_home(revision, authenticated, auth_error):
     settings = get_settings()
     now = datetime.utcnow()
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
@@ -1652,9 +1661,9 @@ def home():
     )
     return render_template(
         "index.html",
-        authenticated=session.get("authenticated", False),
+        authenticated=authenticated,
         telegram_link=settings.get("telegram_link", ""),
-        auth_error=session.pop("auth_error", ""),
+        auth_error=auth_error,
         homepage_media=homepage_media,
         carousel_interval=settings.get("carousel_interval_seconds", 2),
         catalog=movies,
@@ -2263,6 +2272,7 @@ def admin_settings():
         except (TypeError, ValueError):
             settings["carousel_interval_seconds"] = 2
     save_settings(settings)
+    bump_catalog_revision()
     with get_db() as db:
         premium_fields = {
             "1month": ("premium_1month_name", "premium_1month_days", "premium_1month_price"),
@@ -2331,6 +2341,7 @@ def admin_footer_settings():
     settings["social_links"] = social_links
     settings["contact_email"] = contact_email
     save_settings(settings)
+    bump_catalog_revision()
     return jsonify({"ok": True})
 
 
@@ -3434,6 +3445,7 @@ def admin_short_save():
         """, (
             short_id, content_id, start_seconds, end_seconds, datetime.utcnow().isoformat(),
         ))
+    bump_catalog_revision()
     return jsonify({"ok": True, "id": short_id})
 
 
@@ -3446,6 +3458,7 @@ def admin_short_delete():
         deleted = db.execute("DELETE FROM shorts WHERE id=?", (str(data.get("id", "")),)).rowcount
     if not deleted:
         return jsonify({"ok": False, "error": "Shorts topilmadi"}), 404
+    bump_catalog_revision()
     return jsonify({"ok": True})
 
 
