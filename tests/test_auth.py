@@ -618,6 +618,17 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.get_json()["error"], "Admin sifatida tizimga kiring")
 
+    def test_catalog_version_is_available_and_increments_after_update(self):
+        initial = self.client.get("/api/catalog-version")
+        self.assertEqual(initial.status_code, 200)
+        initial_revision = initial.get_json()["revision"]
+
+        zenvio.bump_catalog_revision()
+
+        updated = self.client.get("/api/catalog-version")
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.get_json()["revision"], initial_revision + 1)
+
     def test_bunny_video_upload_creation_returns_tus_signature(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

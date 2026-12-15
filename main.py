@@ -208,6 +208,46 @@ def save_settings(settings):
     SETTINGS_FILE.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def get_catalog_revision():
+    settings = get_settings()
+    try:
+        return int(settings.get("catalog_revision", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def bump_catalog_revision():
+    settings = get_settings()
+    settings["catalog_revision"] = get_catalog_revision() + 1
+    save_settings(settings)
+
+
+@app.get("/api/catalog-version")
+def catalog_version():
+    response = jsonify({"ok": True, "revision": get_catalog_revision()})
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+@app.get("/api/catalog-events")
+def catalog_events():
+    def stream():
+        last_revision = get_catalog_revision()
+        yield f"data: {json.dumps({'revision': last_revision})}\n\n"
+        while True:
+            time.sleep(3)
+            revision = get_catalog_revision()
+            if revision != last_revision:
+                last_revision = revision
+                yield f"event: catalog-changed\ndata: {json.dumps({'revision': revision})}\n\n"
+            else:
+                yield ": heartbeat\n\n"
+
+    response = Response(stream(), mimetype="text/event-stream")
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["X-Accel-Buffering"] = "no"
+    return response
+
 def parse_social_links(value):
     links = []
     for line in str(value or "").splitlines():
@@ -2945,6 +2985,7 @@ def admin_content_save():
             "ok": False,
             "error": f"Ma’lumotlar bazasiga saqlashda xato: {describe_r2_error(error)}",
         }), 500
+    bump_catalog_revision()
     return jsonify({"ok": True, "id": content_id})
 
 
@@ -2980,6 +3021,7 @@ def admin_premium_content_save():
             db.execute("UPDATE content SET premium=0 WHERE id=?", (content_id,))
         for content_id in content_ids:
             db.execute("UPDATE content SET premium=1 WHERE id=?", (content_id,))
+    bump_catalog_revision()
     return jsonify({"ok": True, "count": len(content_ids)})
 
 
@@ -3184,6 +3226,7 @@ def admin_content_delete():
         deleted = db.execute("DELETE FROM content WHERE id=?", (content_id,))
     if deleted.rowcount == 0:
         return jsonify({"ok": False, "error": "Kontent topilmadi"}), 404
+    bump_catalog_revision()
     return jsonify({"ok": True})
 
 
@@ -3268,6 +3311,7 @@ def admin_catalog_import():
     settings["catalog_import_version"] = 1
     settings["catalog_import_counts"] = imported
     save_settings(settings)
+    bump_catalog_revision()
     return jsonify({"ok": True, "imported": imported})
 
 
@@ -3338,6 +3382,7 @@ def admin_episode_save():
             "ok": False,
             "error": f"Qism ma’lumotlarini bazaga saqlashda xato: {describe_r2_error(error)}",
         }), 500
+    bump_catalog_revision()
     return jsonify({"ok": True, "id": episode_id})
 
 
@@ -3353,6 +3398,7 @@ def admin_episode_delete():
         deleted = db.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
     if deleted.rowcount == 0:
         return jsonify({"ok": False, "error": "Qism topilmadi"}), 404
+    bump_catalog_revision()
     return jsonify({"ok": True})
 
 

@@ -5114,3 +5114,50 @@ document.getElementById('detailCommentForm')?.addEventListener('submit', async e
     alert(data.error)
   }
 })
+
+let catalogRevision = null
+let catalogReloadTimer = null
+
+function reloadForCatalogUpdate(revision) {
+  if (catalogRevision === null) {
+    catalogRevision = revision
+    return
+  }
+  if (revision === catalogRevision) return
+  catalogRevision = revision
+  if (catalogReloadTimer) return
+  catalogReloadTimer = window.setTimeout(() => {
+    location.reload()
+  }, 400)
+}
+
+async function checkCatalogRevision() {
+  try {
+    const response = await fetch('/api/catalog-version', {
+      cache: 'no-store',
+      credentials: 'same-origin'
+    })
+    if (!response.ok) return
+    const data = await response.json()
+    if (Number.isInteger(data.revision)) reloadForCatalogUpdate(data.revision)
+  } catch (_) {}
+}
+
+if (typeof EventSource === 'function') {
+  const catalogEvents = new EventSource('/api/catalog-events')
+  catalogEvents.addEventListener('catalog-changed', event => {
+    try {
+      const data = JSON.parse(event.data)
+      reloadForCatalogUpdate(Number(data.revision))
+    } catch (_) {}
+  })
+  catalogEvents.onmessage = event => {
+    try {
+      const data = JSON.parse(event.data)
+      reloadForCatalogUpdate(Number(data.revision))
+    } catch (_) {}
+  }
+}
+
+checkCatalogRevision()
+window.setInterval(checkCatalogRevision, 15_000)

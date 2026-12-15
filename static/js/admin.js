@@ -39,6 +39,49 @@ async function refreshAdminSession() {
 refreshAdminSession()
 setInterval(refreshAdminSession, adminSessionRefreshIntervalMs)
 
+let adminCatalogRevision = null
+
+async function checkAdminCatalogConnection() {
+  try {
+    const response = await fetch('/api/catalog-version', {
+      cache: 'no-store',
+      credentials: 'same-origin'
+    })
+    if (!response.ok) return
+    const data = await response.json()
+    const revision = Number(data.revision)
+    if (!Number.isInteger(revision)) return
+    if (adminCatalogRevision === null) {
+      adminCatalogRevision = revision
+    } else if (revision !== adminCatalogRevision) {
+      adminCatalogRevision = revision
+      document.body.dataset.serverConnected = 'true'
+    }
+  } catch (_) {
+    document.body.dataset.serverConnected = 'false'
+  }
+}
+
+if (typeof EventSource === 'function') {
+  const adminCatalogEvents = new EventSource('/api/catalog-events')
+  adminCatalogEvents.onopen = () => {
+    document.body.dataset.serverConnected = 'true'
+  }
+  adminCatalogEvents.onerror = () => {
+    document.body.dataset.serverConnected = 'false'
+  }
+  adminCatalogEvents.addEventListener('catalog-changed', event => {
+    try {
+      const data = JSON.parse(event.data)
+      adminCatalogRevision = Number(data.revision)
+      document.body.dataset.serverConnected = 'true'
+    } catch (_) {}
+  })
+}
+
+checkAdminCatalogConnection()
+setInterval(checkAdminCatalogConnection, 15_000)
+
 function setMobileNavigationOpen(isOpen) {
   adminSidebar.classList.toggle('mobile-nav-open', isOpen)
   document.body.classList.toggle('mobile-nav-open', isOpen)
@@ -965,6 +1008,88 @@ document.querySelectorAll('.episode-edit').forEach(button => {
   })
 })
 document.getElementById('closeEpisodeModal')?.addEventListener('click', () => episodeModal.hidden = true)
+
+function addSavedEpisodeRow(episode) {
+  const panelId = {
+    serial: 'serial-episodes-panel',
+    movie: 'movie-episodes-panel',
+    anime: 'anime-panel'
+  }[episode.contentType]
+  const panel = panelId ? document.getElementById(panelId) : null
+  if (!panel) return
+
+  const tbody = panel.querySelector('.episode-panel tbody')
+  if (!tbody) return
+  const emptyRows = tbody.querySelectorAll('.episode-list-empty, .episode-filter-empty')
+
+  let heading = [...tbody.querySelectorAll('[data-episode-group]')]
+    .find(row => row.dataset.contentId === episode.contentId)
+  if (!heading) {
+    heading = document.createElement('tr')
+    heading.className = 'episode-group-heading'
+    heading.dataset.episodeGroup = ''
+    heading.dataset.contentId = episode.contentId
+    const title = [...episodeContentSelect.options].find(option => option.value === episode.contentId)?.textContent || 'Kontent'
+    heading.innerHTML = '<td colspan="5"><span></span><button type="button" class="episode-group-add open-episode"></button></td>'
+    heading.querySelector('span').textContent = title
+    const addButton = heading.querySelector('button')
+    addButton.dataset.type = episode.contentType
+    addButton.dataset.contentId = episode.contentId
+    addButton.textContent = `＋ Shu ${episode.contentType === 'anime' ? 'animega' : episode.contentType === 'serial' ? 'serialga' : 'kinoga'} qism`
+    addButton.addEventListener('click', () => {
+      episodeForm.reset()
+      filterEpisodeContentOptions(episode.contentType)
+      episodeContentSelect.value = episode.contentId
+      document.getElementById('episodeModalTitle').textContent =
+        `${episode.contentType === 'anime' ? 'Anime' : episode.contentType === 'serial' ? 'Serial' : 'Kino'} qismi qo‘shish`
+      episodeModal.hidden = false
+    })
+    tbody.insertBefore(heading, emptyRows[0] || tbody.firstChild)
+  }
+
+  emptyRows.forEach(row => row.remove())
+  const row = document.createElement('tr')
+  row.dataset.episodeRow = ''
+  row.dataset.episodeId = episode.id
+  row.dataset.contentId = episode.contentId
+  row.dataset.contentType = episode.contentType
+  row.dataset.title = episode.title
+  row.dataset.season = String(episode.season)
+  row.dataset.episodeNumber = String(episode.episodeNumber)
+  row.dataset.video = episode.videoUrl
+  row.dataset.sort = String(episode.sortOrder)
+  row.innerHTML = '<td></td><td></td><td></td><td></td><td><button type="button" class="episode-edit">✎</button> <button type="button" class="episode-delete">⊗</button></td>'
+  row.children[1].textContent = String(episode.season)
+  row.children[2].textContent = String(episode.episodeNumber)
+  row.children[3].textContent = episode.title
+  const editButton = row.querySelector('.episode-edit')
+  const deleteButton = row.querySelector('.episode-delete')
+  editButton.dataset.id = episode.id
+  editButton.setAttribute('aria-label', `${episode.title} qismini tahrirlash`)
+  deleteButton.dataset.id = episode.id
+  deleteButton.setAttribute('aria-label', `${episode.title} qismini o‘chirish`)
+  heading.after(row)
+
+  row.querySelector('.episode-delete')?.addEventListener('click', event => {
+    showDeleteConfirmation(event.currentTarget, 'episode')
+  })
+  row.querySelector('.episode-edit')?.addEventListener('click', event => {
+    const editRow = event.currentTarget.closest('[data-episode-row]')
+    episodeForm.reset()
+    filterEpisodeContentOptions(editRow.dataset.contentType)
+    episodeForm.elements.id.value = editRow.dataset.episodeId
+    episodeForm.elements.content_id.value = editRow.dataset.contentId
+    episodeForm.elements.title.value = editRow.dataset.title
+    episodeForm.elements.season.value = editRow.dataset.season || 1
+    episodeForm.elements.episode_number.value = editRow.dataset.episodeNumber || 1
+    episodeForm.elements.video_url.value = editRow.dataset.video || ''
+    episodeForm.elements.sort_order.value = editRow.dataset.sort || 0
+    updateUploadStatus(document.getElementById('episodeSaveStatus'), document.getElementById('episodeUploadProgress'), '', 'idle')
+    episodeModal.hidden = false
+  })
+  filterVideoList()
+}
+
 async function saveEpisodeBatch(files) {
   const status = document.getElementById('episodeSaveStatus')
   const progress = document.getElementById('episodeUploadProgress')
@@ -1049,6 +1174,16 @@ async function saveEpisodeBatch(files) {
       const result = readAdminXhrJsonResponse(xhr)
       if (!result.ok) throw new Error(result.error || 'Qism ma’lumotlari saqlanmadi.')
       completed += 1
+      addSavedEpisodeRow({
+        id: result.id,
+        contentId,
+        contentType,
+        title: entry.title,
+        season: entry.season,
+        episodeNumber: entry.episodeNumber,
+        sortOrder: entry.sortOrder,
+        videoUrl: uploadResult?.videoUrl || ''
+      })
       const providerFallback = uploadFallbackError || uploadResult?.fallbackError
       updateBatchProgress(
         100,
@@ -1061,8 +1196,8 @@ async function saveEpisodeBatch(files) {
       type: episodeContentSelect.selectedOptions[0]?.dataset.type
     }))
     updateUploadStatus(status, progress, `${completed} ta qism muvaffaqiyatli saqlandi.`, 'success')
-    await new Promise(resolve => setTimeout(resolve, 700))
-    reloadCurrentAdminPanel()
+    episodeModal.hidden = true
+    button.disabled = false
   } catch (error) {
     const reason = error.message || 'Yuklash yoki saqlashda xatolik.'
     const partialMessage = completed
@@ -1218,9 +1353,20 @@ episodeForm?.addEventListener('submit', async event => {
         id: selectedContent.value,
         type: selectedContent.dataset.type
       }))
+      addSavedEpisodeRow({
+        id: result.id,
+        contentId: selectedContent.value,
+        contentType: selectedContent.dataset.type,
+        title: String(data.get('title') || '').trim(),
+        season: Number(data.get('season')) || 1,
+        episodeNumber: Number(data.get('episode_number')) || 1,
+        sortOrder: Number(data.get('sort_order')) || 0,
+        videoUrl: videoUploadResult?.videoUrl || ''
+      })
     }
-    await new Promise(resolve => setTimeout(resolve, 500))
-    reloadCurrentAdminPanel()
+    episodeModal.hidden = true
+    episodeForm.reset()
+    button.disabled = false
   } catch (error) {
     const saveError = error.message || 'Qism saqlanmadi.'
     updateUploadStatus(
