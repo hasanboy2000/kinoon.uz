@@ -302,28 +302,44 @@ test('retries an R2 upload after a network error', async () => {
   assert.equal(result.publicUrl, 'https://media.example.com/retry.mp4')
 })
 
-test('does not publish an unprocessed Bunny embed when preferred R2 upload fails', async () => {
+test('starts Bunny only after R2 upload fails', async () => {
   const requests = []
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
   globalThis.fetch = async url => {
     requests.push(url)
     if (url === '/admin/create-r2-video-upload') {
       return jsonResponse(503, {error: 'R2 unavailable'})
     }
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(200, {
+        signature: 'signature',
+        expirationTime: 123,
+        libraryId: 'library',
+        videoId: 'fallback-video',
+        embedUrl: 'https://player.mediadelivery.net/embed/library/fallback-video'
+      })
+    }
+    if (url === '/admin/video-upload-status/fallback-video') {
+      return jsonResponse(200, {status: 4, encodeProgress: 100})
+    }
     throw new Error(`Unexpected request: ${url}`)
   }
 
-  await assert.rejects(
-    uploader.uploadVideoWithFallback(
-      {name: 'episode.mp4', size: 12},
-      'R2 upload failure',
-      () => {},
-      () => {},
-      () => {},
-      () => {},
-      {preferR2: true}
-    ),
-    /R2’ga to‘g‘ridan-to‘g‘ri yuklash muvaffaqiyatsiz/
+  const result = await uploader.uploadVideoWithFallback(
+    {name: 'episode.mp4', size: 12},
+    'R2 then Bunny',
+    () => {},
+    () => {},
+    () => {},
+    () => {},
+    {preferR2: true}
   )
 
-  assert.deepEqual(requests, ['/admin/create-r2-video-upload'])
+  assert.equal(result.provider, 'Bunny')
+  assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/fallback-video')
+  assert.deepEqual(requests, [
+    '/admin/create-r2-video-upload',
+    '/admin/create-video-upload',
+    '/admin/video-upload-status/fallback-video'
+  ])
 })

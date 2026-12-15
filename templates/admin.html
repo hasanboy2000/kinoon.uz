@@ -17,7 +17,7 @@
     </div>
     <nav>
       <button class="active" title="Boshqaruv paneli" aria-label="Boshqaruv paneli" data-panel="dashboard"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Boshqaruv paneli</span></button>
-      <a href="{{ url_for('bunny_video_upload') }}" title="Bunny orqali video yuklash" aria-label="Bunny orqali video yuklash"><span class="nav-icon" aria-hidden="true">⬆</span><span class="nav-label">Video yuklash</span></a>
+      <a href="{{ url_for('bunny_video_upload') }}" title="Video yuklash" aria-label="Video yuklash"><span class="nav-icon" aria-hidden="true">⬆</span><span class="nav-label">Video yuklash</span></a>
       <button title="Shorts" aria-label="Shorts" data-panel="shorts"><span class="nav-icon" aria-hidden="true">▶</span><span class="nav-label">Shorts</span></button>
       <button title="Barcha videolar" aria-label="Barcha videolar" data-panel="all-videos"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Barcha videolar</span></button>
       {% for section in movie_sections %}
@@ -320,7 +320,7 @@
     <section class="admin-panel" id="settings-panel">
       <div class="panel">
         <div class="panel-title"><b>Eski rasm va videolarni serverga tiklash</b></div>
-        <p>Kompyuteringizdagi <code>static/uploads/content</code> papkasini tanlang. Faqat bazada ishlatilayotgan fayllar {% if cloud_storage_enabled %}Cloudflare R2’ga{% else %}serverga{% endif %} ko‘chadi. Ko‘p yoki katta video bo‘lsa, yuklash uzoq davom etadi; uzilsa, papkani qayta tanlab davom ettirishingiz mumkin.</p>
+        <p>Kompyuteringizdagi <code>static/uploads/content</code> papkasini tanlang. Faqat bazada ishlatilayotgan fayllar saqlanadi. Ko‘p yoki katta video bo‘lsa, yuklash uzoq davom etadi; uzilsa, papkani qayta tanlab davom ettirishingiz mumkin.</p>
         <label for="mediaRestoreFiles">Media papkasi</label>
         <input id="mediaRestoreFiles" type="file" webkitdirectory directory multiple accept=".jpg,.jpeg,.png,.webp,.avif,.mp4,.webm,.mov,.mkv,.ts">
         <button id="restoreMediaFiles" type="button" class="save-button">Serverga ko‘chirish</button>
@@ -417,12 +417,12 @@
         </select>
       </div>
       <label>Poster fayli (JPG, PNG, WEBP, AVIF — 10 MB gacha)</label><input name="poster_file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif">
-      <small>{% if cloud_storage_enabled %}Poster Cloudflare R2’da saqlanadi.{% else %}Mahalliy sinovda poster lokal diskda saqlanadi.{% endif %}</small>
+      <small>Poster faylini kompyuterdan tanlang.</small>
       <input name="poster" type="hidden">
       <label>Video URL (o‘z serveringizdagi video)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/anime.mp4">
       <small>To‘g‘ridan-to‘g‘ri MP4 yoki M3U8 manzilini kiriting.</small>
       <label>Yoki kompyuterdan video tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
-      <small>Video avval Bunny Stream’ga, xato bo‘lsa R2’ga yuboriladi. Ikkalasi ishlamasa, video server diskiga saqlanadi. Poster R2’da yoki lokal server diskida saqlanadi.</small>
+      <small>Video tanlangandan so‘ng yuklash avtomatik davom etadi. Fayl tayyor bo‘lguncha sahifani yopmang.</small>
       <label>Sifat</label><select name="quality"><option>4K</option><option>Full HD</option><option>HD</option><option>SD</option></select>
       <label>Tartib</label><input name="sort_order" type="number" value="0">
       <label>Holat</label><select name="active"><option value="1">Faol</option><option value="0">Nofaol</option></select>
@@ -442,7 +442,7 @@
       <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
       <label>Qism video fayllari (MP4, WebM, MOV yoki MKV — har biri 5 GB gacha)</label><input name="video_file" type="file" multiple accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
       <small>Bir nechta fayl tanlasangiz, har biri alohida qism bo‘ladi. Qism nomlari fayl nomidan olinadi, raqamlar avtomatik beriladi va fayllar nomidagi raqamlar bo‘yicha tartiblanadi. 150 yoki undan ko‘p faylni birma-bir yuklaydi.</small>
-      <small>Qism videosi avval Bunny Stream’ga, xato bo‘lsa R2’ga yuboriladi. Ikkalasi ishlamasa, video server diskiga saqlanadi.</small>
+      <small>Har bir tanlangan video yuklangach alohida qism sifatida saqlanadi.</small>
       <label>Yoki video URL (o‘z serveringizdagi MP4 / M3U8)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
       <small>M3U8 uchun video serverida saytingizga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
       <label>Tartib</label><input name="sort_order" type="number" value="0">

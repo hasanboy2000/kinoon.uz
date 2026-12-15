@@ -306,7 +306,20 @@ export async function uploadVideoWithFallback(
       if (r2Error.status === 401 || r2Error.status === 403) throw r2Error
       const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
       onBunnyFailure?.(r2Message)
-      throw new Error(`R2’ga to‘g‘ridan-to‘g‘ri yuklash muvaffaqiyatsiz: ${r2Message}`)
+      try {
+        const videoUrl = await uploadVideoToBunny(
+          file,
+          title,
+          onBunnyProgress,
+          onBunnyProcessing,
+          {waitForProcessing}
+        )
+        return {videoUrl, provider: 'Bunny', fallbackError: r2Message}
+      } catch (bunnyError) {
+        if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
+        const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
+        throw new Error(`R2 yuklashida xato: ${r2Message}. Bunny zaxirasida ham xato: ${bunnyMessage}`)
+      }
     }
   }
 

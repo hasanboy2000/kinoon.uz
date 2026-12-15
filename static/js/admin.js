@@ -20,7 +20,7 @@ const mobileNavToggle = document.getElementById('mobileNavToggle')
 const mobileNavClose = document.getElementById('mobileNavClose')
 const mobileNavBackdrop = document.getElementById('mobileNavBackdrop')
 const mobileMoreButton = document.getElementById('mobileMoreButton')
-const adminSessionRefreshIntervalMs = 5 * 60 * 1000
+const adminSessionRefreshIntervalMs = 60 * 1000
 
 async function refreshAdminSession() {
   try {
@@ -526,21 +526,21 @@ contentForm?.addEventListener('submit', async event => {
           percent => updateUploadStatus(
             status,
             progress,
-            `Video Bunny’ga yuklanmoqda: ${percent}%`,
+            `"${videoFile.name}" yuklanmoqda: ${percent}%`,
             'loading',
             percent
           ),
           percent => updateUploadStatus(
             status,
             progress,
-            `Video R2 serveriga yuklanmoqda: ${percent}%`,
+            `"${videoFile.name}" yuklanmoqda: ${percent}%`,
             'loading',
             percent
           ),
           reason => updateUploadStatus(
             status,
             progress,
-            `Video yuklashda xato: ${reason}. Zaxira provayderga o‘tilmoqda...`,
+            `"${videoFile.name}" qayta yuklanmoqda...`,
             'loading',
             0
           ),
@@ -549,7 +549,7 @@ contentForm?.addEventListener('submit', async event => {
               updateUploadStatus(
                 status,
                 progress,
-                `Video Bunny’ga yuklandi, ammo qayta ishlashda xato: ${error.message}`,
+                `"${videoFile.name}" qayta ishlashda xato: ${error.message}`,
                 'error'
               )
             } else if (!saveComplete) {
@@ -557,8 +557,8 @@ contentForm?.addEventListener('submit', async event => {
                 status,
                 progress,
                 saveComplete
-                  ? `Ma’lumot saqlandi. Bunny videosi qayta ishlanmoqda: ${percent}%.`
-                  : `Bunny’da video qayta ishlanmoqda: ${percent}%. Ma’lumotlar birga saqlanmoqda...`,
+                  ? `Ma’lumot saqlandi. "${videoFile.name}" qayta ishlanmoqda: ${percent}%.`
+                  : `"${videoFile.name}" tayyorlanmoqda: ${percent}%. Ma’lumotlar birga saqlanmoqda...`,
                 saveComplete ? 'success' : 'loading',
                 percent
               )
@@ -566,7 +566,7 @@ contentForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: false,
-            preferR2: /\.(mp4|webm)$/i.test(videoFile.name)
+            preferR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -574,7 +574,7 @@ contentForm?.addEventListener('submit', async event => {
         data.delete('video_file')
       } catch (providerError) {
         if (providerError.status === 401 || providerError.status === 403) throw providerError
-        videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
+        videoProviderFallbackError = providerError.message || 'Video yuklanmadi.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
         data.delete('server_media_fallback')
         data.set('video_file', videoFile)
@@ -583,7 +583,7 @@ contentForm?.addEventListener('submit', async event => {
         updateUploadStatus(
           status,
           progress,
-          `Bevosita R2 yuklashda xato: ${videoProviderFallbackError}. Video R2 serveriga zaxira usulda yuklanmoqda...`,
+          `"${videoFile.name}" serverga qayta yuklanmoqda...`,
           'loading',
           0
         )
@@ -593,13 +593,7 @@ contentForm?.addEventListener('submit', async event => {
         progress,
         videoUploadResult.provider === 'Server'
           ? 'Video ilova serveriga yuborilmoqda. Ma’lumotlar saqlanmoqda...'
-          : videoUploadResult.provider === 'Bunny'
-            ? videoUploadResult.fallbackError
-              ? 'R2 xatosidan keyin video Bunny’da yuklandi. Ma’lumotlar saqlanmoqda...'
-              : 'Video Bunny’da yuklandi. Ma’lumotlar saqlanmoqda...'
-            : videoUploadResult.fallbackError
-              ? 'Bunny xatosidan keyin video R2’da saqlandi. Ma’lumotlar saqlanmoqda...'
-              : 'Video R2’da yuklandi. Ma’lumotlar saqlanmoqda...',
+          : `"${videoFile.name}" yuklandi. Ma’lumotlar saqlanmoqda...`,
         'loading',
         videoUploadResult.provider === 'Server' ? 0 : 100
       )
@@ -621,18 +615,10 @@ contentForm?.addEventListener('submit', async event => {
       status,
       progress,
       videoUploadResult?.provider === 'Server'
-        ? `Bevosita yuklash xatosidan keyin video server orqali saqlandi: ${videoUploadResult.fallbackError}`
-        : videoUploadResult?.provider === 'R2'
-          ? videoUploadResult.fallbackError
-            ? `Bunny xatosidan keyin video R2’da saqlandi: ${videoUploadResult.fallbackError}`
-            : 'Video R2 serveriga saqlandi.'
-          : videoFile
-            ? videoUploadResult?.provider === 'Bunny'
-              ? videoUploadResult.fallbackError
-                ? `R2 xatosidan keyin Bunny zaxira sifatida ishlatildi: ${videoUploadResult.fallbackError}`
-                : 'Video ma’lumotlari saqlandi; Bunny qayta ishlashni fonda davom ettiradi.'
-              : 'Video saqlandi.'
-            : 'Kontent muvaffaqiyatli saqlandi.',
+        ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
+        : videoFile
+          ? `"${videoFile.name}" yuklandi va ma’lumotlar saqlandi.`
+          : 'Kontent muvaffaqiyatli saqlandi.',
       'success'
     )
     if (isNewContent && result.id) {
@@ -1035,24 +1021,24 @@ async function saveEpisodeBatch(files) {
         uploadResult = await uploadVideoWithFallback(
           entry.file,
           entry.title,
-          percent => updateBatchProgress(percent, `Bunny’ga yuklanmoqda: ${percent}%`),
-          percent => updateBatchProgress(percent, `R2 serveriga yuklanmoqda: ${percent}%`),
-          reason => updateBatchProgress(0, `Video yuklashda xato: ${reason}. Zaxira provayderga o‘tilmoqda...`),
+          percent => updateBatchProgress(percent, `"${entry.file.name}" yuklanmoqda: ${percent}%`),
+          percent => updateBatchProgress(percent, `"${entry.file.name}" yuklanmoqda: ${percent}%`),
+          reason => updateBatchProgress(0, `"${entry.file.name}" qayta yuklanmoqda...`),
           (percent, error) => {
             if (error) {
-              updateBatchProgress(percent, `Bunny videoni qayta ishlashda xato: ${error.message}`)
+              updateBatchProgress(percent, `"${entry.file.name}" qayta ishlashda xato: ${error.message}`)
             }
           },
           {
             waitForProcessing: false,
-            preferR2: /\.(mp4|webm)$/i.test(entry.file.name)
+            preferR2: true
           }
         )
         data.set('video_url', uploadResult.videoUrl)
       } catch (error) {
         if (error.status === 401 || error.status === 403) throw error
-        uploadFallbackError = error.message || 'Video provayderiga yuklash muvaffaqiyatsiz.'
-        updateBatchProgress(0, `${uploadFallbackError} Server orqali zaxira usulda saqlanmoqda...`)
+        uploadFallbackError = error.message || 'Video yuklanmadi.'
+        updateBatchProgress(0, `"${entry.file.name}" serverga qayta yuklanmoqda...`)
         data.set('video_file', entry.file)
         data.set('video_url', '')
       }
@@ -1066,7 +1052,7 @@ async function saveEpisodeBatch(files) {
       const providerFallback = uploadFallbackError || uploadResult?.fallbackError
       updateBatchProgress(
         100,
-        providerFallback ? `saqlandi. Zaxira provayder ishlatildi: ${providerFallback}` : 'saqlandi.'
+        `"${entry.file.name}" saqlandi.`
       )
     }
 
@@ -1131,21 +1117,21 @@ episodeForm?.addEventListener('submit', async event => {
           percent => updateUploadStatus(
             status,
             progress,
-            `Video Bunny’ga yuklanmoqda: ${percent}%`,
+            `"${videoFile.name}" yuklanmoqda: ${percent}%`,
             'loading',
             percent
           ),
           percent => updateUploadStatus(
             status,
             progress,
-            `Video R2 serveriga yuklanmoqda: ${percent}%`,
+            `"${videoFile.name}" yuklanmoqda: ${percent}%`,
             'loading',
             percent
           ),
           reason => updateUploadStatus(
             status,
             progress,
-            `Video yuklashda xato: ${reason}. Zaxira provayderga o‘tilmoqda...`,
+            `"${videoFile.name}" qayta yuklanmoqda...`,
             'loading',
             0
           ),
@@ -1154,7 +1140,7 @@ episodeForm?.addEventListener('submit', async event => {
               updateUploadStatus(
                 status,
                 progress,
-                `Qism videosi Bunny’ga yuklandi, ammo qayta ishlashda xato: ${error.message}`,
+                `"${videoFile.name}" qayta ishlashda xato: ${error.message}`,
                 'error'
               )
             } else if (!saveComplete) {
@@ -1162,8 +1148,8 @@ episodeForm?.addEventListener('submit', async event => {
                 status,
                 progress,
                 saveComplete
-                  ? `Qism saqlandi. Bunny videosi qayta ishlanmoqda: ${percent}%.`
-                  : `Bunny’da video qayta ishlanmoqda: ${percent}%. Qism ma’lumotlari birga saqlanmoqda...`,
+                  ? `Qism saqlandi. "${videoFile.name}" qayta ishlanmoqda: ${percent}%.`
+                  : `"${videoFile.name}" tayyorlanmoqda: ${percent}%. Qism ma’lumotlari birga saqlanmoqda...`,
                 saveComplete ? 'success' : 'loading',
                 percent
               )
@@ -1171,7 +1157,7 @@ episodeForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: false,
-            preferR2: /\.(mp4|webm)$/i.test(videoFile.name)
+            preferR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -1179,7 +1165,7 @@ episodeForm?.addEventListener('submit', async event => {
         data.delete('video_file')
       } catch (providerError) {
         if (providerError.status === 401 || providerError.status === 403) throw providerError
-        videoProviderFallbackError = providerError.message || 'Bunny va R2 yuklashi muvaffaqiyatsiz.'
+        videoProviderFallbackError = providerError.message || 'Video yuklanmadi.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
         data.delete('server_media_fallback')
         data.set('video_file', videoFile)
@@ -1188,7 +1174,7 @@ episodeForm?.addEventListener('submit', async event => {
         updateUploadStatus(
           status,
           progress,
-          `Bevosita R2 yuklashda xato: ${videoProviderFallbackError}. Video R2 serveriga zaxira usulda yuklanmoqda...`,
+          `"${videoFile.name}" serverga qayta yuklanmoqda...`,
           'loading',
           0
         )
@@ -1198,13 +1184,7 @@ episodeForm?.addEventListener('submit', async event => {
         progress,
         videoUploadResult.provider === 'Server'
           ? 'Video ilova serveriga yuborilmoqda. Qism ma’lumotlari saqlanmoqda...'
-          : videoUploadResult.provider === 'Bunny'
-            ? videoUploadResult.fallbackError
-              ? 'R2 xatosidan keyin video Bunny’da yuklandi. Qism ma’lumotlari saqlanmoqda...'
-              : 'Video Bunny’da yuklandi. Qism ma’lumotlari saqlanmoqda...'
-            : videoUploadResult.fallbackError
-              ? 'Bunny xatosidan keyin video R2’da saqlandi. Qism ma’lumotlari saqlanmoqda...'
-              : 'Video R2’da yuklandi. Qism ma’lumotlari saqlanmoqda...',
+          : `"${videoFile.name}" yuklandi. Qism ma’lumotlari saqlanmoqda...`,
         'loading',
         videoUploadResult.provider === 'Server' ? 0 : 100
       )
@@ -1226,18 +1206,10 @@ episodeForm?.addEventListener('submit', async event => {
       status,
       progress,
       videoUploadResult?.provider === 'Server'
-        ? `Bevosita yuklash xatosidan keyin qism video server orqali saqlandi: ${videoUploadResult.fallbackError}`
-        : videoUploadResult?.provider === 'R2'
-          ? videoUploadResult.fallbackError
-            ? `Bunny xatosidan keyin qism videosi R2’da saqlandi: ${videoUploadResult.fallbackError}`
-            : 'Qism videosi R2 serveriga saqlandi.'
-          : videoFile
-            ? videoUploadResult?.provider === 'Bunny'
-              ? videoUploadResult.fallbackError
-                ? `R2 xatosidan keyin Bunny zaxira sifatida ishlatildi: ${videoUploadResult.fallbackError}`
-                : 'Qism saqlandi; Bunny videoni fonda qayta ishlaydi.'
-              : 'Qism videosi saqlandi.'
-            : 'Qism muvaffaqiyatli saqlandi.',
+        ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
+        : videoFile
+          ? `"${videoFile.name}" yuklandi va qism saqlandi.`
+          : 'Qism muvaffaqiyatli saqlandi.',
       'success'
     )
     const selectedContent = episodeContentSelect.selectedOptions[0]

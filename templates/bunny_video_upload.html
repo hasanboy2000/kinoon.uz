@@ -18,7 +18,7 @@
     <div class="bunny-upload-heading">
       <span class="admin-hero-kicker">KINOONUZ · ADMIN</span>
       <h1>Video yuklash</h1>
-      <p>Video avval Bunny Stream’ga yuklanadi. Bunny’da xato bo‘lsa, R2 zaxira sifatida ishlatiladi.</p>
+      <p>Video faylini tanlang, yuklash va saqlash jarayonini shu oynada kuzating.</p>
     </div>
     <section class="bunny-upload-card" aria-label="Video yuklash formasi">
       <label class="video-dropzone" for="videoFile">
@@ -36,7 +36,7 @@
         <progress id="progressBar" value="0" max="100" aria-label="Video yuklanish jarayoni"></progress>
         <p id="uploadStatus" class="upload-status message" role="status" aria-live="polite">Yuklashga tayyor.</p>
       </div>
-      <p class="upload-provider-note">Yuklash davomida sahifani yopmang. Bunny’da muammo bo‘lsa, video R2’ga zaxiralanadi.</p>
+      <p class="upload-provider-note">Yuklash davomida sahifani yopmang.</p>
     </section>
     <a class="upload-back-link" href="{{ url_for('admin') }}">← Admin panelga qaytish</a>
   </main>
@@ -63,42 +63,41 @@
 
       uploadButton.disabled = true;
       status.classList.remove("error");
-      status.textContent = "Bunny’da video uchun joy tayyorlanmoqda...";
+      status.textContent = `"${file.name}" tayyorlanmoqda...`;
       progressBar.value = 0;
       progress.textContent = "0%";
 
       try {
-        status.textContent = "Video Bunny’ga yuklanmoqda...";
+        status.textContent = `"${file.name}" yuklanmoqda...`;
         const uploadedVideo = await uploadVideoWithFallback(
           file,
           title,
           percent => {
-            progress.textContent = `Bunny: ${percent}%`;
+            progress.textContent = `${percent}%`;
             progressBar.value = percent;
           },
           percent => {
-            progress.textContent = `R2 zaxira: ${percent}%`;
+            progress.textContent = `${percent}%`;
             progressBar.value = percent;
           },
           reason => {
-            status.textContent = `Bunny xatosi: ${reason}. R2 zaxiraga o‘tilmoqda...`;
+            status.textContent = `"${file.name}" qayta yuklanmoqda...`;
           },
           percent => {
-            status.textContent = `Bunny’da video qayta ishlanmoqda: ${percent}%`;
-            progress.textContent = `Bunny: ${percent}%`;
+            status.textContent = `"${file.name}" qayta ishlanmoqda: ${percent}%`;
+            progress.textContent = `${percent}%`;
             progressBar.value = percent;
-          }
+          },
+          {preferR2: true, waitForProcessing: true}
         );
 
         status.classList.remove("error");
-        status.textContent = uploadedVideo.provider === "Bunny"
-          ? "Video Bunny Stream’ga yuklandi: "
-          : `Bunny xatosi sabab video R2’da zaxira sifatida yuklandi (${uploadedVideo.fallbackError}): `;
+        status.textContent = `"${file.name}" yuklandi: `;
         const videoLink = document.createElement("a");
         videoLink.href = uploadedVideo.videoUrl;
         videoLink.target = "_blank";
         videoLink.rel = "noopener noreferrer";
-        videoLink.textContent = uploadedVideo.provider === "Bunny" ? "Bunny player" : "R2 video";
+        videoLink.textContent = "Videoni ochish";
         status.append(videoLink);
         progressBar.value = 100;
         progress.textContent = "100%";
