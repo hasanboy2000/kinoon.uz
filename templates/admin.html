@@ -440,7 +440,8 @@
       <label>Qism nomi</label><input name="title" placeholder="1-qism" required>
       <label>Mavsum</label><input name="season" type="number" min="1" value="1"><small>Mavsumlar soniga yuqori chegara yo‘q.</small>
       <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
-      <label>Yoki kompyuterdan qism video faylini tanlang (MP4, WebM, MOV yoki MKV — 5 GB gacha)</label><input name="video_file" type="file" accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
+      <label>Qism video fayllari (MP4, WebM, MOV yoki MKV — har biri 5 GB gacha)</label><input name="video_file" type="file" multiple accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
+      <small>Bir nechta fayl tanlasangiz, har biri alohida qism bo‘ladi. Qism nomlari fayl nomidan olinadi, raqamlar avtomatik beriladi va fayllar nomidagi raqamlar bo‘yicha tartiblanadi. 150 yoki undan ko‘p faylni birma-bir yuklaydi.</small>
       <small>Qism videosi avval Bunny Stream’ga, xato bo‘lsa R2’ga yuboriladi. Ikkalasi ishlamasa, video server diskiga saqlanadi.</small>
       <label>Yoki video URL (o‘z serveringizdagi MP4 / M3U8)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
       <small>M3U8 uchun video serverida saytingizga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
@@ -468,6 +469,6 @@
     </section>
   </div>
 
-  <script src="{{ url_for('static', filename='js/admin.js', v='r2-direct-playback-3') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='episode-bulk-1') }}"></script>
 </body>
 </html>

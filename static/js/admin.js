@@ -979,8 +979,121 @@ document.querySelectorAll('.episode-edit').forEach(button => {
   })
 })
 document.getElementById('closeEpisodeModal')?.addEventListener('click', () => episodeModal.hidden = true)
+async function saveEpisodeBatch(files) {
+  const status = document.getElementById('episodeSaveStatus')
+  const progress = document.getElementById('episodeUploadProgress')
+  const button = episodeForm.querySelector('button[type="submit"]')
+  const contentId = episodeContentSelect.value
+  const videoUrl = String(episodeForm.elements.video_url.value || '').trim()
+  const oversizedFile = files.find(file => file.size > 5 * 1024 ** 3)
+  if (oversizedFile) {
+    updateUploadStatus(status, progress, `Xatolik: ${oversizedFile.name} fayli 5 GB dan oshmasligi kerak.`, 'error')
+    return
+  }
+  if (videoUrl) {
+    updateUploadStatus(status, progress, 'Bir nechta qism qo‘shishda video URL emas, video fayllarni tanlang.', 'error')
+    return
+  }
+
+  button.disabled = true
+  let entries = []
+  let completed = 0
+  let currentFileName = ''
+  try {
+    const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=r2-direct-playback-3')
+    entries = buildEpisodeBatch(files, {
+      season: Number(episodeForm.elements.season.value) || 1,
+      firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
+      sortOrder: Number(episodeForm.elements.sort_order.value) || 0
+    })
+    const contentType = episodeContentSelect.selectedOptions[0]?.dataset.type
+    const uploadLabel = contentType === 'anime' ? 'Anime qismi' : 'Qism'
+
+    for (const [index, entry] of entries.entries()) {
+      currentFileName = entry.file.name
+      const updateBatchProgress = (percent, message) => {
+        const totalPercent = Math.min(99, Math.round(((index + percent / 100) / entries.length) * 100))
+        updateUploadStatus(
+          status,
+          progress,
+          `${uploadLabel} ${index + 1}/${entries.length}: ${message}`,
+          'loading',
+          totalPercent
+        )
+      }
+      const data = new FormData()
+      data.set('content_id', contentId)
+      data.set('title', entry.title)
+      data.set('season', entry.season)
+      data.set('episode_number', entry.episodeNumber)
+      data.set('sort_order', entry.sortOrder)
+
+      let uploadResult
+      let uploadFallbackError = ''
+      try {
+        uploadResult = await uploadVideoWithFallback(
+          entry.file,
+          entry.title,
+          percent => updateBatchProgress(percent, `Bunny’ga yuklanmoqda: ${percent}%`),
+          percent => updateBatchProgress(percent, `R2 serveriga yuklanmoqda: ${percent}%`),
+          reason => updateBatchProgress(0, `Video yuklashda xato: ${reason}. Zaxira provayderga o‘tilmoqda...`),
+          (percent, error) => {
+            if (error) {
+              updateBatchProgress(percent, `Bunny videoni qayta ishlashda xato: ${error.message}`)
+            }
+          },
+          {
+            waitForProcessing: false,
+            preferR2: /\.(mp4|webm)$/i.test(entry.file.name)
+          }
+        )
+        data.set('video_url', uploadResult.videoUrl)
+      } catch (error) {
+        if (error.status === 401 || error.status === 403) throw error
+        uploadFallbackError = error.message || 'Video provayderiga yuklash muvaffaqiyatsiz.'
+        updateBatchProgress(0, `${uploadFallbackError} Server orqali zaxira usulda saqlanmoqda...`)
+        data.set('video_file', entry.file)
+        data.set('video_url', '')
+      }
+
+      const xhr = await postAdminFormWithProgress('/admin/episode', data, percent => {
+        updateBatchProgress(percent, `Qism ma’lumotlari saqlanmoqda: ${percent}%`)
+      })
+      const result = readAdminXhrJsonResponse(xhr)
+      if (!result.ok) throw new Error(result.error || 'Qism ma’lumotlari saqlanmadi.')
+      completed += 1
+      const providerFallback = uploadFallbackError || uploadResult?.fallbackError
+      updateBatchProgress(
+        100,
+        providerFallback ? `saqlandi. Zaxira provayder ishlatildi: ${providerFallback}` : 'saqlandi.'
+      )
+    }
+
+    sessionStorage.setItem(lastCreatedContentKey, JSON.stringify({
+      id: contentId,
+      type: episodeContentSelect.selectedOptions[0]?.dataset.type
+    }))
+    updateUploadStatus(status, progress, `${completed} ta qism muvaffaqiyatli saqlandi.`, 'success')
+    await new Promise(resolve => setTimeout(resolve, 700))
+    reloadCurrentAdminPanel()
+  } catch (error) {
+    const reason = error.message || 'Yuklash yoki saqlashda xatolik.'
+    const partialMessage = completed
+      ? `${completed}/${entries.length} ta qism saqlandi. "${currentFileName}" faylida to‘xtadi; qolgan fayllar saqlanmadi. `
+      : ''
+    updateUploadStatus(status, progress, `Xatolik: ${partialMessage}${reason}`, 'error')
+    button.disabled = false
+  }
+}
+
 episodeForm?.addEventListener('submit', async event => {
   event.preventDefault()
+  const videoFiles = Array.from(episodeForm.elements.video_file.files)
+  if (videoFiles.length > 1) {
+    await saveEpisodeBatch(videoFiles)
+    return
+  }
   const data = new FormData(episodeForm)
   const videoFile = episodeForm.elements.video_file.files[0]
   const isAnimeEpisode = episodeContentSelect.selectedOptions[0]?.dataset.type === 'anime'
