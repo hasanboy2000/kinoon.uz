@@ -211,25 +211,16 @@ def save_settings(settings):
 
 
 def get_catalog_revision():
-    global _catalog_revision_cache
-    if _catalog_revision_cache is not None:
-        return _catalog_revision_cache
     settings = get_settings()
     try:
-        _catalog_revision_cache = int(settings.get("catalog_revision", 0))
+        return int(settings.get("catalog_revision", 0))
     except (TypeError, ValueError):
-        _catalog_revision_cache = 0
-    return _catalog_revision_cache
-
-
-_catalog_revision_cache = None
+        return 0
 
 
 def bump_catalog_revision():
-    global _catalog_revision_cache
     settings = get_settings()
-    _catalog_revision_cache = get_catalog_revision() + 1
-    settings["catalog_revision"] = _catalog_revision_cache
+    settings["catalog_revision"] = get_catalog_revision() + 1
     save_settings(settings)
 
 

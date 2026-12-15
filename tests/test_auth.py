@@ -629,6 +629,39 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(updated.get_json()["revision"], initial_revision + 1)
 
+    def test_episode_api_returns_all_four_episodes(self):
+        with zenvio.get_db() as db:
+            db.execute("""
+                INSERT INTO content (id,type,title,active,sort_order,created_at)
+                VALUES (?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET active=excluded.active,title=excluded.title
+            """, ("anime-all-episodes", "anime", "Test Anime", 1, 0, "2026-01-01"))
+            for episode_number in range(1, 5):
+                db.execute("""
+                    INSERT INTO episodes
+                        (id,content_id,title,season,episode_number,video_url,backup_video_url,sort_order)
+                    VALUES (?,?,?,?,?,?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET video_url=excluded.video_url
+                """, (
+                    f"anime-all-e{episode_number}",
+                    "anime-all-episodes",
+                    f"{episode_number}-qism",
+                    1,
+                    episode_number,
+                    f"https://media.example.com/anime/{episode_number}.mp4",
+                    "",
+                    episode_number,
+                ))
+
+        response = self.client.get("/api/episodes?content_id=anime-all-episodes")
+        self.assertEqual(response.status_code, 200)
+        episodes = response.get_json()["episodes"]
+        self.assertEqual(len(episodes), 4)
+        self.assertEqual(
+            [episode["episode_number"] for episode in episodes],
+            [1, 2, 3, 4],
+        )
+
     def test_bunny_video_upload_creation_returns_tus_signature(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

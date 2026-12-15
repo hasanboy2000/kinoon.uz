@@ -1252,12 +1252,13 @@ function openContentDetail(button) {
             }
           }
           const seasons = [...new Set(episodes.map(episode => Number(episode.season) || 1))].sort((a, b) => a - b)
-          let selectedSeason = Number(seasonTabs.querySelector('.active')?.dataset.season) || seasons[0]
-          if (!seasons.includes(selectedSeason)) selectedSeason = seasons[0]
-          seasonTabs.hidden = seasons.length < 2
+          let selectedSeason = 'all'
+          seasonTabs.hidden = seasons.length < 1
           const renderEpisodes = () => {
             list.replaceChildren()
-            episodes.filter(episode => (Number(episode.season) || 1) === selectedSeason).forEach(episode => {
+            episodes
+              .filter(episode => selectedSeason === 'all' || (Number(episode.season) || 1) === selectedSeason)
+              .forEach(episode => {
               const item = document.createElement('button')
               item.className = 'episode-item'
               item.disabled = !episode.video_url
@@ -1273,13 +1274,27 @@ function openContentDetail(button) {
             })
           }
           seasonTabs.replaceChildren()
+          if (seasons.length > 1) {
+            const allTab = document.createElement('button')
+            allTab.type = 'button'
+            allTab.className = 'episode-season-tab'
+            allTab.dataset.season = 'all'
+            allTab.textContent = 'Barchasi'
+            allTab.classList.add('active')
+            allTab.addEventListener('click', () => {
+              selectedSeason = 'all'
+              seasonTabs.querySelectorAll('button').forEach(button => button.classList.toggle('active', button === allTab))
+              renderEpisodes()
+            })
+            seasonTabs.appendChild(allTab)
+          }
           seasons.forEach(season => {
             const tab = document.createElement('button')
             tab.type = 'button'
             tab.className = 'episode-season-tab'
             tab.dataset.season = String(season)
             tab.textContent = `${season}-mavsum`
-            tab.classList.toggle('active', season === selectedSeason)
+            tab.classList.toggle('active', seasons.length === 1 && season === seasons[0])
             tab.addEventListener('click', () => {
               selectedSeason = season
               seasonTabs.querySelectorAll('button').forEach(button => button.classList.toggle('active', button === tab))
