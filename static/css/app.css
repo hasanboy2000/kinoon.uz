@@ -3679,8 +3679,7 @@ body.light-theme .poster-meta small{color:#64717e}
   .player-backdrop:not([hidden]) .player-modal .watch-sidebar,
   .player-backdrop:not([hidden]) .player-modal .watch-genre-collection-section,
   .player-backdrop:not([hidden]) .player-modal .watch-similar-section,
-  .player-backdrop:not([hidden]) .player-modal .player-comments,
-  .player-backdrop:not([hidden]) .player-modal>.site-footer{display:none!important}
+  .player-backdrop:not([hidden]) .player-modal .player-comments{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){
   .bottom-nav button span,.mobile-menu-group summary>span,.mobile-menu-heading .brand-mark,

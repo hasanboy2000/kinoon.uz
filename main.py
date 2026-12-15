@@ -154,7 +154,10 @@ def prevent_dynamic_page_caching(response):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     elif request.path.startswith("/static/js/") or request.path.startswith("/static/css/"):
-        response.headers["Cache-Control"] = "public, max-age=86400"
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        response.headers["Expires"] = "0"
+    elif request.path.startswith("/media/"):
+        response.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
     return response
 
 
@@ -2969,7 +2972,8 @@ def admin_content_save():
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 type=excluded.type,title=excluded.title,year=excluded.year,genre=excluded.genre,summary=excluded.summary,language=excluded.language,
-                poster=excluded.poster,video_url=excluded.video_url,
+                poster=COALESCE(NULLIF(excluded.poster,''),content.poster),
+                video_url=COALESCE(NULLIF(excluded.video_url,''),content.video_url),
                 backup_video_url=COALESCE(NULLIF(excluded.backup_video_url,''),content.backup_video_url),
                 quality=excluded.quality,
                 active=excluded.active,sort_order=excluded.sort_order,min_age=excluded.min_age,

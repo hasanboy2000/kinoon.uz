@@ -55,7 +55,7 @@ if (introScreen) {
     window.setTimeout(() => introScreen.remove(), 600)
   }
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  introTimer = window.setTimeout(dismissIntro, prefersReducedMotion ? 500 : 2300)
+  introTimer = window.setTimeout(dismissIntro, prefersReducedMotion ? 300 : 900)
   document.getElementById('skipIntro')?.addEventListener('click', dismissIntro)
   introScreen.addEventListener('keydown', event => {
     if (event.key === 'Escape') dismissIntro()

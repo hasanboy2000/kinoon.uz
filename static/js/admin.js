@@ -14,6 +14,15 @@ const panelTitles = {
   settings: 'Sozlamalar'
 }
 
+document.addEventListener('error', event => {
+  const image = event.target
+  if (!(image instanceof HTMLImageElement)) return
+  const fallback = document.createElement('span')
+  fallback.className = 'video-list-poster-fallback'
+  fallback.textContent = (image.alt || image.closest('[data-title]')?.dataset.title || 'V').trim().charAt(0).toUpperCase() || 'V'
+  image.replaceWith(fallback)
+}, true)
+
 const adminNavItems = [...document.querySelectorAll('[data-panel]')]
 const adminSidebar = document.getElementById('adminSidebar')
 const mobileNavToggle = document.getElementById('mobileNavToggle')
