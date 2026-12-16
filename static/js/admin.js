@@ -1077,7 +1077,30 @@ function addSavedEpisodeRow(episode) {
   editButton.setAttribute('aria-label', `${episode.title} qismini tahrirlash`)
   deleteButton.dataset.id = episode.id
   deleteButton.setAttribute('aria-label', `${episode.title} qismini o‘chirish`)
-  heading.after(row)
+
+  let insertionBefore = null
+  let sibling = heading.nextElementSibling
+  while (sibling && !sibling.hasAttribute('data-episode-group')) {
+    if (sibling.hasAttribute('data-episode-row')) {
+      const siblingSeason = Number(sibling.dataset.season) || 1
+      const siblingEpisode = Number(sibling.dataset.episodeNumber) || 1
+      if (
+        siblingSeason > episode.season ||
+        (siblingSeason === episode.season && siblingEpisode > episode.episodeNumber)
+      ) {
+        insertionBefore = sibling
+        break
+      }
+    } else if (
+      sibling.classList.contains('episode-list-empty') ||
+      sibling.classList.contains('episode-filter-empty')
+    ) {
+      insertionBefore = sibling
+      break
+    }
+    sibling = sibling.nextElementSibling
+  }
+  tbody.insertBefore(row, insertionBefore)
 
   row.querySelector('.episode-delete')?.addEventListener('click', event => {
     showDeleteConfirmation(event.currentTarget, 'episode')

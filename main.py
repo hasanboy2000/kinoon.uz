@@ -1726,7 +1726,7 @@ def _cached_admin(revision):
                       c.min_age AS content_min_age, c.quality AS content_quality
                FROM episodes e
                LEFT JOIN content c ON c.id=e.content_id
-               ORDER BY e.season,e.episode_number"""
+               ORDER BY c.title,e.season,e.episode_number,e.sort_order"""
         ).fetchall()]
         short_rows = [dict(row) for row in db.execute(
             """SELECT s.*, c.title AS content_title FROM shorts s
@@ -3613,7 +3613,7 @@ def list_episodes():
             """SELECT id,title,season,episode_number,
                       COALESCE(NULLIF(video_url,''),NULLIF(backup_video_url,''),'') AS video_url,
                       backup_video_url
-               FROM episodes WHERE content_id=? ORDER BY sort_order,season,episode_number""",
+               FROM episodes WHERE content_id=? ORDER BY season,episode_number,sort_order""",
             (content_id,),
         ).fetchall()
     response = jsonify({"ok": True, "episodes": [dict(row) for row in rows]})

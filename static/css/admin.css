@@ -430,6 +430,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .dashboard-secondary .panel-title .red-button{max-width:65%;white-space:normal;line-height:1.25}
 .premiere-admin-panel select{width:100%;max-width:100%}
 .panel-title .red-button{flex-shrink:0}
+.episode-panel table tbody tr[data-episode-row]{vertical-align:middle}
+.episode-panel table tbody tr[data-episode-row] td{height:44px}
 
 @media(max-width:700px){
   .dashboard-secondary .panel-title{align-items:flex-start;flex-direction:column;height:auto;padding:10px 12px}
