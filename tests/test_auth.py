@@ -232,6 +232,32 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
 
+    def test_health_endpoint_checks_database(self):
+        response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": "ok"})
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_health_endpoint_reports_database_failure(self):
+        with patch.object(zenvio, "get_db", side_effect=RuntimeError("database unavailable")):
+            response = self.client.get("/health")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json(), {"status": "unhealthy"})
+
+    def test_r2_direct_upload_rejects_formats_requiring_transcoding(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        response = self.client.post(
+            "/admin/create-r2-video-upload",
+            json={"filename": "movie.mkv", "size": 1024},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Bunny", response.get_json()["error"])
+
     def test_watch_route_redirects_to_client_side_player(self):
         response = self.client.get("/watch/test-movie")
 
@@ -890,8 +916,8 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("watch-episodes-stable-4", page)
-        self.assertIn("js/app.js?v=watch-episodes-stable-4", page)
+        self.assertIn("media-health-5", page)
+        self.assertIn("js/app.js?v=media-health-5", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -1244,6 +1270,21 @@ class AuthenticationTests(unittest.TestCase):
             episode_response = self.client.get(episode["video_url"])
             self.assertEqual(episode_response.get_data(), b"episode-data")
             episode_response.close()
+
+    def test_production_video_upload_uses_r2_instead_of_local_fallback(self):
+        upload = Mock(
+            filename="movie.mp4",
+            stream=io.BytesIO(b"video-data"),
+        )
+        public_url = "https://cdn.example.com/content/videos/movie.mp4"
+
+        with patch.object(zenvio, "IS_PRODUCTION", True), patch.object(
+            zenvio, "R2_CONFIGURED", True
+        ), patch.object(zenvio, "save_r2_media", return_value=public_url) as save_r2:
+            result = zenvio.save_admin_media_upload(upload, "video", prefer_local=True)
+
+        self.assertEqual(result, public_url)
+        save_r2.assert_called_once()
 
     def test_admin_can_save_anime_with_server_video_url(self):
         with self.client.session_transaction() as browser_session:

@@ -568,7 +568,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=r2-direct-playback-3')
+        await import('/static/js/video-upload.js?v=video-upload-policy-5')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -625,6 +625,7 @@ contentForm?.addEventListener('submit', async event => {
         data.delete('backup_video_token')
         data.delete('video_file')
       } catch (providerError) {
+        if (providerError.noServerFallback) throw providerError
         if (providerError.status === 401 || providerError.status === 403) throw providerError
         videoProviderFallbackError = providerError.message || 'Video yuklanmadi.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}
@@ -1144,7 +1145,7 @@ async function saveEpisodeBatch(files) {
   let currentFileName = ''
   try {
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=r2-direct-playback-3')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=video-upload-policy-5')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1274,7 +1275,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=r2-direct-playback-3')
+        await import('/static/js/video-upload.js?v=video-upload-policy-5')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -1331,6 +1332,7 @@ episodeForm?.addEventListener('submit', async event => {
         data.delete('backup_video_token')
         data.delete('video_file')
       } catch (providerError) {
+        if (providerError.noServerFallback) throw providerError
         if (providerError.status === 401 || providerError.status === 403) throw providerError
         videoProviderFallbackError = providerError.message || 'Video yuklanmadi.'
         videoUploadResult = {provider: 'Server', fallbackError: videoProviderFallbackError}

@@ -498,7 +498,7 @@ def save_admin_media_upload(upload, media_type, prefer_local=False):
         raise ValueError("Yuklanayotgan fayl bo‘sh.")
 
     media_subdirectory = MEDIA_STORAGE_SUBDIRECTORIES[media_type]
-    use_r2 = R2_CONFIGURED and not prefer_local
+    use_r2 = R2_CONFIGURED and (IS_PRODUCTION or not prefer_local)
     if use_r2:
         upload.stream.seek(0)
         header = upload.stream.read(564) if media_type == "video" else b""
@@ -1555,6 +1555,21 @@ def home():
     return _cached_home(get_catalog_revision(), authenticated, auth_error)
 
 
+@app.get("/health")
+def health_check():
+    try:
+        with get_db() as db:
+            db.execute("SELECT 1").fetchone()
+    except DATABASE_ERROR_TYPES:
+        app.logger.exception("Application health check failed")
+        response = jsonify({"status": "unhealthy"})
+        response.status_code = 503
+    else:
+        response = jsonify({"status": "ok"})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/watch/<content_id>")
 def watch_route(content_id):
     content_id = str(content_id).strip()
@@ -1921,8 +1936,10 @@ def create_r2_video_upload():
     filename = secure_filename(str(data.get("filename", "")))
     extension = Path(filename).suffix.lower()
     size = data.get("size")
-    if extension not in MEDIA_UPLOAD_EXTENSIONS["video"]:
-        return jsonify({"error": "Video fayl formati qo‘llab-quvvatlanmaydi"}), 400
+    if extension not in {".mp4", ".webm"}:
+        return jsonify({
+            "error": "R2 bevosita yuklashi MP4/WebM uchun. Boshqa formatlarni Bunny orqali yuklang."
+        }), 400
     if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
         return jsonify({"error": "Video fayli bo‘sh yoki hajmi noto‘g‘ri"}), 400
     if size > MAX_VIDEO_UPLOAD_BYTES:

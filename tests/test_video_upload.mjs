@@ -93,7 +93,7 @@ test('waits until Bunny finishes transcoding before publishing the embed URL', a
   assert.deepEqual(statuses, [])
 })
 
-test('returns the embed URL while Bunny processing continues in the background', async () => {
+test('returns the embed URL without waiting for background status checks', async () => {
   const requests = []
   globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
   globalThis.fetch = async url => {
@@ -108,7 +108,7 @@ test('returns the embed URL while Bunny processing continues in the background',
       })
     }
     if (url === '/admin/video-upload-status/background-video') {
-      return new Promise(() => {})
+      throw new Error('Bunny status endpoint unavailable')
     }
     throw new Error(`Unexpected request: ${url}`)
   }
@@ -137,6 +137,24 @@ test('rejects Bunny processing failures instead of treating them as playable', a
   await assert.rejects(
     uploader.waitForBunnyVideoReady('video'),
     /Bunny videoni qayta ishlay olmadi/
+  )
+})
+
+test('times out a stalled Bunny status request', async () => {
+  globalThis.fetch = async (_url, {signal}) => new Promise((resolve, reject) => {
+    signal.addEventListener(
+      'abort',
+      () => reject(new DOMException('Aborted', 'AbortError')),
+      {once: true}
+    )
+  })
+
+  await assert.rejects(
+    uploader.waitForBunnyVideoReady('video', () => {}, {
+      requestTimeoutMs: 10,
+      timeoutMs: 1000
+    }),
+    /Bunny video holatini tekshirib bo‘lmadi/
   )
 })
 
@@ -243,7 +261,7 @@ test('uses R2 immediately when direct playback is preferred', async () => {
   }
 
   const result = await uploader.uploadVideoWithFallback(
-    {},
+    {name: 'movie.mp4'},
     'Direct playback',
     () => {},
     () => {},
@@ -258,6 +276,68 @@ test('uses R2 immediately when direct playback is preferred', async () => {
     '/admin/create-r2-video-upload',
     '/admin/register-r2-video-upload'
   ])
+})
+
+test('transcodes formats outside direct R2 playback before saving', async () => {
+  const requests = []
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(200, {
+        signature: 'signature',
+        expirationTime: 123,
+        libraryId: 'library',
+        videoId: 'mkv-video',
+        embedUrl: 'https://player.mediadelivery.net/embed/library/mkv-video'
+      })
+    }
+    if (url === '/admin/video-upload-status/mkv-video') {
+      return jsonResponse(200, {status: 4, encodeProgress: 100})
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  const result = await uploader.uploadVideoWithFallback(
+    {name: 'movie.mkv', type: 'video/x-matroska'},
+    'Transcode MKV',
+    () => {},
+    () => {},
+    () => {},
+    () => {},
+    {preferR2: true, waitForProcessing: false}
+  )
+
+  assert.equal(result.provider, 'Bunny')
+  assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/mkv-video')
+  assert.deepEqual(requests, [
+    '/admin/create-video-upload',
+    '/admin/video-upload-status/mkv-video'
+  ])
+})
+
+test('does not save an untranscoded fallback when Bunny rejects a non-direct format', async () => {
+  const requests = []
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.fetch = async url => {
+    requests.push(url)
+    return jsonResponse(502, {error: 'Bunny unavailable'})
+  }
+
+  await assert.rejects(
+    uploader.uploadVideoWithFallback(
+      {name: 'movie.mkv'},
+      'Untranscodable MKV',
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      {preferR2: true}
+    ),
+    error => error.noServerFallback === true && /transkodlashi ishlamadi/.test(error.message)
+  )
+
+  assert.deepEqual(requests, ['/admin/create-video-upload'])
 })
 
 test('retries an R2 upload after a network error', async () => {

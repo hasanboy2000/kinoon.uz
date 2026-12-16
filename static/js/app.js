@@ -1,3 +1,13 @@
+async function fetchWithTimeout(resource, options = {}, timeoutMs = 15_000) {
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(resource, {...options, signal: controller.signal})
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
 const authModal = document.getElementById('authModal')
 let viewerAge = null
 const desktopSidebar = document.querySelector('.desktop-sidebar')
@@ -1198,7 +1208,7 @@ function openContentDetail(button) {
       if (isRefreshingEpisodes) return
       isRefreshingEpisodes = true
       try {
-        const response = await fetch(
+        const response = await fetchWithTimeout(
           `/api/episodes?content_id=${encodeURIComponent(contentId)}`,
           {cache: 'no-store'}
         )
@@ -1299,6 +1309,17 @@ function openContentDetail(button) {
         if (!hasLoadedEpisodes) {
           document.getElementById('detailEpisodeCount').textContent =
             isEpisodic ? 'Qismlarni yuklab bo‘lmadi' : ''
+          const errorMessage = document.createElement('p')
+          errorMessage.className = 'episode-load-error'
+          errorMessage.textContent = error.name === 'AbortError'
+            ? 'Server javobi kutilganidan uzoq davom etdi.'
+            : error.message || 'Qismlarni yuklab bo‘lmadi.'
+          const retryButton = document.createElement('button')
+          retryButton.type = 'button'
+          retryButton.className = 'episode-load-retry'
+          retryButton.textContent = 'Qayta urinish'
+          retryButton.addEventListener('click', refreshEpisodes)
+          list.replaceChildren(errorMessage, retryButton)
         }
         console.error('Qismlar yuklanmadi.', error)
       } finally {
@@ -1891,7 +1912,7 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
     if (isRefreshing) return
     isRefreshing = true
     try {
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `/api/episodes?content_id=${encodeURIComponent(content.dataset.contentId)}`,
         {cache: 'no-store'}
       )
@@ -1969,8 +1990,16 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
     } catch (error) {
       if (requestId !== watchEpisodeRequest) return
       if (!hasLoadedEpisodes) {
-        message.textContent = error.message || 'Qismlarni yuklab bo‘lmadi.'
+        message.textContent = error.name === 'AbortError'
+          ? 'Server javobi kutilganidan uzoq davom etdi.'
+          : error.message || 'Qismlarni yuklab bo‘lmadi.'
         message.hidden = false
+        const retryButton = document.createElement('button')
+        retryButton.type = 'button'
+        retryButton.className = 'watch-next-episode'
+        retryButton.textContent = 'Qayta urinish'
+        retryButton.addEventListener('click', refresh)
+        list.replaceChildren(retryButton)
       }
     } finally {
       isRefreshing = false

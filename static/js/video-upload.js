@@ -4,6 +4,17 @@ const r2Uploads = new WeakMap()
 let tusClientPromise
 const bunnyStatusPollIntervalMs = 10_000
 const bunnyProcessingTimeoutMs = 15 * 60 * 1000
+const videoApiRequestTimeoutMs = 15_000
+
+async function fetchWithTimeout(resource, options = {}, timeoutMs = videoApiRequestTimeoutMs) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(resource, {...options, signal: controller.signal})
+  } finally {
+    clearTimeout(timeout)
+  }
+}
 
 async function readJsonResponse(response, provider) {
   const data = await response.json().catch(() => ({}))
@@ -52,7 +63,7 @@ export async function prepareR2VideoUpload(file) {
 
   let response
   try {
-    response = await fetch('/admin/create-r2-video-upload', {
+    response = await fetchWithTimeout('/admin/create-r2-video-upload', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({filename: file.name, size: file.size})
@@ -68,15 +79,26 @@ export async function prepareR2VideoUpload(file) {
 export async function waitForBunnyVideoReady(
   videoId,
   onProgress = () => {},
-  {intervalMs = bunnyStatusPollIntervalMs, timeoutMs = bunnyProcessingTimeoutMs} = {}
+  {
+    intervalMs = bunnyStatusPollIntervalMs,
+    timeoutMs = bunnyProcessingTimeoutMs,
+    requestTimeoutMs = videoApiRequestTimeoutMs
+  } = {}
 ) {
   const deadline = Date.now() + timeoutMs
   while (true) {
     let response
     try {
-      response = await fetch(`/admin/video-upload-status/${encodeURIComponent(videoId)}`)
+      response = await fetchWithTimeout(
+        `/admin/video-upload-status/${encodeURIComponent(videoId)}`,
+        {},
+        requestTimeoutMs
+      )
     } catch (error) {
-      throw new Error(`Bunny video holatini tekshirib bo‘lmadi: ${error.message}`)
+      const message = error.name === 'AbortError'
+        ? 'Bunny video holatini tekshirish vaqti tugadi.'
+        : error.message
+      throw new Error(`Bunny video holatini tekshirib bo‘lmadi: ${message}`)
     }
     const data = await readJsonResponse(response, 'Bunny')
     if (data.status === 4) {
@@ -115,7 +137,7 @@ export async function uploadVideoToBunny(
   const {Upload} = await loadTusClient()
   let response
   try {
-    response = await fetch('/admin/create-video-upload', {
+    response = await fetchWithTimeout('/admin/create-video-upload', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({title})
@@ -271,7 +293,7 @@ export async function uploadVideoToR2(file, authorization, onProgress) {
 export async function registerR2VideoUpload(uploadToken) {
   let response
   try {
-    response = await fetch('/admin/register-r2-video-upload', {
+    response = await fetchWithTimeout('/admin/register-r2-video-upload', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({uploadToken})
@@ -298,7 +320,9 @@ export async function uploadVideoWithFallback(
   onBunnyProcessing,
   {waitForProcessing = true, preferR2 = false} = {}
 ) {
-  if (preferR2) {
+  const isDirectR2Format = /\.(mp4|webm)$/i.test(String(file?.name || ''))
+  const requiresTranscoding = preferR2 && !isDirectR2Format
+  if (preferR2 && isDirectR2Format) {
     try {
       const videoUrl = await uploadAndRegisterVideoWithR2(file, onR2Progress)
       return {videoUrl, provider: 'R2'}
@@ -312,7 +336,7 @@ export async function uploadVideoWithFallback(
           title,
           onBunnyProgress,
           onBunnyProcessing,
-          {waitForProcessing}
+          {waitForProcessing: waitForProcessing || requiresTranscoding}
         )
         return {videoUrl, provider: 'Bunny', fallbackError: r2Message}
       } catch (bunnyError) {
@@ -329,13 +353,20 @@ export async function uploadVideoWithFallback(
       title,
       onBunnyProgress,
       onBunnyProcessing,
-      {waitForProcessing}
+      {waitForProcessing: waitForProcessing || requiresTranscoding}
     )
     return {videoUrl, provider: 'Bunny'}
   } catch (bunnyError) {
     if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
     const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
     onBunnyFailure?.(bunnyMessage)
+    if (requiresTranscoding) {
+      const error = new Error(
+        `Bu video formati R2’da bevosita ijro etilmaydi va Bunny transkodlashi ishlamadi: ${bunnyMessage}`
+      )
+      error.noServerFallback = true
+      throw error
+    }
     try {
       const videoUrl = await uploadAndRegisterVideoWithR2(file, onR2Progress)
       return {

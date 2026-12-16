@@ -856,6 +856,8 @@ header nav button:hover,.section-heading button:hover{color:#f5f7fb}
 .episode-item b,.episode-item small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .episode-item b{font-size:11px}
 .episode-item small{margin-top:3px;color:#8795a3;font-size:9px}
+.episode-load-error{grid-column:1/-1;margin:0;color:#ffb4ad;font-size:13px;line-height:1.5}
+.episode-load-retry{min-height:38px;border:1px solid rgba(0,208,207,.35);border-radius:8px;background:#14232a;color:#c9ffff;padding:0 12px}
 .detail-stills{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .detail-stills img{aspect-ratio:16/9;transition:transform .18s,border-color .18s}
 .detail-stills img:hover{transform:scale(1.025);border-color:var(--cyan)}
