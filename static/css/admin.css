@@ -422,6 +422,22 @@ td{border-color:#29233b}
 .admin-poster-fallback{border-radius:8px;background:linear-gradient(145deg,#49316e,#171323)}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #a78bfa;outline-offset:2px}
 
+.admin-main{overflow-x:hidden}
+.dashboard-overview{align-items:stretch}
+.dashboard-primary,.dashboard-secondary{min-width:0}
+.dashboard-secondary .panel-title{gap:10px}
+.dashboard-secondary .panel-title b{min-width:0}
+.dashboard-secondary .panel-title .red-button{max-width:65%;white-space:normal;line-height:1.25}
+.premiere-admin-panel select{width:100%;max-width:100%}
+.panel-title .red-button{flex-shrink:0}
+
+@media(max-width:700px){
+  .dashboard-secondary .panel-title{align-items:flex-start;flex-direction:column;height:auto;padding:10px 12px}
+  .dashboard-secondary .panel-title .red-button{max-width:100%;width:100%;min-height:38px}
+  .premiere-admin-panel select{height:190px}
+  .dashboard-overview{width:100%}
+}
+
 @media(max-width:1100px){
   .dashboard-overview{grid-template-columns:minmax(0,1.2fr) minmax(220px,1fr)}
 }

@@ -154,8 +154,7 @@ def prevent_dynamic_page_caching(response):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     elif request.path.startswith("/static/js/") or request.path.startswith("/static/css/"):
-        response.headers["Cache-Control"] = "no-cache, must-revalidate"
-        response.headers["Expires"] = "0"
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     elif request.path.startswith("/media/"):
         response.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
     return response
@@ -1113,6 +1112,18 @@ def init_db():
         )
         db.execute(
             "CREATE INDEX IF NOT EXISTS idx_shorts_active_order ON shorts(active, created_at)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_content_catalog ON content(type, active, sort_order)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_views_content_viewed ON views(content_id, viewed_at)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_comments_content_created ON comments(content_id, created_at)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_episodes_content_sort ON episodes(content_id, season, episode_number)"
         )
         comment_columns = {row["name"] for row in db.execute("PRAGMA table_info(comments)").fetchall()}
         if "video_id" not in comment_columns:
