@@ -678,26 +678,16 @@ let detailPlayback = null
 let detailInlineHls = null
 let activeWatchContent = null
 let watchEpisodeRequest = 0
-let watchEpisodesRefreshTimer = null
 let detailEpisodeRequest = 0
-let detailEpisodesRefreshTimer = null
 let watchSimilarActivePage = 0
 let watchSimilarCarouselInitialized = false
 
 function stopWatchEpisodesRefresh() {
   watchEpisodeRequest += 1
-  if (watchEpisodesRefreshTimer !== null) {
-    clearInterval(watchEpisodesRefreshTimer)
-    watchEpisodesRefreshTimer = null
-  }
 }
 
 function stopDetailEpisodesRefresh() {
   detailEpisodeRequest += 1
-  if (detailEpisodesRefreshTimer !== null) {
-    clearInterval(detailEpisodesRefreshTimer)
-    detailEpisodesRefreshTimer = null
-  }
 }
 
 function ensureWatchPlayerLayout() {
@@ -1317,9 +1307,6 @@ function openContentDetail(button) {
     }
 
     refreshEpisodes()
-    if (isEpisodic) {
-      detailEpisodesRefreshTimer = setInterval(refreshEpisodes, 5000)
-    }
   }
 
   buildRelatedContent(button)
@@ -1991,9 +1978,6 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
   }
 
   await refresh()
-  if (requestId === watchEpisodeRequest) {
-    watchEpisodesRefreshTimer = setInterval(refresh, 5000)
-  }
 }
 
 async function playContent(title, url, contentId, poster = '', episodeId = '') {

@@ -890,8 +890,8 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("episode-live-refresh-2", page)
-        self.assertIn("js/app.js?v=episode-live-refresh-2", page)
+        self.assertIn("watch-episodes-stable-4", page)
+        self.assertIn("js/app.js?v=watch-episodes-stable-4", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -1050,6 +1050,16 @@ class AuthenticationTests(unittest.TestCase):
                    VALUES (?,?,?,?,?,?,?,?)""",
                 [
                     (
+                        "episode-no-video",
+                        "anime-with-backups",
+                        "No video yet",
+                        1,
+                        3,
+                        "",
+                        "",
+                        3,
+                    ),
+                    (
                         "episode-with-primary",
                         "anime-with-backups",
                         "Primary video",
@@ -1068,16 +1078,6 @@ class AuthenticationTests(unittest.TestCase):
                         "",
                         "https://media.example.com/episodes/two.mp4",
                         2,
-                    ),
-                    (
-                        "episode-no-video",
-                        "anime-with-backups",
-                        "No video yet",
-                        1,
-                        3,
-                        "",
-                        "",
-                        3,
                     ),
                 ],
             )
