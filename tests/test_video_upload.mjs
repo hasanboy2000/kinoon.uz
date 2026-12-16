@@ -427,3 +427,35 @@ test('starts Bunny only after R2 upload fails', async () => {
     '/admin/video-upload-status/fallback-video'
   ])
 })
+
+test('does not retry a failed R2 and Bunny upload through the application server', async () => {
+  const requests = []
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-r2-video-upload') {
+      return jsonResponse(503, {error: 'R2 unavailable'})
+    }
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(502, {error: 'Bunny unavailable'})
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  await assert.rejects(
+    uploader.uploadVideoWithFallback(
+      {name: 'movie.mp4', size: 12},
+      'R2 and Bunny unavailable',
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      {preferR2: true, queueR2: true}
+    ),
+    error => error.noServerFallback === true && /R2 yuklashida xato/.test(error.message)
+  )
+
+  assert.deepEqual(requests, [
+    '/admin/create-r2-video-upload',
+    '/admin/create-video-upload'
+  ])
+})

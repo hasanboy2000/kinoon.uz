@@ -645,7 +645,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=video-upload-policy-6')
+        await import('/static/js/video-upload.js?v=video-upload-policy-7')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -1226,7 +1226,7 @@ async function saveEpisodeBatch(files) {
   let currentFileName = ''
   try {
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=video-upload-policy-6')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=video-upload-policy-7')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1363,7 +1363,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=video-upload-policy-6')
+        await import('/static/js/video-upload.js?v=video-upload-policy-7')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {

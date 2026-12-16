@@ -5,6 +5,7 @@ let tusClientPromise
 const bunnyStatusPollIntervalMs = 10_000
 const bunnyProcessingTimeoutMs = 15 * 60 * 1000
 const videoApiRequestTimeoutMs = 15_000
+const bunnyAuthorizationTimeoutMs = 45_000
 
 async function fetchWithTimeout(resource, options = {}, timeoutMs = videoApiRequestTimeoutMs) {
   const controller = new AbortController()
@@ -141,9 +142,12 @@ export async function uploadVideoToBunny(
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({title})
-    })
+    }, bunnyAuthorizationTimeoutMs)
   } catch (error) {
-    throw new Error(`Bunny upload ruxsatini olib bo‘lmadi: ${error.message}`)
+    const reason = error.name === 'AbortError'
+      ? 'Bunny serveri 45 soniyada javob bermadi.'
+      : error.message
+    throw new Error(`Bunny upload ruxsatini olib bo‘lmadi: ${reason}`)
   }
   const data = await readJsonResponse(response, 'Bunny')
   return new Promise((resolve, reject) => {
@@ -345,7 +349,7 @@ export async function uploadVideoWithFallback(
         const error = new Error(
           `R2 yuklashida xato: ${r2Message}. Bunny zaxirasida ham xato: ${bunnyMessage}`
         )
-        if (requiresTranscoding) error.noServerFallback = true
+        if (queueR2 || requiresTranscoding) error.noServerFallback = true
         throw error
       }
     }
@@ -364,9 +368,11 @@ export async function uploadVideoWithFallback(
     if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
     const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
     onBunnyFailure?.(bunnyMessage)
-    if (requiresTranscoding) {
+    if (queueR2 || requiresTranscoding) {
       const error = new Error(
-        `Bu video formati R2’da bevosita ijro etilmaydi va Bunny transkodlashi ishlamadi: ${bunnyMessage}`
+        queueR2
+          ? `R2’ga va Bunny’ga bevosita yuklab bo‘lmadi: ${bunnyMessage}`
+          : `Bu video formati R2’da bevosita ijro etilmaydi va Bunny transkodlashi ishlamadi: ${bunnyMessage}`
       )
       error.noServerFallback = true
       throw error
