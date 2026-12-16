@@ -66,6 +66,10 @@
       <div class="video-list-info">
         <b>{{ item.title }}</b>
         <small>{{ {'movie': 'Kino', 'serial': 'Serial', 'anime': 'Anime'}.get(item.type, item.type) }} · {{ item.min_age or 0 }}+ · {{ item.quality or 'HD' }}</small>
+        {% if item.video_sync_job %}
+        <small class="video-sync-status" data-video-sync-job="{{ item.video_sync_job.id }}" data-video-sync-status="{{ item.video_sync_job.status }}" data-video-sync-progress="{{ item.video_sync_job.progress }}" title="{{ item.video_sync_job.last_error or '' }}"></small>
+        {% if item.video_sync_job.status == 'failed' %}<button type="button" class="video-sync-retry" data-video-sync-retry="{{ item.video_sync_job.id }}">Bunny’ga qayta yuborish</button>{% endif %}
+        {% endif %}
       </div>
       <span class="video-list-status {{ 'is-active' if item.active else 'is-inactive' }}">{{ 'Faol' if item.active else 'Nofaol' }}</span>
       <div class="video-list-actions">
@@ -104,6 +108,10 @@
       <div class="video-list-info">
         <b>{{ episode.content_title or 'Kontent' }} — {{ episode.title }}</b>
         <small>Qism · {{ episode.season or 1 }}-mavsum · {{ episode.episode_number or 1 }}-qism · {{ episode.content_quality or 'HD' }}</small>
+        {% if episode.video_sync_job %}
+        <small class="video-sync-status" data-video-sync-job="{{ episode.video_sync_job.id }}" data-video-sync-status="{{ episode.video_sync_job.status }}" data-video-sync-progress="{{ episode.video_sync_job.progress }}" title="{{ episode.video_sync_job.last_error or '' }}"></small>
+        {% if episode.video_sync_job.status == 'failed' %}<button type="button" class="video-sync-retry" data-video-sync-retry="{{ episode.video_sync_job.id }}">Bunny’ga qayta yuborish</button>{% endif %}
+        {% endif %}
       </div>
       <span class="video-list-status {{ 'is-active' if episode.content_active else 'is-inactive' }}">{{ 'Faol' if episode.content_active else 'Nofaol' }}</span>
       <div class="video-list-actions">

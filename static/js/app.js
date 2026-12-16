@@ -4588,22 +4588,46 @@ document.getElementById('playerSearchForm')?.addEventListener('submit', event =>
 function routeFromHash() {
   const route = location.hash.slice(1)
   if (route.startsWith('watch/')) {
-    const contentId = decodeURIComponent(route.slice(6))
-    const item = [...document.querySelectorAll('[data-player][data-content-id]')]
-      .find(button =>
-        button.dataset.contentId === contentId &&
-        isContentAllowedForAge(button.dataset.minAge)
-      )
+    let contentId
+    try {
+      contentId = decodeURIComponent(route.slice(6))
+    } catch {
+      contentReturnHash = '#home'
+      lastSectionHash = '#home'
+      history.replaceState(history.state, '', '#home')
+      showPublicView('home')
+      showErrorToast('Video havolasi noto‘g‘ri.')
+      return
+    }
+
+    let item = [...document.querySelectorAll('[data-player][data-content-id]')]
+      .find(button => button.dataset.contentId === contentId)
+    if (!item) {
+      const catalogItem = searchItems.find(entry => String(entry.id) === contentId)
+      if (catalogItem) item = contentTrigger(catalogItem)
+    }
+
     if (item) {
+      if (!isContentAllowedForAge(item.dataset.minAge)) {
+        openFooterPanel('age')
+        return
+      }
       const section = ({movie: 'catalog', serial: 'serials', anime: 'anime'})[item.dataset.contentType] || 'catalog'
       contentReturnHash = `#${section}`
       lastSectionHash = contentReturnHash
       showPublicView(section)
-      if (playerModal.hidden && activeWatchContent?.dataset.contentId !== contentId) {
+      if (playerModal.hidden || activeWatchContent?.dataset.contentId !== contentId) {
         openSelectedVideo(item)
       }
       return
     }
+
+    contentReturnHash = '#home'
+    lastSectionHash = '#home'
+    history.replaceState(history.state, '', '#home')
+    showPublicView('home')
+    showErrorToast('Bu video topilmadi yoki katalogda faol emas.')
+    return
   }
   if (route.startsWith('search/')) {
     const query = decodeURIComponent(route.slice(7))

@@ -197,6 +197,28 @@ class AuthenticationTests(unittest.TestCase):
                     created_at TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'new'
                 );
+                CREATE TABLE video_sync_jobs (
+                    id TEXT PRIMARY KEY,
+                    owner_type TEXT NOT NULL,
+                    owner_id TEXT NOT NULL,
+                    content_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    r2_public_url TEXT NOT NULL,
+                    storage_key TEXT NOT NULL,
+                    content_type TEXT NOT NULL,
+                    byte_size BIGINT NOT NULL,
+                    bunny_video_id TEXT NOT NULL DEFAULT '',
+                    bunny_url TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    progress INTEGER NOT NULL DEFAULT 0,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    next_attempt_at TEXT NOT NULL,
+                    lease_expires_at TEXT NOT NULL DEFAULT '',
+                    UNIQUE(owner_type,owner_id,r2_public_url)
+                );
             """)
         zenvio.ensure_account_columns()
         zenvio.app.config["TESTING"] = True
@@ -285,17 +307,59 @@ class AuthenticationTests(unittest.TestCase):
             [True, False],
         )
 
-    def test_r2_direct_upload_rejects_formats_requiring_transcoding(self):
+    def test_homepage_uses_backup_video_url_when_primary_url_is_missing(self):
+        backup_url = "https://media.example.com/content/videos/backup.mp4"
+        with zenvio.get_db() as db:
+            db.execute(
+                """INSERT INTO content
+                   (id,type,title,video_url,backup_video_url,active)
+                   VALUES (?,?,?,?,?,1)""",
+                ("backup-video", "movie", "Zaxira manbali kino", "", backup_url),
+            )
+        zenvio._cached_home.cache_clear()
+        self.addCleanup(zenvio._cached_home.cache_clear)
+
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+        search_data = re.search(
+            r'<script id="searchData" type="application/json">(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(search_data)
+        item = next(
+            item for item in json.loads(search_data.group(1))
+            if item["id"] == "backup-video"
+        )
+
+        self.assertEqual(item["video_url"], backup_url)
+
+    def test_r2_direct_upload_accepts_supported_transcoding_formats(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
 
-        response = self.client.post(
-            "/admin/create-r2-video-upload",
-            json={"filename": "movie.mkv", "size": 1024},
-        )
+        r2 = Mock()
+        r2.generate_presigned_url.return_value = "https://r2.example/upload-token"
+        with (
+            patch.object(zenvio, "R2_CONFIGURED", True),
+            patch.object(zenvio, "R2_BUCKET_NAME", "test-bucket"),
+            patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"),
+            patch.object(zenvio, "r2_client", return_value=r2),
+        ):
+            for extension in (".mp4", ".webm", ".mov", ".mkv", ".ts"):
+                with self.subTest(extension=extension):
+                    response = self.client.post(
+                        "/admin/create-r2-video-upload",
+                        json={"filename": f"movie{extension}", "size": 1024},
+                    )
+                    self.assertEqual(response.status_code, 200)
 
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("Bunny", response.get_json()["error"])
+            rejected = self.client.post(
+                "/admin/create-r2-video-upload",
+                json={"filename": "movie.exe", "size": 1024},
+            )
+
+        self.assertEqual(rejected.status_code, 400)
 
     def test_watch_route_redirects_to_client_side_player(self):
         response = self.client.get("/watch/test-movie")
@@ -955,8 +1019,8 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("anime-episode-catalog-6", page)
-        self.assertIn("js/app.js?v=anime-episode-catalog-6", page)
+        self.assertIn("anime-episode-catalog-7", page)
+        self.assertIn("js/app.js?v=anime-episode-catalog-7", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -1505,6 +1569,196 @@ class AuthenticationTests(unittest.TestCase):
                 "https://media.example.com/content/videos/"
             )
         )
+
+    def test_r2_admin_uploads_enqueue_content_and_episode_sync_jobs(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.execute("""
+                CREATE TABLE r2_media_objects (
+                    path TEXT PRIMARY KEY,
+                    storage_key TEXT NOT NULL UNIQUE,
+                    public_url TEXT NOT NULL UNIQUE,
+                    content_type TEXT NOT NULL,
+                    byte_size INTEGER NOT NULL
+                )
+            """)
+            db.executemany(
+                """INSERT INTO r2_media_objects
+                   (path,storage_key,public_url,content_type,byte_size)
+                   VALUES (?,?,?,?,?)""",
+                [
+                    (
+                        "content/videos/movie.mkv",
+                        "content/videos/movie.mkv",
+                        "https://media.example.com/content/videos/movie.mkv",
+                        "video/x-matroska",
+                        123,
+                    ),
+                    (
+                        "content/videos/episode.mkv",
+                        "content/videos/episode.mkv",
+                        "https://media.example.com/content/videos/episode.mkv",
+                        "video/x-matroska",
+                        456,
+                    ),
+                ],
+            )
+
+        with patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"):
+            content_response = self.client.post(
+                "/admin/content",
+                json={
+                    "type": "movie",
+                    "title": "Navbatdagi kino",
+                    "video_url": "https://media.example.com/content/videos/movie.mkv",
+                },
+            )
+            episode_response = self.client.post(
+                "/admin/episode",
+                json={
+                    "content_id": "queued-parent",
+                    "title": "Navbatdagi qism",
+                    "video_url": "https://media.example.com/content/videos/episode.mkv",
+                },
+            )
+            episodes_response = self.client.get("/api/episodes?content_id=queued-parent")
+            homepage_response = self.client.get("/")
+            sync_list_response = self.client.get("/admin/video-sync")
+            zenvio._cached_admin.cache_clear()
+            admin_response = self.client.get("/admin")
+
+        self.assertEqual(content_response.status_code, 200)
+        self.assertEqual(episode_response.status_code, 200)
+        self.assertEqual(content_response.get_json()["sync"]["status"], "queued")
+        self.assertEqual(episode_response.get_json()["sync"]["status"], "queued")
+        self.assertEqual(sync_list_response.status_code, 200)
+        self.assertEqual(len(sync_list_response.get_json()["jobs"]), 2)
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertIn('data-video-sync-status="queued"', admin_response.get_data(as_text=True))
+        self.assertEqual(episodes_response.status_code, 200)
+        episode = episodes_response.get_json()["episodes"][0]
+        self.assertEqual(episode["video_url"], "")
+        self.assertEqual(episode["backup_video_url"], "")
+        search_data = re.search(
+            r'<script id="searchData" type="application/json">(.*?)</script>',
+            homepage_response.get_data(as_text=True),
+            re.DOTALL,
+        )
+        self.assertIsNotNone(search_data)
+        catalog = json.loads(search_data.group(1))
+        queued_movie = next(item for item in catalog if item["title"] == "Navbatdagi kino")
+        self.assertEqual(queued_movie["video_url"], "")
+        with zenvio.get_db() as db:
+            jobs = db.execute(
+                "SELECT owner_type,status,storage_key,byte_size FROM video_sync_jobs ORDER BY owner_type"
+            ).fetchall()
+        self.assertEqual(
+            [
+                (job["owner_type"], job["status"], job["storage_key"], job["byte_size"])
+                for job in jobs
+            ],
+            [
+                ("content", "queued", "content/videos/movie.mkv", 123),
+                ("episode", "queued", "content/videos/episode.mkv", 456),
+            ],
+        )
+
+    def test_bunny_sync_streams_r2_video_and_switches_playback_after_processing(self):
+        source_url = "https://media.example.com/content/videos/queued.mp4"
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,video_url) VALUES (?,?,?,?)",
+                ("queued-content", "movie", "Navbatdagi kino", source_url),
+            )
+            db.execute(
+                """INSERT INTO video_sync_jobs
+                   (id,owner_type,owner_id,content_id,title,r2_public_url,storage_key,
+                    content_type,byte_size,status,progress,attempts,last_error,created_at,
+                    updated_at,next_attempt_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,'sending',0,1,'',?,?,?)""",
+                (
+                    "sync-job", "content", "queued-content", "queued-content",
+                    "Navbatdagi kino", source_url, "content/videos/queued.mp4",
+                    "video/mp4", 5, "2025-01-01", "2025-01-01", "2025-01-01",
+                ),
+            )
+        r2 = Mock()
+        r2.get_object.return_value = {"Body": io.BytesIO(b"video")}
+        bunny_responses = [
+            {"guid": "bunny-video-id"},
+            {"status": 4, "encodeProgress": 100},
+        ]
+        with (
+            patch.object(zenvio, "BUNNY_LIBRARY_ID", "library-id"),
+            patch.object(zenvio, "BUNNY_API_KEY", "test-api-key"),
+            patch.object(zenvio, "R2_BUCKET_NAME", "test-bucket"),
+            patch.object(zenvio, "r2_client", return_value=r2),
+            patch.object(zenvio, "bunny_api_request", side_effect=bunny_responses) as bunny_api,
+            patch.object(zenvio.requests, "put", return_value=Mock(ok=True)) as bunny_upload,
+        ):
+            zenvio.process_bunny_sync_job({
+                "id": "sync-job",
+                "owner_type": "content",
+                "owner_id": "queued-content",
+                "content_id": "queued-content",
+                "title": "Navbatdagi kino",
+                "r2_public_url": source_url,
+                "storage_key": "content/videos/queued.mp4",
+                "content_type": "video/mp4",
+                "byte_size": 5,
+                "bunny_video_id": "",
+                "bunny_url": "",
+                "attempts": 1,
+            })
+
+        with zenvio.get_db() as db:
+            content = db.execute(
+                "SELECT video_url,backup_video_url FROM content WHERE id='queued-content'"
+            ).fetchone()
+            job = db.execute(
+                "SELECT status,progress,bunny_video_id FROM video_sync_jobs WHERE id='sync-job'"
+            ).fetchone()
+        self.assertEqual(
+            content["video_url"],
+            "https://player.mediadelivery.net/embed/library-id/bunny-video-id",
+        )
+        self.assertEqual(content["backup_video_url"], source_url)
+        self.assertEqual((job["status"], job["progress"], job["bunny_video_id"]), ("ready", 100, "bunny-video-id"))
+        r2.get_object.assert_called_once_with(
+            Bucket="test-bucket",
+            Key="content/videos/queued.mp4",
+        )
+        bunny_upload.assert_called_once()
+        self.assertEqual(bunny_api.call_count, 2)
+
+    def test_admin_can_retry_failed_video_sync_jobs(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.execute(
+                """INSERT INTO video_sync_jobs
+                   (id,owner_type,owner_id,content_id,title,r2_public_url,storage_key,
+                    content_type,byte_size,status,progress,attempts,last_error,created_at,
+                    updated_at,next_attempt_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,'failed',0,5,'Bunny error',?,?,?)""",
+                (
+                    "retry-job", "content", "retry-content", "retry-content",
+                    "Retry video", "https://media.example.com/video.mp4",
+                    "content/videos/retry.mp4", "video/mp4", 5,
+                    "2025-01-01", "2025-01-01", "2025-01-01",
+                ),
+            )
+
+        response = self.client.post("/admin/video-sync/retry-job/retry")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "queued")
+        with zenvio.get_db() as db:
+            job = db.execute(
+                "SELECT status,attempts,last_error FROM video_sync_jobs WHERE id='retry-job'"
+            ).fetchone()
+        self.assertEqual((job["status"], job["attempts"], job["last_error"]), ("queued", 0, ""))
 
     def test_video_upload_shows_r2_failure_reason(self):
         with self.client.session_transaction() as browser_session:

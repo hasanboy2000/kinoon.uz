@@ -278,22 +278,23 @@ test('uses R2 immediately when direct playback is preferred', async () => {
   ])
 })
 
-test('transcodes formats outside direct R2 playback before saving', async () => {
+test('uploads non-direct video formats to R2 before queuing Bunny processing', async () => {
   const requests = []
-  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.window = {}
+  globalThis.XMLHttpRequest = SuccessfulXhr
   globalThis.fetch = async url => {
     requests.push(url)
-    if (url === '/admin/create-video-upload') {
+    if (url === '/admin/create-r2-video-upload') {
       return jsonResponse(200, {
-        signature: 'signature',
-        expirationTime: 123,
-        libraryId: 'library',
-        videoId: 'mkv-video',
-        embedUrl: 'https://player.mediadelivery.net/embed/library/mkv-video'
+        uploadUrl: 'https://r2.example/upload',
+        uploadToken: 'signed-token',
+        contentType: 'video/x-matroska',
+        publicUrl: 'https://media.example.com/movie.mkv',
+        expirationTime: Date.now() / 1000 + 600
       })
     }
-    if (url === '/admin/video-upload-status/mkv-video') {
-      return jsonResponse(200, {status: 4, encodeProgress: 100})
+    if (url === '/admin/register-r2-video-upload') {
+      return jsonResponse(200, {publicUrl: 'https://media.example.com/movie.mkv'})
     }
     throw new Error(`Unexpected request: ${url}`)
   }
@@ -305,14 +306,14 @@ test('transcodes formats outside direct R2 playback before saving', async () => 
     () => {},
     () => {},
     () => {},
-    {preferR2: true, waitForProcessing: false}
+    {preferR2: true, queueR2: true, waitForProcessing: false}
   )
 
-  assert.equal(result.provider, 'Bunny')
-  assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/mkv-video')
+  assert.equal(result.provider, 'R2')
+  assert.equal(result.videoUrl, 'https://media.example.com/movie.mkv')
   assert.deepEqual(requests, [
-    '/admin/create-video-upload',
-    '/admin/video-upload-status/mkv-video'
+    '/admin/create-r2-video-upload',
+    '/admin/register-r2-video-upload'
   ])
 })
 
@@ -332,12 +333,15 @@ test('does not save an untranscoded fallback when Bunny rejects a non-direct for
       () => {},
       () => {},
       () => {},
-      {preferR2: true}
+      {preferR2: true, queueR2: true}
     ),
-    error => error.noServerFallback === true && /transkodlashi ishlamadi/.test(error.message)
+    error => error.noServerFallback === true && /Bunny zaxirasida ham xato/.test(error.message)
   )
 
-  assert.deepEqual(requests, ['/admin/create-video-upload'])
+  assert.deepEqual(requests, [
+    '/admin/create-r2-video-upload',
+    '/admin/create-video-upload'
+  ])
 })
 
 test('retries an R2 upload after a network error', async () => {

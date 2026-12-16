@@ -12,6 +12,7 @@ import mimetypes
 import smtplib
 import subprocess
 import tempfile
+import threading
 import time
 from functools import lru_cache
 from contextlib import closing, contextmanager
@@ -28,6 +29,7 @@ from datetime import datetime, timedelta
 import imageio_ffmpeg
 import boto3
 import jwt
+import requests
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -131,6 +133,14 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_VIDEO_UPLOAD_BYTES + MAX_POSTER_UPLOAD_BY
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
 app.config["SESSION_REFRESH_EACH_REQUEST"] = True
 R2_VIDEO_UPLOAD_TTL_SECONDS = 6 * 60 * 60
+BUNNY_SYNC_RETRY_LIMIT = 5
+BUNNY_SYNC_POLL_SECONDS = 10
+BUNNY_SYNC_PROCESSING_TIMEOUT_SECONDS = 15 * 60
+BUNNY_SYNC_LEASE_SECONDS = 2 * 60 * 60
+BUNNY_SYNC_WORKER_POLL_SECONDS = 3
+BUNNY_SYNC_WAKE = threading.Event()
+BUNNY_SYNC_WORKER_LOCK = threading.Lock()
+BUNNY_SYNC_WORKER_STARTED = False
 
 
 @app.errorhandler(RequestEntityTooLarge)
@@ -446,6 +456,377 @@ def save_r2_media(db, relative_path, stream, size, content_type):
             app.logger.exception("Failed to clean up an unreferenced R2 object")
         raise
     return public_url
+
+
+class BunnySyncError(Exception):
+    def __init__(self, message, status_code=None, permanent=False):
+        super().__init__(message)
+        self.status_code = status_code
+        self.permanent = permanent
+
+
+def is_r2_video_url(video_url):
+    return bool(
+        isinstance(video_url, str)
+        and R2_PUBLIC_URL
+        and video_url.startswith(f"{R2_PUBLIC_URL}/content/videos/")
+    )
+
+
+def r2_video_requires_bunny(video_url):
+    if not is_r2_video_url(video_url):
+        return False
+    extension = Path(urlparse(video_url).path).suffix.lower()
+    return extension not in {".mp4", ".webm"}
+
+
+def r2_video_sync_is_pending(video_url, status):
+    if not is_r2_video_url(video_url):
+        return False
+    if status in {"queued", "sending", "transcoding", "retrying"}:
+        return True
+    return status != "ready" and r2_video_requires_bunny(video_url)
+
+
+def enqueue_bunny_video_sync(db, owner_type, owner_id, content_id, title, r2_public_url):
+    if not is_r2_video_url(r2_public_url):
+        return None
+    if owner_type not in {"content", "episode"}:
+        raise ValueError("Video synchronization owner type is invalid.")
+
+    media = db.execute(
+        """SELECT storage_key,content_type,byte_size
+           FROM r2_media_objects WHERE public_url=?""",
+        (r2_public_url,),
+    ).fetchone()
+    if not media:
+        raise CloudStorageError("R2 video is not registered in the media database.")
+
+    now = datetime.utcnow()
+    now_text = now.isoformat()
+    existing = db.execute(
+        """SELECT id,status FROM video_sync_jobs
+           WHERE owner_type=? AND owner_id=? AND r2_public_url=?""",
+        (owner_type, owner_id, r2_public_url),
+    ).fetchone()
+    if existing and existing["status"] in {
+        "queued", "sending", "transcoding", "retrying", "ready"
+    }:
+        return {"job_id": existing["id"], "status": existing["status"]}
+
+    if existing:
+        job_id = existing["id"]
+        db.execute(
+            """UPDATE video_sync_jobs
+               SET title=?,storage_key=?,content_type=?,byte_size=?,bunny_video_id='',
+                   bunny_url='',status='queued',progress=0,attempts=0,last_error='',
+                   updated_at=?,next_attempt_at=?,lease_expires_at=''
+               WHERE id=?""",
+            (
+                title, media["storage_key"], media["content_type"], media["byte_size"],
+                now_text, now_text, job_id,
+            ),
+        )
+    else:
+        job_id = str(uuid.uuid4())
+        db.execute(
+            """INSERT INTO video_sync_jobs
+               (id,owner_type,owner_id,content_id,title,r2_public_url,storage_key,
+                content_type,byte_size,status,progress,attempts,last_error,created_at,
+                updated_at,next_attempt_at)
+               VALUES (?,?,?,?,?,?,?,?,?,'queued',0,0,'',?,?,?)""",
+            (
+                job_id, owner_type, owner_id, content_id, title, r2_public_url,
+                media["storage_key"], media["content_type"], media["byte_size"],
+                now_text, now_text, now_text,
+            ),
+        )
+    BUNNY_SYNC_WAKE.set()
+    return {"job_id": job_id, "status": "queued"}
+
+
+def bunny_api_request(method, path, payload=None):
+    if not BUNNY_LIBRARY_ID or not BUNNY_API_KEY:
+        raise BunnySyncError(
+            "BUNNY_LIBRARY_ID yoki BUNNY_API_KEY sozlanmagan.",
+            permanent=True,
+        )
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"AccessKey": BUNNY_API_KEY, "Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    bunny_request = Request(
+        f"https://video.bunnycdn.com/library/{BUNNY_LIBRARY_ID}/{path}",
+        data=body,
+        headers=headers,
+        method=method,
+    )
+    try:
+        with urlopen(bunny_request, timeout=30) as bunny_response:
+            response_body = bunny_response.read().decode("utf-8")
+    except HTTPError as error:
+        try:
+            error_body = error.read().decode("utf-8")
+            error_data = json.loads(error_body)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            error_data = {}
+        detail = ""
+        if isinstance(error_data, dict):
+            detail = str(
+                error_data.get("Message")
+                or error_data.get("message")
+                or error_data.get("error")
+                or ""
+            ).strip()
+        raise BunnySyncError(
+            f"Bunny API xatosi (HTTP {error.code})"
+            + (f": {detail[:240]}" if detail else "."),
+            status_code=error.code,
+            permanent=400 <= error.code < 500 and error.code not in {408, 429},
+        ) from error
+    except (URLError, TimeoutError, OSError) as error:
+        reason = getattr(error, "reason", None) or str(error)
+        raise BunnySyncError(f"Bunny xizmatiga ulanib bo‘lmadi: {str(reason)[:240]}") from error
+    try:
+        response_data = json.loads(response_body)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise BunnySyncError("Bunny API noto‘g‘ri JSON javob qaytardi.") from error
+    if not isinstance(response_data, dict):
+        raise BunnySyncError("Bunny API javobining formati noto‘g‘ri.")
+    return response_data
+
+
+def update_bunny_sync_job(job_id, **values):
+    allowed_columns = {
+        "bunny_video_id", "bunny_url", "status", "progress", "last_error",
+        "updated_at", "next_attempt_at", "lease_expires_at",
+    }
+    if not values or set(values) - allowed_columns:
+        raise ValueError("Invalid Bunny synchronization job update.")
+    assignments = ",".join(f"{column}=?" for column in values)
+    with get_db() as db:
+        db.execute(
+            f"UPDATE video_sync_jobs SET {assignments} WHERE id=?",
+            (*values.values(), job_id),
+        )
+
+
+def claim_bunny_sync_job():
+    now = datetime.utcnow()
+    now_text = now.isoformat()
+    lease_until = (now + timedelta(seconds=BUNNY_SYNC_LEASE_SECONDS)).isoformat()
+    with get_db() as db:
+        db.execute(
+            """UPDATE video_sync_jobs
+               SET status='failed',progress=0,last_error='Vazifa qayta urinib ko‘rish limitiga yetdi.',
+                   updated_at=?,lease_expires_at=''
+               WHERE status IN ('sending','transcoding') AND attempts>=?
+                 AND lease_expires_at<=?""",
+            (now_text, BUNNY_SYNC_RETRY_LIMIT, now_text),
+        )
+        row = db.execute(
+            """SELECT * FROM video_sync_jobs
+               WHERE (status IN ('queued','retrying') AND next_attempt_at<=?)
+                  OR (status IN ('sending','transcoding') AND lease_expires_at<=?)
+               ORDER BY created_at,id LIMIT 1""",
+            (now_text, now_text),
+        ).fetchone()
+        if not row:
+            return None
+        claimed = db.execute(
+            """UPDATE video_sync_jobs
+               SET status='sending',attempts=attempts+1,last_error='',
+                   updated_at=?,lease_expires_at=?
+               WHERE id=? AND (
+                   (status IN ('queued','retrying') AND next_attempt_at<=?)
+                   OR (status IN ('sending','transcoding') AND lease_expires_at<=?)
+               )""",
+            (now_text, lease_until, row["id"], now_text, now_text),
+        )
+        if claimed.rowcount != 1:
+            return None
+        job = dict(row)
+        job["status"] = "sending"
+        job["attempts"] += 1
+        job["lease_expires_at"] = lease_until
+        return job
+
+
+def mark_bunny_sync_failure(job, error):
+    now = datetime.utcnow()
+    permanent = isinstance(error, BunnySyncError) and error.permanent
+    if job["attempts"] >= BUNNY_SYNC_RETRY_LIMIT or permanent:
+        status = "failed"
+        next_attempt = now
+    else:
+        status = "retrying"
+        retry_seconds = min(60 * (2 ** max(0, job["attempts"] - 1)), 3600)
+        next_attempt = now + timedelta(seconds=retry_seconds)
+    update_bunny_sync_job(
+        job["id"],
+        status=status,
+        progress=0,
+        last_error=(str(error).strip() or type(error).__name__)[:1000],
+        updated_at=now.isoformat(),
+        next_attempt_at=next_attempt.isoformat(),
+        lease_expires_at="",
+    )
+    bump_catalog_revision()
+
+
+def process_bunny_sync_job(job):
+    video_id = job["bunny_video_id"]
+    bunny_url = job["bunny_url"]
+    if not video_id:
+        video = bunny_api_request(
+            "POST",
+            "videos",
+            {"title": job["title"]},
+        )
+        video_id = video.get("guid")
+        if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9-]+", video_id):
+            raise BunnySyncError("Bunny javobida yaroqli video ID topilmadi.", permanent=True)
+        bunny_url = f"https://player.mediadelivery.net/embed/{BUNNY_LIBRARY_ID}/{video_id}"
+        update_bunny_sync_job(
+            job["id"],
+            bunny_video_id=video_id,
+            bunny_url=bunny_url,
+            updated_at=datetime.utcnow().isoformat(),
+        )
+
+    if not BUNNY_LIBRARY_ID or not BUNNY_API_KEY:
+        raise BunnySyncError("Bunny sozlamalari kiritilmagan.", permanent=True)
+    try:
+        stored_object = r2_client().get_object(
+            Bucket=R2_BUCKET_NAME,
+            Key=job["storage_key"],
+        )
+    except (BotoCoreError, ClientError, OSError) as error:
+        raise BunnySyncError(f"R2 faylini o‘qib bo‘lmadi: {describe_r2_error(error)}") from error
+
+    upload_url = (
+        f"https://video.bunnycdn.com/library/{BUNNY_LIBRARY_ID}/videos/{video_id}"
+    )
+    try:
+        with closing(stored_object["Body"]) as source:
+            response = requests.put(
+                upload_url,
+                data=source,
+                headers={
+                    "AccessKey": BUNNY_API_KEY,
+                    "Content-Type": job["content_type"],
+                    "Content-Length": str(job["byte_size"]),
+                },
+                timeout=(30, 1800),
+            )
+    except requests.RequestException as error:
+        raise BunnySyncError(f"R2’dan Bunny’ga uzatish muvaffaqiyatsiz: {str(error)[:240]}") from error
+    if not response.ok:
+        detail = str(response.text or "").strip()[:240]
+        raise BunnySyncError(
+            f"Bunny video faylni qabul qilmadi (HTTP {response.status_code})"
+            + (f": {detail}" if detail else "."),
+            status_code=response.status_code,
+            permanent=400 <= response.status_code < 500
+            and response.status_code not in {408, 429},
+        )
+
+    update_bunny_sync_job(
+        job["id"],
+        status="transcoding",
+        progress=0,
+        updated_at=datetime.utcnow().isoformat(),
+        lease_expires_at=(datetime.utcnow() + timedelta(seconds=BUNNY_SYNC_LEASE_SECONDS)).isoformat(),
+    )
+    deadline = time.monotonic() + BUNNY_SYNC_PROCESSING_TIMEOUT_SECONDS
+    while True:
+        video = bunny_api_request("GET", f"videos/{video_id}")
+        status = video.get("status")
+        progress = video.get("encodeProgress", 0)
+        if status == 4:
+            break
+        if status == 5:
+            raise BunnySyncError("Bunny videoni transkodlay olmadi.", permanent=True)
+        if not isinstance(status, int) or isinstance(status, bool) or status not in range(5):
+            raise BunnySyncError("Bunny video holati noto‘g‘ri javob qaytardi.")
+        if not isinstance(progress, int) or isinstance(progress, bool):
+            progress = 0
+        now = datetime.utcnow()
+        update_bunny_sync_job(
+            job["id"],
+            status="transcoding",
+            progress=max(0, min(100, progress)),
+            updated_at=now.isoformat(),
+            lease_expires_at=(now + timedelta(seconds=BUNNY_SYNC_LEASE_SECONDS)).isoformat(),
+        )
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise BunnySyncError("Bunny transkodlashi 15 daqiqada tugamadi.")
+        time.sleep(min(BUNNY_SYNC_POLL_SECONDS, remaining))
+
+    with get_db() as db:
+        if job["owner_type"] == "content":
+            saved = db.execute(
+                """UPDATE content SET video_url=?,backup_video_url=?
+                   WHERE id=? AND video_url=?""",
+                (bunny_url, job["r2_public_url"], job["owner_id"], job["r2_public_url"]),
+            )
+        else:
+            saved = db.execute(
+                """UPDATE episodes SET video_url=?,backup_video_url=?
+                   WHERE id=? AND video_url=?""",
+                (bunny_url, job["r2_public_url"], job["owner_id"], job["r2_public_url"]),
+            )
+        final_status = "ready" if saved.rowcount == 1 else "superseded"
+        db.execute(
+            """UPDATE video_sync_jobs
+               SET status=?,progress=100,last_error='',updated_at=?,
+                   lease_expires_at=''
+               WHERE id=?""",
+            (final_status, datetime.utcnow().isoformat(), job["id"]),
+        )
+
+
+def bunny_sync_worker_loop():
+    while True:
+        try:
+            job = claim_bunny_sync_job()
+            if not job:
+                BUNNY_SYNC_WAKE.wait(BUNNY_SYNC_WORKER_POLL_SECONDS)
+                BUNNY_SYNC_WAKE.clear()
+                continue
+            try:
+                process_bunny_sync_job(job)
+            except Exception as error:
+                app.logger.exception("Bunny synchronization job %s failed", job["id"])
+                mark_bunny_sync_failure(job, error)
+            else:
+                try:
+                    bump_catalog_revision()
+                except Exception:
+                    app.logger.exception("Could not refresh the catalog after Bunny sync")
+        except Exception:
+            app.logger.exception("Bunny synchronization worker iteration failed")
+            time.sleep(BUNNY_SYNC_WORKER_POLL_SECONDS)
+
+
+@app.before_request
+def ensure_bunny_sync_worker():
+    global BUNNY_SYNC_WORKER_STARTED
+    if app.config.get("TESTING"):
+        return
+    if BUNNY_SYNC_WORKER_STARTED:
+        return
+    with BUNNY_SYNC_WORKER_LOCK:
+        if BUNNY_SYNC_WORKER_STARTED:
+            return
+        worker = threading.Thread(
+            target=bunny_sync_worker_loop,
+            name="bunny-video-sync",
+            daemon=True,
+        )
+        worker.start()
+        BUNNY_SYNC_WORKER_STARTED = True
 
 
 def is_uploaded_video_url(video_url):
@@ -1056,6 +1437,28 @@ def init_db():
                 content_type TEXT NOT NULL,
                 byte_size BIGINT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS video_sync_jobs (
+                id TEXT PRIMARY KEY,
+                owner_type TEXT NOT NULL,
+                owner_id TEXT NOT NULL,
+                content_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                r2_public_url TEXT NOT NULL,
+                storage_key TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                byte_size BIGINT NOT NULL,
+                bunny_video_id TEXT NOT NULL DEFAULT '',
+                bunny_url TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'queued',
+                progress INTEGER NOT NULL DEFAULT 0,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                next_attempt_at TEXT NOT NULL,
+                lease_expires_at TEXT NOT NULL DEFAULT '',
+                UNIQUE(owner_type,owner_id,r2_public_url)
+            );
             CREATE TABLE IF NOT EXISTS app_migrations (
                 name TEXT PRIMARY KEY,
                 completed_at TEXT NOT NULL
@@ -1124,6 +1527,10 @@ def init_db():
         )
         db.execute(
             "CREATE INDEX IF NOT EXISTS idx_episodes_content_sort ON episodes(content_id, season, episode_number)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_video_sync_jobs_queue "
+            "ON video_sync_jobs(status,next_attempt_at,created_at)"
         )
         comment_columns = {row["name"] for row in db.execute("PRAGMA table_info(comments)").fetchall()}
         if "video_id" not in comment_columns:
@@ -1594,8 +2001,11 @@ def _cached_home(revision, authenticated, auth_error):
         ).fetchall()]
         anime_episode_summaries = {}
         for row in db.execute("""
-            SELECT e.content_id,e.title,e.season,e.episode_number,
-                   COALESCE(NULLIF(e.video_url,''),NULLIF(e.backup_video_url,''),'') AS video_url
+            SELECT e.id,e.content_id,e.title,e.season,e.episode_number,
+                   COALESCE(NULLIF(e.video_url,''),NULLIF(e.backup_video_url,''),'') AS video_url,
+                   (SELECT j.status FROM video_sync_jobs j
+                    WHERE j.owner_type='episode' AND j.owner_id=e.id
+                    ORDER BY j.updated_at DESC LIMIT 1) AS sync_status
             FROM episodes e
             JOIN content c ON c.id=e.content_id
             WHERE c.type='anime' AND c.active=1
@@ -1606,11 +2016,16 @@ def _cached_home(revision, authenticated, auth_error):
             )
             summary["count"] += 1
             if len(summary["episodes"]) < 4:
+                episode_video_url = row["video_url"]
+                if (
+                    r2_video_sync_is_pending(episode_video_url, row["sync_status"])
+                ):
+                    episode_video_url = ""
                 summary["episodes"].append({
                     "title": row["title"],
                     "season": row["season"] or 1,
                     "episode_number": row["episode_number"] or 1,
-                    "has_video": bool(row["video_url"]),
+                    "has_video": bool(episode_video_url),
                 })
         view_counts = {
             row["content_id"]: dict(row)
@@ -1654,6 +2069,18 @@ def _cached_home(revision, authenticated, auth_error):
         serials = [dict(row) for row in db.execute(
             "SELECT * FROM content WHERE type='serial' AND active=1 ORDER BY sort_order,title"
         ).fetchall()]
+        content_sync_statuses = {
+            row["owner_id"]: row["status"]
+            for row in db.execute(
+                """SELECT owner_id,status FROM (
+                       SELECT owner_id,status,
+                              ROW_NUMBER() OVER (
+                                  PARTITION BY owner_id ORDER BY updated_at DESC
+                              ) AS job_rank
+                       FROM video_sync_jobs WHERE owner_type='content'
+                   ) WHERE job_rank=1"""
+            ).fetchall()
+        }
     for item in anime:
         summary = anime_episode_summaries.get(item["id"], {"count": 0, "episodes": []})
         item["episode_count"] = summary["count"]
@@ -1675,6 +2102,19 @@ def _cached_home(revision, authenticated, auth_error):
     ]
     catalog_items = movies + serials + anime
     for item in catalog_items:
+        sync_status = content_sync_statuses.get(item["id"])
+        pending_transcode = r2_video_sync_is_pending(
+            item.get("video_url") or item.get("backup_video_url"),
+            sync_status,
+        )
+        if pending_transcode:
+            item["video_url"] = ""
+        if (
+            not item.get("video_url")
+            and item.get("backup_video_url")
+            and not pending_transcode
+        ):
+            item["video_url"] = item["backup_video_url"]
         views = view_counts.get(item["id"], {})
         rating = rating_counts.get(item["id"], {})
         item["views_count"] = views.get("total", 0)
@@ -1767,6 +2207,16 @@ def _cached_admin(revision):
                LEFT JOIN content c ON c.id=e.content_id
                ORDER BY c.title,e.season,e.episode_number,e.sort_order"""
         ).fetchall()]
+        sync_jobs = [dict(row) for row in db.execute(
+            """SELECT id,owner_type,owner_id,status,progress,attempts,last_error
+               FROM (
+                   SELECT id,owner_type,owner_id,status,progress,attempts,last_error,
+                          ROW_NUMBER() OVER (
+                              PARTITION BY owner_type,owner_id ORDER BY updated_at DESC
+                          ) AS job_rank
+                   FROM video_sync_jobs WHERE status!='superseded'
+               ) WHERE job_rank=1"""
+        ).fetchall()]
         short_rows = [dict(row) for row in db.execute(
             """SELECT s.*, c.title AS content_title FROM shorts s
                JOIN content c ON c.id=s.content_id
@@ -1827,6 +2277,13 @@ def _cached_admin(revision):
             "least_views": least_views,
             "catalog_language_stats": catalog_language_stats,
         }
+    latest_sync_jobs = {}
+    for job in sync_jobs:
+        latest_sync_jobs.setdefault((job["owner_type"], job["owner_id"]), job)
+    for item in content:
+        item["video_sync_job"] = latest_sync_jobs.get(("content", item["id"]))
+    for episode in episode_rows:
+        episode["video_sync_job"] = latest_sync_jobs.get(("episode", episode["id"]))
     movie_sections = [
         {
             "code": code,
@@ -1960,9 +2417,9 @@ def create_r2_video_upload():
     filename = secure_filename(str(data.get("filename", "")))
     extension = Path(filename).suffix.lower()
     size = data.get("size")
-    if extension not in {".mp4", ".webm"}:
+    if extension not in MEDIA_UPLOAD_EXTENSIONS["video"]:
         return jsonify({
-            "error": "R2 bevosita yuklashi MP4/WebM uchun. Boshqa formatlarni Bunny orqali yuklang."
+            "error": "R2 orqali MP4, WebM, MOV, MKV yoki TS formatidagi video yuklang."
         }), 400
     if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
         return jsonify({"error": "Video fayli bo‘sh yoki hajmi noto‘g‘ri"}), 400
@@ -2028,6 +2485,60 @@ def admin_register_r2_video_upload():
             "error": f"R2 fayli yuklangan, lekin bazaga yozilmadi: {describe_r2_error(error)}"
         }), 500
     return jsonify({"ok": True, "publicUrl": public_url})
+
+
+@app.get("/admin/video-sync/<job_id>")
+def admin_video_sync_status(job_id):
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    with get_db() as db:
+        job = db.execute(
+            """SELECT id,owner_type,owner_id,content_id,status,progress,attempts,
+                      last_error,bunny_video_id,bunny_url,updated_at
+               FROM video_sync_jobs WHERE id=?""",
+            (job_id,),
+        ).fetchone()
+    if not job:
+        return jsonify({"ok": False, "error": "Sinxronlash vazifasi topilmadi"}), 404
+    return jsonify({"ok": True, "job": dict(job)})
+
+
+@app.get("/admin/video-sync")
+def admin_video_sync_jobs():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    with get_db() as db:
+        jobs = db.execute(
+            """SELECT id,owner_type,owner_id,content_id,status,progress,attempts,
+                      last_error,bunny_video_id,bunny_url,updated_at
+               FROM video_sync_jobs
+               WHERE status IN ('queued','sending','transcoding','retrying','failed')
+               ORDER BY updated_at DESC LIMIT 100"""
+        ).fetchall()
+    return jsonify({"ok": True, "jobs": [dict(job) for job in jobs]})
+
+
+@app.post("/admin/video-sync/<job_id>/retry")
+def admin_retry_video_sync(job_id):
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    now = datetime.utcnow().isoformat()
+    with get_db() as db:
+        updated = db.execute(
+            """UPDATE video_sync_jobs
+               SET status='queued',progress=0,attempts=0,last_error='',
+                   updated_at=?,next_attempt_at=?,lease_expires_at=''
+               WHERE id=? AND status='failed'""",
+            (now, now, job_id),
+        )
+    if updated.rowcount != 1:
+        return jsonify({
+            "ok": False,
+            "error": "Faqat muvaffaqiyatsiz tugagan vazifani qayta boshlash mumkin.",
+        }), 409
+    BUNNY_SYNC_WAKE.set()
+    bump_catalog_revision()
+    return jsonify({"ok": True, "status": "queued"})
 
 
 @app.post("/admin/create-video-upload")
@@ -3025,6 +3536,9 @@ def admin_content_save():
             upload_token = str(data.get("backup_video_token", "")).strip()
             if upload_token:
                 backup_video_url = register_r2_video_upload(db, upload_token)
+            r2_video_url = video_url if is_r2_video_url(video_url) else ""
+            if r2_video_url:
+                backup_video_url = r2_video_url
             db.execute("""
             INSERT INTO content (
                 id,type,title,year,genre,summary,language,poster,video_url,backup_video_url,quality,active,sort_order,created_at,min_age,
@@ -3058,6 +3572,14 @@ def admin_content_save():
                 details["download_url"], details["telegram_download_url"], details["google_play_url"], details["app_store_url"],
                 details["kp_rating"], details["imdb_rating"],
             ))
+            sync_job = enqueue_bunny_video_sync(
+                db,
+                "content",
+                content_id,
+                content_id,
+                str(data.get("title", "")).strip(),
+                r2_video_url,
+            )
     except CloudStorageError as error:
         return jsonify({"ok": False, "error": str(error)}), 502
     except DATABASE_ERROR_TYPES as error:
@@ -3067,7 +3589,7 @@ def admin_content_save():
             "error": f"Ma’lumotlar bazasiga saqlashda xato: {describe_r2_error(error)}",
         }), 500
     bump_catalog_revision()
-    return jsonify({"ok": True, "id": content_id})
+    return jsonify({"ok": True, "id": content_id, "sync": sync_job})
 
 
 @app.post("/admin/premium-content")
@@ -3440,6 +3962,10 @@ def admin_episode_save():
             upload_token = str(data.get("backup_video_token", "")).strip()
             if upload_token:
                 backup_video_url = register_r2_video_upload(db, upload_token)
+            video_url = str(data.get("video_url", "")).strip()
+            r2_video_url = video_url if is_r2_video_url(video_url) else ""
+            if r2_video_url:
+                backup_video_url = r2_video_url
             db.execute("""
                 INSERT INTO episodes
                     (id,content_id,title,season,episode_number,video_url,backup_video_url,sort_order)
@@ -3452,9 +3978,17 @@ def admin_episode_save():
             """, (
                 episode_id, str(data["content_id"]), str(data.get("title", "")).strip(),
                 int(data.get("season", 1)), int(data.get("episode_number", 1)),
-                str(data.get("video_url", "")).strip(), backup_video_url,
+                video_url, backup_video_url,
                 int(data.get("sort_order", 0)),
             ))
+            sync_job = enqueue_bunny_video_sync(
+                db,
+                "episode",
+                episode_id,
+                str(data["content_id"]),
+                str(data.get("title", "")).strip(),
+                r2_video_url,
+            )
     except CloudStorageError as error:
         return jsonify({"ok": False, "error": str(error)}), 502
     except DATABASE_ERROR_TYPES as error:
@@ -3464,7 +3998,7 @@ def admin_episode_save():
             "error": f"Qism ma’lumotlarini bazaga saqlashda xato: {describe_r2_error(error)}",
         }), 500
     bump_catalog_revision()
-    return jsonify({"ok": True, "id": episode_id})
+    return jsonify({"ok": True, "id": episode_id, "sync": sync_job})
 
 
 @app.post("/admin/episode/delete")
@@ -3653,11 +4187,24 @@ def list_episodes():
         rows = db.execute(
             """SELECT id,title,season,episode_number,
                       COALESCE(NULLIF(video_url,''),NULLIF(backup_video_url,''),'') AS video_url,
-                      backup_video_url
+                      backup_video_url,
+                      (SELECT j.status FROM video_sync_jobs j
+                       WHERE j.owner_type='episode' AND j.owner_id=episodes.id
+                       ORDER BY j.updated_at DESC LIMIT 1) AS sync_status
                FROM episodes WHERE content_id=? ORDER BY season,episode_number,sort_order""",
             (content_id,),
         ).fetchall()
-    response = jsonify({"ok": True, "episodes": [dict(row) for row in rows]})
+    episodes = []
+    for row in rows:
+        episode = dict(row)
+        if (
+            r2_video_sync_is_pending(episode["video_url"], episode["sync_status"])
+        ):
+            episode["video_url"] = ""
+            episode["backup_video_url"] = ""
+        episode.pop("sync_status", None)
+        episodes.append(episode)
+    response = jsonify({"ok": True, "episodes": episodes})
     response.headers["Cache-Control"] = "no-store"
     return response
 

@@ -91,6 +91,83 @@ if (typeof EventSource === 'function') {
 checkAdminCatalogConnection()
 setInterval(checkAdminCatalogConnection, 60_000)
 
+function updateVideoSyncStatus(element, job) {
+  const labels = {
+    queued: 'R2’dan Bunny’ga yuborish navbatda',
+    sending: 'R2’dan Bunny’ga yuborilmoqda',
+    transcoding: `Bunny’da qayta ishlanmoqda: ${Math.max(0, Math.min(100, Number(job.progress) || 0))}%`,
+    retrying: 'Bunny’ga yuborish qayta urinilmoqda',
+    ready: 'Bunny’da tayyor',
+    failed: 'Bunny’ga yuborilmadi'
+  }
+  element.dataset.videoSyncStatus = job.status
+  element.dataset.videoSyncProgress = String(job.progress || 0)
+  element.textContent = labels[job.status] || 'Video sinxronlash holati noma’lum'
+  element.title = job.last_error || ''
+  const row = element.closest('.video-list-info')
+  const existingButton = row?.querySelector('[data-video-sync-retry]')
+  if (job.status === 'failed' && !existingButton) {
+    const retryButton = document.createElement('button')
+    retryButton.type = 'button'
+    retryButton.className = 'video-sync-retry'
+    retryButton.dataset.videoSyncRetry = job.id
+    retryButton.textContent = 'Bunny’ga qayta yuborish'
+    row.append(retryButton)
+  } else if (job.status !== 'failed') {
+    existingButton?.remove()
+  }
+}
+
+async function refreshVideoSyncStatuses() {
+  const statusElements = [...document.querySelectorAll('[data-video-sync-job]')]
+  statusElements.forEach(element => {
+    updateVideoSyncStatus(element, {
+      id: element.dataset.videoSyncJob,
+      status: element.dataset.videoSyncStatus,
+      progress: element.dataset.videoSyncProgress
+    })
+  })
+  if (!statusElements.length) return
+  try {
+    const response = await fetch('/admin/video-sync', {
+      cache: 'no-store',
+      credentials: 'same-origin'
+    })
+    const data = await readAdminJsonResponse(response)
+    if (!response.ok) throw new Error(data.error || 'Video sinxronlash holatini olib bo‘lmadi.')
+    const jobsById = new Map((data.jobs || []).map(job => [job.id, job]))
+    statusElements.forEach(element => {
+      const job = jobsById.get(element.dataset.videoSyncJob)
+      if (job) updateVideoSyncStatus(element, job)
+    })
+  } catch (error) {
+    console.error('Video sinxronlash holatini tekshirib bo‘lmadi:', error)
+  }
+}
+
+refreshVideoSyncStatuses()
+setInterval(refreshVideoSyncStatuses, 10_000)
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-video-sync-retry]')
+  if (!button) return
+  button.disabled = true
+  try {
+    const response = await fetch(
+      `/admin/video-sync/${encodeURIComponent(button.dataset.videoSyncRetry)}/retry`,
+      {method: 'POST', credentials: 'same-origin'}
+    )
+    const data = await readAdminJsonResponse(response)
+    if (!response.ok) throw new Error(data.error || 'Video qayta yuborilmadi.')
+    const element = button.closest('.video-list-info')?.querySelector('[data-video-sync-job]')
+    if (element) updateVideoSyncStatus(element, {id: button.dataset.videoSyncRetry, status: 'queued', progress: 0})
+    else button.remove()
+  } catch (error) {
+    button.disabled = false
+    console.error(error)
+    window.alert(error.message || 'Video qayta yuborilmadi.')
+  }
+})
+
 function setMobileNavigationOpen(isOpen) {
   adminSidebar.classList.toggle('mobile-nav-open', isOpen)
   document.body.classList.toggle('mobile-nav-open', isOpen)
@@ -568,7 +645,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=video-upload-policy-5')
+        await import('/static/js/video-upload.js?v=video-upload-policy-6')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -618,7 +695,8 @@ contentForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: false,
-            preferR2: true
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -667,11 +745,13 @@ contentForm?.addEventListener('submit', async event => {
     updateUploadStatus(
       status,
       progress,
-      videoUploadResult?.provider === 'Server'
-        ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
-        : videoFile
-          ? `"${videoFile.name}" yuklandi va ma’lumotlar saqlandi.`
-          : 'Kontent muvaffaqiyatli saqlandi.',
+      result.sync
+        ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
+        : videoUploadResult?.provider === 'Server'
+          ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
+          : videoFile
+            ? `"${videoFile.name}" yuklandi va ma’lumotlar saqlandi.`
+            : 'Kontent muvaffaqiyatli saqlandi.',
       'success'
     )
     if (isNewContent && result.id) {
@@ -1142,10 +1222,11 @@ async function saveEpisodeBatch(files) {
   button.disabled = true
   let entries = []
   let completed = 0
+  let syncQueued = 0
   let currentFileName = ''
   try {
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=video-upload-policy-5')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=video-upload-policy-6')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1189,7 +1270,8 @@ async function saveEpisodeBatch(files) {
           },
           {
             waitForProcessing: false,
-            preferR2: true
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', uploadResult.videoUrl)
@@ -1207,6 +1289,7 @@ async function saveEpisodeBatch(files) {
       const result = readAdminXhrJsonResponse(xhr)
       if (!result.ok) throw new Error(result.error || 'Qism ma’lumotlari saqlanmadi.')
       completed += 1
+      if (result.sync) syncQueued += 1
       addSavedEpisodeRow({
         id: result.id,
         contentId,
@@ -1228,7 +1311,12 @@ async function saveEpisodeBatch(files) {
       id: contentId,
       type: episodeContentSelect.selectedOptions[0]?.dataset.type
     }))
-    updateUploadStatus(status, progress, `${completed} ta qism muvaffaqiyatli saqlandi.`, 'success')
+    updateUploadStatus(
+      status,
+      progress,
+      `${completed} ta qism saqlandi.${syncQueued ? ` ${syncQueued} tasi Bunny’ga navbatga qo‘yildi.` : ''}`,
+      'success'
+    )
     episodeModal.hidden = true
     button.disabled = false
   } catch (error) {
@@ -1275,7 +1363,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=video-upload-policy-5')
+        await import('/static/js/video-upload.js?v=video-upload-policy-6')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -1325,7 +1413,8 @@ episodeForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: false,
-            preferR2: true
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -1374,11 +1463,13 @@ episodeForm?.addEventListener('submit', async event => {
     updateUploadStatus(
       status,
       progress,
-      videoUploadResult?.provider === 'Server'
-        ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
-        : videoFile
-          ? `"${videoFile.name}" yuklandi va qism saqlandi.`
-          : 'Qism muvaffaqiyatli saqlandi.',
+      result.sync
+        ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
+        : videoUploadResult?.provider === 'Server'
+          ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
+          : videoFile
+            ? `"${videoFile.name}" yuklandi va qism saqlandi.`
+            : 'Qism muvaffaqiyatli saqlandi.',
       'success'
     )
     const selectedContent = episodeContentSelect.selectedOptions[0]

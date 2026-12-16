@@ -318,11 +318,11 @@ export async function uploadVideoWithFallback(
   onR2Progress,
   onBunnyFailure,
   onBunnyProcessing,
-  {waitForProcessing = true, preferR2 = false} = {}
+  {waitForProcessing = true, preferR2 = false, queueR2 = false} = {}
 ) {
   const isDirectR2Format = /\.(mp4|webm)$/i.test(String(file?.name || ''))
-  const requiresTranscoding = preferR2 && !isDirectR2Format
-  if (preferR2 && isDirectR2Format) {
+  const requiresTranscoding = (preferR2 || queueR2) && !isDirectR2Format
+  if (queueR2 || (preferR2 && isDirectR2Format)) {
     try {
       const videoUrl = await uploadAndRegisterVideoWithR2(file, onR2Progress)
       return {videoUrl, provider: 'R2'}
@@ -342,7 +342,11 @@ export async function uploadVideoWithFallback(
       } catch (bunnyError) {
         if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
         const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
-        throw new Error(`R2 yuklashida xato: ${r2Message}. Bunny zaxirasida ham xato: ${bunnyMessage}`)
+        const error = new Error(
+          `R2 yuklashida xato: ${r2Message}. Bunny zaxirasida ham xato: ${bunnyMessage}`
+        )
+        if (requiresTranscoding) error.noServerFallback = true
+        throw error
       }
     }
   }
