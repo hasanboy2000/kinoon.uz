@@ -232,6 +232,12 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
 
+    def test_watch_route_redirects_to_client_side_player(self):
+        response = self.client.get("/watch/test-movie")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/#watch/test-movie")
+
     def test_database_initialization_preserves_active_catalog_content(self):
         with zenvio.get_db() as db:
             db.execute(

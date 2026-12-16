@@ -1544,6 +1544,14 @@ def home():
     return _cached_home(get_catalog_revision(), authenticated, auth_error)
 
 
+@app.get("/watch/<content_id>")
+def watch_route(content_id):
+    content_id = str(content_id).strip()
+    if not content_id:
+        return redirect("/")
+    return redirect(f"/#watch/{quote(content_id, safe='')}")
+
+
 @lru_cache(maxsize=16)
 def _cached_home(revision, authenticated, auth_error):
     settings = get_settings()
