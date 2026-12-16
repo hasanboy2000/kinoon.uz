@@ -4083,6 +4083,29 @@ function createSearchCard(item, attachClick = true) {
     searchLanguageNames[item.language] || item.language
   ].filter(Boolean).join(' · ')
   meta.append(summary)
+  if (item.type === 'anime' && Number(item.episode_count) > 0) {
+    const episodePreview = document.createElement('div')
+    episodePreview.className = 'poster-episode-preview'
+    const episodeHeading = document.createElement('strong')
+    episodeHeading.textContent = `Qismlar (${item.episode_count})`
+    const episodeList = document.createElement('div')
+    episodeList.className = 'poster-episode-list'
+    const episodes = Array.isArray(item.episodes_preview) ? item.episodes_preview : []
+    episodes.forEach(episode => {
+      const chip = document.createElement('span')
+      chip.className = `poster-episode-chip${episode.has_video ? '' : ' is-unavailable'}`
+      chip.textContent = `${Number(episode.season) || 1}-mavsum · ${Number(episode.episode_number) || 1}-qism: ${episode.title || 'Nomsiz qism'}${episode.has_video ? '' : ' · Video yuklanmagan'}`
+      episodeList.appendChild(chip)
+    })
+    if (Number(item.episode_count) > episodes.length) {
+      const more = document.createElement('span')
+      more.className = 'poster-episode-more'
+      more.textContent = `Yana ${Number(item.episode_count) - episodes.length} ta qism`
+      episodeList.appendChild(more)
+    }
+    episodePreview.append(episodeHeading, episodeList)
+    meta.appendChild(episodePreview)
+  }
   card.append(image, meta)
   if (attachClick) card.addEventListener('click', () => {
     if (mobileSearchPanelOpen) closeMobileSearchPanel()

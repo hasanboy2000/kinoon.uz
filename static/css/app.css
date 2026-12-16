@@ -48,6 +48,12 @@ header nav button.active:after { content:''; height:2px; background:var(--red); 
 .poster-meta strong { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .poster-meta small { color:#777d86; font-size:10px; margin-top:3px }
 .poster-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:5px 2px 0;color:#aab2bd;font-size:11px;line-height:1.45}
+.poster-episode-preview{display:grid;gap:5px;margin-top:8px;padding-top:7px;border-top:1px solid rgba(151,133,190,.18)}
+.poster-episode-preview>strong{color:#cdb9ff;font-size:10px}
+.poster-episode-list{display:grid;gap:4px}
+.poster-episode-chip,.poster-episode-more{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;background:rgba(132,82,210,.12);padding:4px 6px;color:#ddd2f4;font-size:9px}
+.poster-episode-chip.is-unavailable{background:rgba(255,172,87,.09);color:#e5b98b}
+.poster-episode-more{background:transparent;padding-left:1px;color:#a9a0b7}
 .categories { padding:18px 0 4px; border-top:1px solid #171a1f; border-bottom:1px solid #171a1f }
 .category-tabs { display:flex; gap:8px; margin-bottom:14px }
 .category-tabs button { border:1px solid #25282e; background:#101318; color:#92969f; height:34px; padding:0 16px; border-radius:4px; font-size:12px }

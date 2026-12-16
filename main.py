@@ -1592,6 +1592,26 @@ def _cached_home(revision, authenticated, auth_error):
         anime = [dict(row) for row in db.execute(
             "SELECT * FROM content WHERE type='anime' AND active=1 ORDER BY sort_order,title"
         ).fetchall()]
+        anime_episode_summaries = {}
+        for row in db.execute("""
+            SELECT e.content_id,e.title,e.season,e.episode_number,
+                   COALESCE(NULLIF(e.video_url,''),NULLIF(e.backup_video_url,''),'') AS video_url
+            FROM episodes e
+            JOIN content c ON c.id=e.content_id
+            WHERE c.type='anime' AND c.active=1
+            ORDER BY e.content_id,e.season,e.episode_number,e.sort_order,e.id
+        """).fetchall():
+            summary = anime_episode_summaries.setdefault(
+                row["content_id"], {"count": 0, "episodes": []}
+            )
+            summary["count"] += 1
+            if len(summary["episodes"]) < 4:
+                summary["episodes"].append({
+                    "title": row["title"],
+                    "season": row["season"] or 1,
+                    "episode_number": row["episode_number"] or 1,
+                    "has_video": bool(row["video_url"]),
+                })
         view_counts = {
             row["content_id"]: dict(row)
             for row in db.execute("""
@@ -1634,6 +1654,10 @@ def _cached_home(revision, authenticated, auth_error):
         serials = [dict(row) for row in db.execute(
             "SELECT * FROM content WHERE type='serial' AND active=1 ORDER BY sort_order,title"
         ).fetchall()]
+    for item in anime:
+        summary = anime_episode_summaries.get(item["id"], {"count": 0, "episodes": []})
+        item["episode_count"] = summary["count"]
+        item["episodes_preview"] = summary["episodes"]
     movie_language_sections = [
         {
             "code": code,

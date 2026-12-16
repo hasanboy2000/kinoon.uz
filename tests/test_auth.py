@@ -246,6 +246,45 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.get_json(), {"status": "unhealthy"})
 
+    def test_homepage_catalog_data_includes_anime_episode_preview(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES (?,?,?,1)",
+                ("anime-with-episodes", "anime", "Qismlari bor anime"),
+            )
+            db.executemany(
+                """INSERT INTO episodes
+                   (id,content_id,title,season,episode_number,video_url)
+                   VALUES (?,?,?,?,?,?)""",
+                [
+                    ("anime-preview-1", "anime-with-episodes", "Birinchi qism", 1, 1, "https://cdn.example/1.mp4"),
+                    ("anime-preview-2", "anime-with-episodes", "Ikkinchi qism", 1, 2, ""),
+                ],
+            )
+        zenvio._cached_home.cache_clear()
+        self.addCleanup(zenvio._cached_home.cache_clear)
+
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+        search_data = re.search(
+            r'<script id="searchData" type="application/json">(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(search_data)
+        anime_items = json.loads(search_data.group(1))
+        anime = next(item for item in anime_items if item["id"] == "anime-with-episodes")
+
+        self.assertEqual(anime["episode_count"], 2)
+        self.assertEqual(
+            [episode["title"] for episode in anime["episodes_preview"]],
+            ["Birinchi qism", "Ikkinchi qism"],
+        )
+        self.assertEqual(
+            [episode["has_video"] for episode in anime["episodes_preview"]],
+            [True, False],
+        )
+
     def test_r2_direct_upload_rejects_formats_requiring_transcoding(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
@@ -916,8 +955,8 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("media-health-5", page)
-        self.assertIn("js/app.js?v=media-health-5", page)
+        self.assertIn("anime-episode-catalog-6", page)
+        self.assertIn("js/app.js?v=anime-episode-catalog-6", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
