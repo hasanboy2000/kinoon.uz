@@ -9,6 +9,7 @@ const panelTitles = {
   'all-videos': 'Barcha videolar',
   premium: 'Premium videolar',
   contacts: 'Murojaatlar',
+  errors: 'Xatoliklar',
   bot: 'Telegram bot',
   stats: 'Statistika',
   settings: 'Sozlamalar'
@@ -90,6 +91,76 @@ if (typeof EventSource === 'function') {
 
 checkAdminCatalogConnection()
 setInterval(checkAdminCatalogConnection, 60_000)
+
+async function refreshApplicationErrors() {
+  const list = document.getElementById('applicationErrorList')
+  const count = document.getElementById('applicationErrorCount')
+  if (!list) return
+  try {
+    const response = await fetch('/admin/errors', {cache: 'no-store', credentials: 'same-origin'})
+    const data = await readAdminJsonResponse(response)
+    if (!response.ok) throw new Error(data.error || 'Xatoliklar olinmadi.')
+    const unresolved = (data.errors || []).filter(item => !item.resolved)
+    if (count) count.textContent = `${unresolved.length} ta`
+    list.replaceChildren()
+    if (!data.errors?.length) {
+      const empty = document.createElement('p')
+      empty.className = 'empty-row'
+      empty.textContent = 'Hozircha yangi xatolik yo‘q.'
+      list.append(empty)
+      return
+    }
+    data.errors.forEach(item => {
+      const row = document.createElement('article')
+      row.className = `application-error-row${item.resolved ? ' resolved' : ''}`
+      row.dataset.errorId = item.id
+      const heading = document.createElement('div')
+      const title = document.createElement('b')
+      title.textContent = item.error_type
+      const meta = document.createElement('small')
+      meta.textContent = `${item.source} · ${String(item.created_at || '').slice(0, 16).replace('T', ' ')}`
+      heading.append(title, meta)
+      const message = document.createElement('p')
+      message.textContent = item.message
+      const path = document.createElement('small')
+      path.textContent = item.path || '-'
+      row.append(heading, message, path)
+      if (!item.resolved) {
+        const resolve = document.createElement('button')
+        resolve.type = 'button'
+        resolve.className = 'resolve-application-error'
+        resolve.dataset.errorId = item.id
+        resolve.textContent = 'Yechildi'
+        row.append(resolve)
+      }
+      list.append(row)
+    })
+  } catch (error) {
+    console.error('Xatoliklar panelini yangilab bo‘lmadi:', error)
+  }
+}
+
+refreshApplicationErrors()
+setInterval(refreshApplicationErrors, 15_000)
+document.addEventListener('click', async event => {
+  const button = event.target.closest('.resolve-application-error')
+  if (!button) return
+  button.disabled = true
+  try {
+    const response = await fetch(
+      `/admin/errors/${encodeURIComponent(button.dataset.errorId)}/resolve`,
+      {method: 'POST', credentials: 'same-origin'}
+    )
+    const data = await readAdminJsonResponse(response)
+    if (!response.ok) throw new Error(data.error || 'Xatolik yechildi deb belgilanmadi.')
+    button.closest('.application-error-row')?.classList.add('resolved')
+    button.remove()
+    await refreshApplicationErrors()
+  } catch (error) {
+    button.disabled = false
+    window.alert(error.message || 'Xatolik holatini yangilab bo‘lmadi.')
+  }
+})
 
 function updateVideoSyncStatus(element, job) {
   const labels = {
@@ -645,7 +716,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=video-upload-policy-7')
+        await import('/static/js/video-upload.js?v=bunny-direct-1')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -695,8 +766,7 @@ contentForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: false,
-            preferR2: true,
-            queueR2: true
+            preferR2: false
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -1226,7 +1296,7 @@ async function saveEpisodeBatch(files) {
   let currentFileName = ''
   try {
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=video-upload-policy-7')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-direct-1')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1270,8 +1340,7 @@ async function saveEpisodeBatch(files) {
           },
           {
             waitForProcessing: false,
-            preferR2: true,
-            queueR2: true
+            preferR2: false
           }
         )
         data.set('video_url', uploadResult.videoUrl)
@@ -1363,7 +1432,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=video-upload-policy-7')
+        await import('/static/js/video-upload.js?v=bunny-direct-1')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -1413,8 +1482,7 @@ episodeForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: false,
-            preferR2: true,
-            queueR2: true
+            preferR2: false
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)

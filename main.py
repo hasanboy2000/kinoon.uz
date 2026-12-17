@@ -14,12 +14,13 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 from functools import lru_cache
 from contextlib import closing, contextmanager
 from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from werkzeug.utils import secure_filename
-from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -141,6 +142,82 @@ BUNNY_SYNC_WORKER_POLL_SECONDS = 3
 BUNNY_SYNC_WAKE = threading.Event()
 BUNNY_SYNC_WORKER_LOCK = threading.Lock()
 BUNNY_SYNC_WORKER_STARTED = False
+
+
+def record_application_error(error_type, message, path="", source="server", level="error", details=""):
+    if not message:
+        message = str(error_type or "Unknown error")
+    try:
+        with get_db() as db:
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS application_errors (
+                    id TEXT PRIMARY KEY,
+                    error_type TEXT NOT NULL,
+                    level TEXT NOT NULL DEFAULT 'error',
+                    source TEXT NOT NULL DEFAULT 'server',
+                    message TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    path TEXT NOT NULL DEFAULT '',
+                    resolved INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )"""
+            )
+            db.execute(
+                """INSERT INTO application_errors
+                   (id,error_type,level,source,message,details,path,resolved,created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (
+                    str(uuid.uuid4()), str(error_type)[:120], str(level)[:20],
+                    str(source)[:20], str(message)[:2000], str(details)[:5000],
+                    str(path)[:500], 0, datetime.utcnow().isoformat(),
+                ),
+            )
+    except Exception:
+        app.logger.exception("Could not record application error")
+
+
+@app.errorhandler(Exception)
+def handle_application_error(error):
+    if isinstance(error, HTTPException):
+        code = error.code or 500
+        if code >= 500:
+            record_application_error(
+                error.name or type(error).__name__,
+                error.description or str(error),
+                request.path,
+                "server",
+                "error",
+                str(error),
+            )
+            app.logger.error("Unhandled HTTP %s at %s", code, request.path)
+        if code == 404:
+            if request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html:
+                return jsonify({"ok": False, "error": "Manzil topilmadi."}), 404
+            return render_template("error.html", status_code=404, message="Sahifa topilmadi."), 404
+        if request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html:
+            return jsonify({"ok": False, "error": str(error.description or error)}), code
+        return render_template(
+            "error.html",
+            status_code=code,
+            message=str(error.description or "Xatolik yuz berdi."),
+        ), code
+
+    record_application_error(
+        type(error).__name__,
+        str(error),
+        request.path,
+        "server",
+        "error",
+        traceback.format_exc(),
+    )
+    app.logger.exception("Unhandled application error at %s", request.path)
+    if request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html:
+        return jsonify({"ok": False, "error": "Serverda kutilmagan xatolik yuz berdi."}), 500
+    return render_template(
+        "error.html",
+        status_code=500,
+        message="Serverda kutilmagan xatolik yuz berdi.",
+    ), 500
 
 
 @app.errorhandler(RequestEntityTooLarge)
@@ -1437,6 +1514,17 @@ def init_db():
                 content_type TEXT NOT NULL,
                 byte_size BIGINT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS application_errors (
+                id TEXT PRIMARY KEY,
+                error_type TEXT NOT NULL,
+                level TEXT NOT NULL DEFAULT 'error',
+                source TEXT NOT NULL DEFAULT 'server',
+                message TEXT NOT NULL,
+                details TEXT NOT NULL DEFAULT '',
+                path TEXT NOT NULL DEFAULT '',
+                resolved INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS video_sync_jobs (
                 id TEXT PRIMARY KEY,
                 owner_type TEXT NOT NULL,
@@ -2277,6 +2365,14 @@ def _cached_admin(revision):
             "least_views": least_views,
             "catalog_language_stats": catalog_language_stats,
         }
+        try:
+            application_errors = [dict(row) for row in db.execute(
+                """SELECT id,error_type,level,source,message,details,path,resolved,created_at
+                   FROM application_errors
+                   ORDER BY created_at DESC LIMIT 100"""
+            ).fetchall()]
+        except Exception:
+            application_errors = []
     latest_sync_jobs = {}
     for job in sync_jobs:
         latest_sync_jobs.setdefault((job["owner_type"], job["owner_id"]), job)
@@ -2336,6 +2432,7 @@ def _cached_admin(revision):
         stats=stats,
         top_views=top_views,
         analytics=analytics,
+        application_errors=application_errors,
     )
 
 
@@ -2362,6 +2459,60 @@ def refresh_admin_session():
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 401
     session.permanent = True
     session.modified = True
+    return jsonify({"ok": True})
+
+
+@app.post("/api/client-errors")
+def report_client_error():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "error": "Noto‘g‘ri ma’lumot"}), 400
+    message = str(data.get("message", "")).strip()
+    if not message:
+        return jsonify({"ok": False, "error": "Xatolik matni bo‘sh"}), 400
+    record_application_error(
+        str(data.get("type", "ClientError"))[:120],
+        message[:2000],
+        str(data.get("path", request.path))[:500],
+        "user" if not session.get("admin_authenticated") else "admin",
+        str(data.get("level", "error"))[:20],
+        str(data.get("details", ""))[:5000],
+    )
+    return jsonify({"ok": True})
+
+
+@app.get("/admin/errors")
+def admin_application_errors():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    try:
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT id,error_type,level,source,message,details,path,resolved,created_at
+                   FROM application_errors
+                   ORDER BY created_at DESC LIMIT 200"""
+            ).fetchall()
+    except Exception as error:
+        app.logger.exception("Could not read application errors")
+        return jsonify({"ok": False, "error": "Xatoliklar bazasini o‘qib bo‘lmadi."}), 500
+    return jsonify({"ok": True, "errors": [dict(row) for row in rows]})
+
+
+@app.post("/admin/errors/<error_id>/resolve")
+def resolve_application_error(error_id):
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    try:
+        with get_db() as db:
+            result = db.execute(
+                "UPDATE application_errors SET resolved=1 WHERE id=?",
+                (error_id,),
+            )
+    except Exception as error:
+        app.logger.exception("Could not resolve application error")
+        return jsonify({"ok": False, "error": "Xatolik holatini yangilab bo‘lmadi."}), 500
+    if result.rowcount != 1:
+        return jsonify({"ok": False, "error": "Xatolik topilmadi."}), 404
     return jsonify({"ok": True})
 
 

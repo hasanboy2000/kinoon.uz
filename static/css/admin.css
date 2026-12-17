@@ -288,6 +288,13 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 .video-list-info>.video-sync-status[data-video-sync-status=failed]{color:#ff8585}
 .video-list-info>.video-sync-retry{justify-self:start;min-height:26px;border:1px solid #6b3b37;border-radius:7px;background:#291b1c;color:#ffb1a9;padding:0 8px;font-size:9px;cursor:pointer}
 .video-list-info>.video-sync-retry:disabled{opacity:.55;cursor:wait}
+.application-error-list{display:grid;gap:8px}
+.application-error-row{display:grid;gap:5px;border:1px solid #4a2730;border-radius:8px;background:#17151a;padding:10px}
+.application-error-row.resolved{opacity:.58;border-color:#26352f}
+.application-error-row>div{display:flex;justify-content:space-between;gap:8px}
+.application-error-row>div small,.application-error-row>small{color:#91a0b0}
+.application-error-row p{margin:0;overflow-wrap:anywhere}
+.resolve-application-error{justify-self:start;border:1px solid #315849;border-radius:7px;background:#173027;color:#82e3b1;padding:5px 8px;font-size:10px;cursor:pointer}
 .video-list-status{grid-area:status;justify-self:end;border-radius:8px;background:rgba(34,197,94,.12);color:#4ade80;padding:4px 8px;font-size:9px;font-weight:700;white-space:nowrap}
 .video-list-status.is-inactive{background:rgba(239,68,68,.12);color:#ff7373}
 .video-list-actions{grid-area:actions;display:flex;gap:5px}

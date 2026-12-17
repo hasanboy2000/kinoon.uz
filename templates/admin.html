@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>KINOON — Admin Panel</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='bunny-sync-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='bunny-sync-1-mobile-design-8') }}">
 </head>
 <body>
   <aside class="sidebar" id="adminSidebar" aria-label="Admin menyusi">
@@ -31,6 +31,7 @@
       <button title="Murojaatlar" aria-label="Murojaatlar" data-panel="contacts"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">Murojaatlar</span></button>
       <button title="Telegram bot" aria-label="Telegram bot" data-panel="bot"><span class="nav-icon" aria-hidden="true">✈</span><span class="nav-label">Telegram bot</span></button>
       <button title="Statistika" aria-label="Statistika" data-panel="stats"><span class="nav-icon" aria-hidden="true">▥</span><span class="nav-label">Statistika</span></button>
+      <button title="Xatoliklar" aria-label="Xatoliklar" data-panel="errors"><span class="nav-icon" aria-hidden="true">!</span><span class="nav-label">Xatoliklar</span></button>
       <button title="Sozlamalar" aria-label="Sozlamalar" data-panel="settings"><span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-label">Sozlamalar</span></button>
     </nav>
     <form method="post" action="/admin/logout"><button class="logout-link" type="submit" title="Chiqish" aria-label="Chiqish"><span aria-hidden="true">↪</span><span>Chiqish</span></button></form>
@@ -317,6 +318,25 @@
       </div>
     </section>
 
+    <section class="admin-panel" id="errors-panel">
+      <div class="panel error-admin-panel">
+        <div class="panel-title"><b>Avtomatik xatoliklar</b><span id="applicationErrorCount">{{ application_errors|length }} ta</span></div>
+        <p>Foydalanuvchi va admin oynalaridagi xatolar avtomatik shu yerga keladi. Texnik tafsilotlar faqat admin uchun ko‘rsatiladi.</p>
+        <div id="applicationErrorList" class="application-error-list">
+          {% for item in application_errors %}
+          <article class="application-error-row {% if item.resolved %}resolved{% endif %}" data-error-id="{{ item.id }}">
+            <div><b>{{ item.error_type }}</b><small>{{ item.source }} · {{ item.created_at[:16].replace('T',' ') }}</small></div>
+            <p>{{ item.message }}</p>
+            <small>{{ item.path or '-' }}</small>
+            {% if not item.resolved %}<button type="button" class="resolve-application-error" data-error-id="{{ item.id }}">Yechildi</button>{% endif %}
+          </article>
+          {% else %}
+          <p class="empty-row">Hozircha yangi xatolik yo‘q.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
     <section class="admin-panel" id="settings-panel">
       <div class="panel">
         <div class="panel-title"><b>Eski rasm va videolarni serverga tiklash</b></div>
@@ -469,6 +489,7 @@
     </section>
   </div>
 
-  <script src="{{ url_for('static', filename='js/admin.js', v='bunny-sync-2') }}"></script>
+  <script src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='bunny-direct-1') }}"></script>
 </body>
 </html>

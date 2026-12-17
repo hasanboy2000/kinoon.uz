@@ -30,3 +30,7 @@ static/uploads/content/
 *.njsproj
 *.sln
 *.sw?
+__pycache__/
+*.py[cod]
+*.db-shm
+*.db-wal

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>KINOON — Video yuklash</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='mobile-design-6') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='mobile-design-8') }}">
 </head>
 <body class="bunny-upload-page">
   <header class="bunny-upload-header">
@@ -43,7 +43,7 @@
   <script type="module">
     import {
       uploadVideoWithFallback
-    } from "{{ url_for('static', filename='js/video-upload.js', v='video-upload-policy-7') }}";
+    } from "{{ url_for('static', filename='js/video-upload.js', v='bunny-direct-1') }}";
 
     const fileInput = document.getElementById("videoFile");
     const titleInput = document.getElementById("videoTitle");
@@ -88,7 +88,7 @@
             progress.textContent = `${percent}%`;
             progressBar.value = percent;
           },
-          {preferR2: true, waitForProcessing: true}
+          {preferR2: false, waitForProcessing: true}
         );
 
         status.classList.remove("error");
