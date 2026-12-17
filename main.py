@@ -2705,45 +2705,60 @@ def create_video_upload():
         return jsonify({"error": "Video nomini kiriting"}), 400
 
     if not BUNNY_LIBRARY_ID or not BUNNY_API_KEY:
-        return jsonify({"error": "Bunny sozlamalari kiritilmagan"}), 503
+        return jsonify({
+            "error": "Bunny sozlamalari serverda kiritilmagan. Hosting/ Railway Variables bo‘limida BUNNY_LIBRARY_ID va BUNNY_API_KEY ni sozlang."
+        }), 503
 
-    bunny_request = Request(
-        f"https://video.bunnycdn.com/library/{BUNNY_LIBRARY_ID}/videos",
-        data=json.dumps({"title": title.strip()}).encode("utf-8"),
-        headers={
-            "AccessKey": BUNNY_API_KEY,
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
-        method="POST",
-    )
-    try:
-        with urlopen(bunny_request, timeout=30) as bunny_response:
-            video = json.loads(bunny_response.read().decode("utf-8"))
-    except HTTPError as error:
+    last_bunny_error = None
+    for attempt in range(3):
+        bunny_request = Request(
+            f"https://video.bunnycdn.com/library/{BUNNY_LIBRARY_ID}/videos",
+            data=json.dumps({"title": title.strip()}).encode("utf-8"),
+            headers={
+                "AccessKey": BUNNY_API_KEY,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
         try:
-            response_body = json.loads(error.read().decode("utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            response_body = {}
-        detail = ""
-        if isinstance(response_body, dict):
-            detail = str(
-                response_body.get("Message")
-                or response_body.get("message")
-                or response_body.get("error")
-                or ""
-            ).strip()
-        if not detail:
-            detail = f"HTTP {error.code}"
-        app.logger.warning("Bunny video create rejected: %s", detail)
-        return jsonify({"error": f"Bunny API xatosi: {detail[:240]}"}), 502
-    except (URLError, TimeoutError, OSError) as error:
-        app.logger.exception("Could not connect to Bunny video API")
-        reason = getattr(error, "reason", None) or str(error)
-        return jsonify({"error": f"Bunny xizmatiga ulanib bo‘lmadi: {str(reason)[:240]}"}), 502
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        app.logger.exception("Bunny returned an invalid video response")
-        return jsonify({"error": f"Bunny javobini o‘qib bo‘lmadi: {error}"}), 502
+            with urlopen(bunny_request, timeout=30) as bunny_response:
+                video = json.loads(bunny_response.read().decode("utf-8"))
+            break
+        except HTTPError as error:
+            try:
+                response_body = json.loads(error.read().decode("utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                response_body = {}
+            detail = ""
+            if isinstance(response_body, dict):
+                detail = str(
+                    response_body.get("Message")
+                    or response_body.get("message")
+                    or response_body.get("error")
+                    or ""
+                ).strip()
+            last_bunny_error = detail or f"HTTP {error.code}"
+            if error.code in {429, 502, 503, 504} and attempt < 2:
+                time.sleep(1 * (attempt + 1))
+                continue
+            app.logger.warning("Bunny video create rejected: %s", last_bunny_error)
+            return jsonify({"error": f"Bunny API xatosi: {last_bunny_error[:240]}"}), (
+                503 if error.code in {502, 503, 504} else 502
+            )
+        except (URLError, TimeoutError, OSError) as error:
+            reason = getattr(error, "reason", None) or str(error)
+            last_bunny_error = f"Bunny xizmatiga ulanib bo‘lmadi: {str(reason)[:240]}"
+            if attempt < 2:
+                time.sleep(1 * (attempt + 1))
+                continue
+            app.logger.exception("Could not connect to Bunny video API")
+            return jsonify({"error": last_bunny_error}), 503
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            app.logger.exception("Bunny returned an invalid video response")
+            return jsonify({"error": f"Bunny javobini o‘qib bo‘lmadi: {error}"}), 502
+    else:
+        return jsonify({"error": f"Bunny vaqtinchalik ishlamayapti: {last_bunny_error or 'urinishlar tugadi'}"}), 503
 
     video_id = video.get("guid") if isinstance(video, dict) else None
     if not isinstance(video_id, str) or not video_id:

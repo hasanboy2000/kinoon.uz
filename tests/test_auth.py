@@ -744,6 +744,22 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.get_json()["error"], "Admin sifatida tizimga kiring")
 
+    def test_bunny_video_upload_creation_reports_missing_server_config(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with (
+            patch.object(zenvio, "BUNNY_LIBRARY_ID", ""),
+            patch.object(zenvio, "BUNNY_API_KEY", ""),
+        ):
+            response = self.client.post(
+                "/admin/create-video-upload",
+                json={"title": "Sinov video"},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("BUNNY_LIBRARY_ID", response.get_json()["error"])
+        self.assertIn("BUNNY_API_KEY", response.get_json()["error"])
+
     def test_r2_video_upload_creation_requires_admin_session(self):
         response = self.client.post(
             "/admin/create-r2-video-upload",
