@@ -2419,9 +2419,21 @@ def _cached_admin(revision):
         ],
     })
     social_urls, other_social_links = social_links_for_admin(settings)
+    telegram_admin_ids = settings.get("telegram_admin_ids", [])
+    if isinstance(telegram_admin_ids, str):
+        telegram_admin_ids = telegram_admin_ids.replace(",", "\n").splitlines()
+    if not isinstance(telegram_admin_ids, (list, tuple, set)):
+        telegram_admin_ids = []
     return render_template(
         "admin.html",
         settings=settings,
+        telegram_admin_ids_text=", ".join(
+            str(item).strip() for item in telegram_admin_ids
+            if re.fullmatch(r"[0-9]{1,20}", str(item).strip())
+        ),
+        telegram_bot_configured=bool(
+            os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token")
+        ),
         cloud_storage_enabled=R2_CONFIGURED,
         movie_sections=movie_sections,
         anime=[item for item in content if item["type"] == "anime"],
@@ -2982,6 +2994,18 @@ def admin_settings():
         if bot_token != settings.get("bot_token", ""):
             settings["telegram_webhook_active"] = False
         settings["bot_token"] = bot_token
+    if "telegram_admin_ids" in data:
+        raw_admin_ids = str(data.get("telegram_admin_ids", "")).replace(",", "\n")
+        admin_ids = list(dict.fromkeys(
+            item.strip() for item in raw_admin_ids.splitlines()
+            if item.strip()
+        ))
+        if any(not re.fullmatch(r"[0-9]{1,20}", item) for item in admin_ids):
+            return jsonify({
+                "ok": False,
+                "error": "Telegram admin ID’lari faqat raqamlardan iborat bo‘lishi kerak.",
+            }), 400
+        settings["telegram_admin_ids"] = admin_ids
     if "telegram_webhook_base_url" in data:
         webhook_base_url = str(data.get("telegram_webhook_base_url", "")).strip()
         if webhook_base_url:
@@ -3160,7 +3184,7 @@ def admin_telegram_webhook_setup():
         telegram_api_request(bot_token, "setWebhook", {
             "url": webhook_url,
             "secret_token": secret_token,
-            "allowed_updates": ["message"],
+            "allowed_updates": ["message", "callback_query"],
         })
     except RuntimeError as error:
         return jsonify({"ok": False, "error": str(error)}), 502
@@ -3402,11 +3426,321 @@ def auth_account_login():
     return jsonify({"ok": True, "public_id": public_id})
 
 
-def telegram_bot_send_message(bot_token, chat_id, text):
-    telegram_api_request(bot_token, "sendMessage", {
+def telegram_bot_send_message(bot_token, chat_id, text, reply_markup=None):
+    payload = {
         "chat_id": chat_id,
         "text": text,
-    })
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    telegram_api_request(bot_token, "sendMessage", payload)
+
+
+def telegram_bot_is_admin(sender_id, settings=None):
+    if settings is None:
+        settings = get_settings()
+    configured_ids = settings.get("telegram_admin_ids", [])
+    if isinstance(configured_ids, str):
+        configured_ids = configured_ids.replace(",", "\n").splitlines()
+    if not isinstance(configured_ids, (list, tuple, set)):
+        return False
+    return str(sender_id or "").isdigit() and str(sender_id) in {
+        str(item).strip() for item in configured_ids
+        if re.fullmatch(r"[0-9]{1,20}", str(item).strip())
+    }
+
+
+def telegram_bot_admin_menu():
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "🎞 Anime / kino", "callback_data": "admin:catalog"},
+                {"text": "▶ Qismlar", "callback_data": "admin:episodes"},
+            ],
+            [
+                {"text": "🔗 Video URL", "callback_data": "admin:video_url"},
+                {"text": "👥 Foydalanuvchilar", "callback_data": "admin:users"},
+            ],
+            [
+                {"text": "📊 Statistika", "callback_data": "admin:stats"},
+                {"text": "⚠️ Xatoliklar", "callback_data": "admin:errors"},
+            ],
+            [
+                {"text": "📣 Saytga xabar", "callback_data": "admin:notify"},
+                {"text": "💬 Izohlar", "callback_data": "admin:comments"},
+            ],
+            [{"text": "🔐 Bot sozlamalari", "callback_data": "admin:settings"}],
+        ]
+    }
+
+
+TELEGRAM_ADMIN_GUIDANCE = {
+    "catalog": (
+        "Anime/kino boshqaruvi:\n"
+        "/anime_add Nomi — anime qo‘shish\n"
+        "/anime_edit ID | yangi nom — anime nomini tahrirlash\n"
+        "/anime_delete ID — o‘chirishni tasdiqlash so‘raladi"
+    ),
+    "episodes": (
+        "Qism qo‘shish:\n"
+        "/episode_add KONTENT_ID | MAVSUM | QISM | NOMI | VIDEO_URL\n"
+        "Anime yoki serial ID sini admin paneldagi kontent jadvalidan oling. "
+        "Video URL ixtiyoriy."
+    ),
+    "video_url": (
+        "Kontent videosini qo‘shish yoki almashtirish:\n"
+        "/video_url KONTENT_ID | HTTPS_VIDEO_URL"
+    ),
+    "users": (
+        "Foydalanuvchilar:\n"
+        "/users — oxirgi 10 ta hisob\n"
+        "/user 7_XONALI_ID — hisob va obuna holati"
+    ),
+    "stats": "/stats — sayt kontenti, foydalanuvchilari va ko‘rishlar statistikasi.",
+    "errors": (
+        "/errors — yechilmagan oxirgi xatolar\n"
+        "/resolve_error XATOLIK_ID — xatoni yechildi deb belgilash"
+    ),
+    "notify": (
+        "Sayt foydalanuvchilariga Telegram xabari yuborish:\n"
+        "/notify Xabar matni\n"
+        "Xabar faqat Telegram hisobini botga ulagan foydalanuvchilarga boradi."
+    ),
+    "comments": "/comments — foydalanuvchilarning oxirgi izohlari.",
+    "settings": (
+        "Bot xavfsizligi:\n"
+        "Webhook holatini admin paneldagi Telegram bot bo‘limida tekshiring.\n"
+        "Admin Telegram ID’larini faqat saytdagi admin panel → Telegram bot bo‘limidan "
+        "o‘zgartiring. /myid — o‘z Telegram ID’ingizni ko‘rish."
+    ),
+}
+
+
+def telegram_bot_admin_reply(sender_id, text, settings):
+    if not telegram_bot_is_admin(sender_id, settings):
+        return None
+
+    parts = text.split(maxsplit=1)
+    command = parts[0].split("@", 1)[0].casefold()
+    argument = parts[1].strip() if len(parts) > 1 else ""
+
+    if command in ("/admin", "/menu"):
+        return "KinoUz Admin Bot boshqaruv menyusi. Kerakli bo‘limni tanlang:", telegram_bot_admin_menu()
+    if command in ("/stats",):
+        with get_db() as db:
+            users = db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+            movies = db.execute("SELECT COUNT(*) FROM content WHERE type='movie' AND active=1").fetchone()[0]
+            serials = db.execute("SELECT COUNT(*) FROM content WHERE type='serial' AND active=1").fetchone()[0]
+            anime = db.execute("SELECT COUNT(*) FROM content WHERE type='anime' AND active=1").fetchone()[0]
+            views = db.execute("SELECT COUNT(*) FROM views").fetchone()[0]
+            errors = db.execute("SELECT COUNT(*) FROM application_errors WHERE resolved=0").fetchone()[0]
+        return (
+            f"Sayt statistikasi:\nFoydalanuvchilar: {users}\nKinolar: {movies}\n"
+            f"Seriallar: {serials}\nAnime: {anime}\nKo‘rishlar: {views}\n"
+            f"Ochiq xatolar: {errors}"
+        ), None
+    if command == "/anime_add":
+        if not argument or len(argument) > 200:
+            return "Format: /anime_add Anime nomi", None
+        content_id = str(uuid.uuid4())
+        with get_db() as db:
+            db.execute(
+                """INSERT INTO content (id,type,title,created_at)
+                   VALUES (?,'anime',?,?)""",
+                (content_id, argument, datetime.utcnow().isoformat()),
+            )
+        bump_catalog_revision()
+        return f"Anime qo‘shildi: {argument}\nID: {content_id}", None
+    if command == "/anime_edit":
+        fields = [item.strip() for item in argument.split("|")]
+        if len(fields) != 2 or not fields[0] or not fields[1] or len(fields[1]) > 200:
+            return "Format: /anime_edit ID | yangi nom", None
+        with get_db() as db:
+            result = db.execute(
+                "UPDATE content SET title=? WHERE id=? AND type='anime'",
+                (fields[1], fields[0]),
+            )
+        if not result.rowcount:
+            return "Anime topilmadi.", None
+        bump_catalog_revision()
+        return "Anime nomi yangilandi.", None
+    if command == "/anime_delete":
+        if not argument:
+            return "Format: /anime_delete ID", None
+        with get_db() as db:
+            anime = db.execute(
+                "SELECT id,title FROM content WHERE id=? AND type='anime'",
+                (argument,),
+            ).fetchone()
+        if not anime:
+            return "Anime topilmadi.", None
+        return (
+            f"“{anime['title']}” va uning qismlarini o‘chirasizmi?",
+            {"inline_keyboard": [[
+                {"text": "O‘chirish", "callback_data": f"admin:delconfirm:{argument}"},
+                {"text": "Bekor qilish", "callback_data": "admin:cancel"},
+            ]]},
+        )
+    if command == "/episode_add":
+        fields = [item.strip() for item in argument.split("|")]
+        if len(fields) not in (4, 5):
+            return "Format: /episode_add KONTENT_ID | MAVSUM | QISM | NOMI | VIDEO_URL", None
+        content_id, season_value, number_value, title = fields[:4]
+        video_url = fields[4] if len(fields) == 5 else ""
+        try:
+            season = int(season_value)
+            episode_number = int(number_value)
+        except ValueError:
+            return "Mavsum va qism raqamlari musbat son bo‘lishi kerak.", None
+        if season < 1 or episode_number < 1 or not title or len(title) > 200:
+            return "Mavsum, qism raqami yoki nomi noto‘g‘ri.", None
+        if video_url and not is_valid_telegram_video_url(video_url):
+            return "Video URL http(s):// yoki /media/ manzili bo‘lishi kerak.", None
+        with get_db() as db:
+            parent = db.execute(
+                "SELECT id FROM content WHERE id=? AND type IN ('anime','serial')",
+                (content_id,),
+            ).fetchone()
+            if not parent:
+                return "Anime yoki serial ID topilmadi.", None
+            db.execute(
+                """INSERT INTO episodes
+                   (id,content_id,title,season,episode_number,video_url,sort_order)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (
+                    str(uuid.uuid4()), content_id, title, season, episode_number,
+                    video_url, episode_number,
+                ),
+            )
+        bump_catalog_revision()
+        return "Qism qo‘shildi.", None
+    if command == "/video_url":
+        fields = [item.strip() for item in argument.split("|", 1)]
+        if len(fields) != 2 or not all(fields) or not is_valid_telegram_video_url(fields[1]):
+            return "Format: /video_url KONTENT_ID | HTTPS_VIDEO_URL", None
+        with get_db() as db:
+            result = db.execute(
+                "UPDATE content SET video_url=? WHERE id=?",
+                (fields[1], fields[0]),
+            )
+        if not result.rowcount:
+            return "Kontent ID topilmadi.", None
+        bump_catalog_revision()
+        return "Video URL saqlandi.", None
+    if command == "/users":
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT public_id,provider,subscription_status,created_at
+                   FROM accounts ORDER BY created_at DESC LIMIT 10"""
+            ).fetchall()
+        if not rows:
+            return "Foydalanuvchilar topilmadi.", None
+        return "\n".join(
+            f"{row['public_id'] or 'ID yo‘q'} · {row['provider'] or 'hisob'} · "
+            f"{row['subscription_status'] or 'holat yo‘q'}"
+            for row in rows
+        ), None
+    if command == "/user":
+        if not re.fullmatch(r"\d{7}", argument):
+            return "Format: /user 7_XONALI_ID", None
+        with get_db() as db:
+            row = db.execute(
+                """SELECT public_id,provider,subscription_status,subscription_end,created_at
+                   FROM accounts WHERE public_id=?""",
+                (argument,),
+            ).fetchone()
+        if not row:
+            return "Foydalanuvchi topilmadi.", None
+        return (
+            f"ID: {row['public_id']}\nTuri: {row['provider'] or 'hisob'}\n"
+            f"Obuna: {row['subscription_status'] or 'noma’lum'}\n"
+            f"Tugash sanasi: {row['subscription_end'] or 'yo‘q'}\n"
+            f"Ro‘yxatdan o‘tgan: {row['created_at'] or 'noma’lum'}"
+        ), None
+    if command == "/errors":
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT id,error_type,path,message,created_at FROM application_errors
+                   WHERE resolved=0 ORDER BY created_at DESC LIMIT 5"""
+            ).fetchall()
+        if not rows:
+            return "Yechilmagan xatolar yo‘q.", None
+        return "\n\n".join(
+            f"{row['error_type']} · {row['path'] or '/'}\n{row['message'][:400]}\n"
+            f"ID: {row['id']} · /resolve_error {row['id']}"
+            for row in rows
+        )[:4000], None
+    if command == "/resolve_error":
+        if not argument:
+            return "Format: /resolve_error XATOLIK_ID", None
+        with get_db() as db:
+            result = db.execute(
+                "UPDATE application_errors SET resolved=1 WHERE id=?",
+                (argument,),
+            )
+        return ("Xatolik yechildi deb belgilandi." if result.rowcount else "Xatolik topilmadi."), None
+    if command == "/comments":
+        with get_db() as db:
+            rows = db.execute(
+                """SELECT COALESCE(c.title,'Kontent') AS content_title,cm.text,cm.created_at
+                   FROM comments cm LEFT JOIN content c ON c.id=cm.content_id
+                   ORDER BY cm.created_at DESC LIMIT 5"""
+            ).fetchall()
+        if not rows:
+            return "Izohlar topilmadi.", None
+        return "\n\n".join(
+            f"{row['content_title']}: {row['text'][:300]}"
+            for row in rows
+        )[:4000], None
+    if command == "/notify":
+        if not argument:
+            return "Format: /notify Xabar matni", None
+        if len(argument) > 1000:
+            return "Xabar 1000 belgidan oshmasligi kerak.", None
+        with get_db() as db:
+            recipients = [
+                row["subject"] for row in db.execute(
+                    """SELECT DISTINCT subject FROM account_identities
+                       WHERE LOWER(provider)='telegram' LIMIT 500"""
+                ).fetchall()
+            ]
+        if not recipients:
+            return "Telegram botga ulangan foydalanuvchilar topilmadi.", None
+        threading.Thread(
+            target=telegram_bot_broadcast,
+            args=(settings.get("bot_token") or os.environ.get("TELEGRAM_BOT_TOKEN", ""), recipients, argument),
+            daemon=True,
+        ).start()
+        return f"Xabar {len(recipients)} ta Telegram hisobiga yuborish navbatiga qo‘yildi.", None
+    return None
+
+
+def is_valid_telegram_video_url(value):
+    try:
+        parsed_url = urlparse(value)
+    except ValueError:
+        return False
+    return (
+        value.startswith("/media/") and not value.startswith("//")
+    ) or (
+        parsed_url.scheme in ("http", "https")
+        and bool(parsed_url.hostname)
+        and not parsed_url.username
+        and not parsed_url.password
+    )
+
+
+def telegram_bot_broadcast(bot_token, recipients, text):
+    failures = 0
+    for chat_id in recipients:
+        try:
+            telegram_bot_send_message(bot_token, chat_id, text)
+        except RuntimeError:
+            failures += 1
+            app.logger.warning("Telegram broadcast delivery failed")
+        time.sleep(0.05)
+    if failures:
+        app.logger.warning("Telegram broadcast had %s failed deliveries", failures)
 
 
 def telegram_bot_link_account(subject, code):
@@ -3520,6 +3854,16 @@ def telegram_bot_message_reply(message):
     parts = text.split(maxsplit=1)
     command = parts[0].split("@", 1)[0].casefold()
     argument = parts[1].strip() if len(parts) > 1 else ""
+    if command == "/myid":
+        return chat_id, f"Telegram ID: {subject}. Uni admin paneldagi Telegram bot bo‘limiga kiriting."
+    settings = get_settings()
+    is_admin = telegram_bot_is_admin(subject, settings)
+    if command in ("/admin", "/menu") and not is_admin:
+        return chat_id, "Sizga admin ruxsati berilmagan. Admin panel egasiga murojaat qiling."
+    if is_admin:
+        admin_reply = telegram_bot_admin_reply(subject, text, settings)
+        if admin_reply:
+            return chat_id, admin_reply[0], admin_reply[1]
     if command == "/start":
         if argument.startswith("link_"):
             code = argument[5:]
@@ -3559,6 +3903,54 @@ def telegram_bot_message_reply(message):
     return chat_id, "7 xonali hisob ID raqamingizni yuboring. Buyruqlar va yo‘riqnoma: /help"
 
 
+def telegram_bot_callback_reply(callback_query, bot_token, settings):
+    sender = callback_query.get("from") or {}
+    chat = ((callback_query.get("message") or {}).get("chat") or {})
+    sender_id = str(sender.get("id", "")).strip()
+    chat_id = chat.get("id")
+    callback_id = callback_query.get("id")
+    data = str(callback_query.get("data", ""))
+    if chat.get("type") != "private" or chat_id is None:
+        return
+    if not telegram_bot_is_admin(sender_id, settings):
+        telegram_api_request(bot_token, "answerCallbackQuery", {
+            "callback_query_id": callback_id,
+            "text": "Admin ruxsati kerak.",
+            "show_alert": True,
+        })
+        return
+
+    if data == "admin:cancel":
+        reply = ("Amal bekor qilindi.", None)
+    elif data.startswith("admin:delconfirm:"):
+        content_id = data[len("admin:delconfirm:"):]
+        with get_db() as db:
+            item = db.execute(
+                "SELECT id,title FROM content WHERE id=? AND type='anime'",
+                (content_id,),
+            ).fetchone()
+            if item:
+                db.execute("DELETE FROM episodes WHERE content_id=?", (content_id,))
+                db.execute("DELETE FROM shorts WHERE content_id=?", (content_id,))
+                db.execute("DELETE FROM content WHERE id=?", (content_id,))
+        if item:
+            bump_catalog_revision()
+            reply = (f"Anime o‘chirildi: {item['title']}", None)
+        else:
+            reply = ("Anime topilmadi yoki oldin o‘chirilgan.", None)
+    elif data.startswith("admin:"):
+        section = data.split(":", 1)[1]
+        guidance = TELEGRAM_ADMIN_GUIDANCE.get(section)
+        reply = (guidance, None) if guidance else ("Bo‘lim topilmadi.", None)
+    else:
+        reply = ("Amal tanilmadi. /admin menyusini oching.", None)
+
+    telegram_api_request(bot_token, "answerCallbackQuery", {
+        "callback_query_id": callback_id,
+    })
+    telegram_bot_send_message(bot_token, chat_id, reply[0], reply[1])
+
+
 @app.post("/telegram/webhook")
 def telegram_webhook():
     settings = get_settings()
@@ -3575,7 +3967,8 @@ def telegram_webhook():
 
     update_id = str(update["update_id"])
     message = update.get("message")
-    if not isinstance(message, dict):
+    callback_query = update.get("callback_query")
+    if not isinstance(message, dict) and not isinstance(callback_query, dict):
         return jsonify({"ok": True})
     with get_db() as db:
         inserted = db.execute(
@@ -3586,9 +3979,17 @@ def telegram_webhook():
             return jsonify({"ok": True, "duplicate": True})
 
     try:
+        if isinstance(callback_query, dict):
+            telegram_bot_callback_reply(callback_query, bot_token, settings)
+            return jsonify({"ok": True})
         reply = telegram_bot_message_reply(message)
         if reply:
-            telegram_bot_send_message(bot_token, reply[0], reply[1])
+            telegram_bot_send_message(
+                bot_token,
+                reply[0],
+                reply[1],
+                reply[2] if len(reply) > 2 else None,
+            )
     except DATABASE_ERROR_TYPES:
         with get_db() as db:
             db.execute("DELETE FROM telegram_bot_updates WHERE update_id=?", (update_id,))

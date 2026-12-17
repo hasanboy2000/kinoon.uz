@@ -465,6 +465,29 @@ class AuthenticationTests(unittest.TestCase):
             {"contact_email": "new@example.com"},
         )
 
+    def test_admin_settings_save_only_numeric_telegram_admin_ids(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        settings = {}
+        saved = {}
+        with patch.object(zenvio, "get_settings", return_value=settings), \
+                patch.object(zenvio, "save_settings", side_effect=lambda value: saved.update(value)):
+            response = self.client.post(
+                "/admin/settings",
+                json={"telegram_admin_ids": "123456789, 987654321"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(saved["telegram_admin_ids"], ["123456789", "987654321"])
+
+        with patch.object(zenvio, "get_settings", return_value={}), \
+                patch.object(zenvio, "save_settings") as save_settings:
+            invalid = self.client.post(
+                "/admin/settings",
+                json={"telegram_admin_ids": "admin-id"},
+            )
+        self.assertEqual(invalid.status_code, 400)
+        save_settings.assert_not_called()
+
     def test_admin_video_upload_stores_cloud_url_and_metadata(self):
         with zenvio.get_db() as db:
             db.execute("""
@@ -2496,6 +2519,102 @@ class AuthenticationTests(unittest.TestCase):
             )
             self.assertEqual(unauthorized.status_code, 403)
 
+    def test_telegram_admin_menu_requires_configured_id_and_exposes_management_actions(self):
+        message = {
+            "chat": {"id": 123456789, "type": "private"},
+            "from": {"id": 123456789},
+            "text": "/admin",
+        }
+        with patch.object(
+            zenvio,
+            "get_settings",
+            return_value={"telegram_admin_ids": ["123456789"]},
+        ):
+            reply = zenvio.telegram_bot_message_reply(message)
+        self.assertEqual(reply[0], 123456789)
+        self.assertIn("boshqaruv menyusi", reply[1])
+        self.assertTrue(any(
+            button["callback_data"] == "admin:catalog"
+            for row in reply[2]["inline_keyboard"]
+            for button in row
+        ))
+
+        message["from"]["id"] = 987654321
+        message["chat"]["id"] = 987654321
+        with patch.object(zenvio, "get_settings", return_value={"telegram_admin_ids": []}):
+            denied = zenvio.telegram_bot_message_reply(message)
+        self.assertIn("admin ruxsati", denied[1])
+
+    def test_telegram_admin_can_add_anime_and_validate_video_urls(self):
+        settings = {"telegram_admin_ids": ["123456789"]}
+        message = {
+            "chat": {"id": 123456789, "type": "private"},
+            "from": {"id": 123456789},
+            "text": "/anime_add Bot orqali qo‘shilgan anime",
+        }
+        with patch.object(zenvio, "get_settings", return_value=settings), \
+                patch.object(zenvio, "save_settings"):
+            added = zenvio.telegram_bot_message_reply(message)
+            self.assertIn("Anime qo‘shildi", added[1])
+            content_id = added[1].split("ID: ", 1)[1]
+            with zenvio.get_db() as db:
+                saved = db.execute(
+                    "SELECT type,title FROM content WHERE id=?",
+                    (content_id,),
+                ).fetchone()
+            self.assertEqual((saved["type"], saved["title"]), ("anime", "Bot orqali qo‘shilgan anime"))
+
+            message["text"] = f"/video_url {content_id} | https://media.example/video.mp4"
+            updated = zenvio.telegram_bot_message_reply(message)
+            self.assertEqual(updated[1], "Video URL saqlandi.")
+            message["text"] = f"/video_url {content_id} | javascript:alert(1)"
+            rejected = zenvio.telegram_bot_message_reply(message)
+            self.assertIn("HTTPS_VIDEO_URL", rejected[1])
+
+    def test_telegram_admin_delete_confirmation_is_authorized_and_removes_anime(self):
+        content_id = "telegram-admin-delete"
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES (?,'anime',?,1)",
+                (content_id, "O‘chiriladigan anime"),
+            )
+        with patch.object(
+            zenvio,
+            "get_settings",
+            return_value={
+                "bot_token": "test-token",
+                "telegram_webhook_secret": "test-webhook-secret",
+                "telegram_admin_ids": ["123456789"],
+            },
+        ), patch.object(zenvio, "save_settings"), \
+                patch.object(zenvio, "telegram_api_request") as api_request, \
+                patch.object(zenvio, "telegram_bot_send_message") as send_message:
+            response = self.client.post(
+                "/telegram/webhook",
+                json={
+                    "update_id": 1201,
+                    "callback_query": {
+                        "id": "callback-1",
+                        "from": {"id": 123456789},
+                        "message": {"chat": {"id": 123456789, "type": "private"}},
+                        "data": f"admin:delconfirm:{content_id}",
+                    },
+                },
+                headers={"X-Telegram-Bot-Api-Secret-Token": "test-webhook-secret"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(any(
+            call.args[1] == "answerCallbackQuery"
+            for call in api_request.call_args_list
+        ))
+        self.assertIn("Anime o‘chirildi", send_message.call_args.args[2])
+        with zenvio.get_db() as db:
+            self.assertIsNone(db.execute(
+                "SELECT id FROM content WHERE id=?",
+                (content_id,),
+            ).fetchone())
+
     def test_profile_link_code_connects_telegram_identity(self):
         account_id = self.create_payment_account()
         settings = {
@@ -2559,7 +2678,7 @@ class AuthenticationTests(unittest.TestCase):
                 {
                     "url": "https://kino.example/telegram/webhook",
                     "secret_token": saved["telegram_webhook_secret"],
-                    "allowed_updates": ["message"],
+                    "allowed_updates": ["message", "callback_query"],
                 },
             ),
         )
