@@ -254,6 +254,25 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
 
+    def test_admin_panel_uses_telegram_env_config_without_exposing_token(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        zenvio._cached_admin.cache_clear()
+        with patch.object(zenvio, "get_settings", return_value={}), \
+                patch.object(zenvio, "TELEGRAM_BOT_USERNAME", "kino_test_bot"), \
+                patch.object(zenvio, "TELEGRAM_WEBHOOK_BASE_URL", "https://kinoonuz.uz"), \
+                patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "test-token-must-not-render"}):
+            response = self.client.get("/admin")
+        zenvio._cached_admin.cache_clear()
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("kino_test_bot", html)
+        self.assertIn("https://t.me/kino_test_bot", html)
+        self.assertIn("https://kinoonuz.uz", html)
+        self.assertIn(".env dagi token ishlatiladi", html)
+        self.assertNotIn("test-token-must-not-render", html)
+
     def test_health_endpoint_checks_database(self):
         response = self.client.get("/health")
 
@@ -2683,6 +2702,31 @@ class AuthenticationTests(unittest.TestCase):
             ),
         )
         self.assertTrue(saved["telegram_webhook_active"])
+
+    def test_admin_configures_webhook_using_env_token_and_default_site_url(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        settings = {}
+        with patch.object(zenvio, "get_settings", return_value=settings), \
+                patch.object(zenvio, "save_settings"), \
+                patch.object(zenvio, "TELEGRAM_WEBHOOK_BASE_URL", "https://kinoonuz.uz"), \
+                patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "environment-token"}), \
+                patch.object(zenvio, "telegram_api_request", return_value={"ok": True}) as api_request:
+            response = self.client.post("/admin/telegram/webhook/setup")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            api_request.call_args.args[0:2],
+            ("environment-token", "setWebhook"),
+        )
+        self.assertEqual(
+            api_request.call_args.args[2]["url"],
+            "https://kinoonuz.uz/telegram/webhook",
+        )
+        self.assertEqual(
+            api_request.call_args.args[2]["allowed_updates"],
+            ["message", "callback_query"],
+        )
 
     def test_id_account_registration_and_login_keep_server_data(self):
         response = self.client.post(

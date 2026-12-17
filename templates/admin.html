@@ -250,12 +250,12 @@
     <section class="admin-panel" id="bot-panel">
       <div class="panel"><div class="panel-title"><b>Telegram bot</b><strong class="status">● {{ 'Ulangan' if telegram_bot_configured else 'Token kiritilmagan' }}</strong></div>
         <form id="botForm" class="bot-panel inline-settings">
-          <label>Bot username</label><input name="bot_username" value="{{ settings.bot_username or '' }}">
-          <label>Bot havolasi</label><input name="telegram_link" value="{{ settings.telegram_link or '' }}">
-          <label>Bot token</label><input name="bot_token" type="password" value="" placeholder="{{ 'Saqlangan' if settings.bot_token else 'Bot tokenni kiriting' }}">
+          <label>Bot username</label><input name="bot_username" value="{{ telegram_bot_username }}">
+          <label>Bot havolasi</label><input name="telegram_link" value="{{ telegram_bot_link }}">
+          <label>Bot token</label><input name="bot_token" type="password" value="" placeholder="{{ '.env dagi token ishlatiladi' if telegram_bot_configured and not settings.bot_token else 'Bot tokenni kiriting' }}">
           <label>Admin Telegram ID’lari</label><input name="telegram_admin_ids" value="{{ telegram_admin_ids_text }}" placeholder="Masalan: 123456789, 987654321">
           <small class="telegram-webhook-help">Botda /myid yuborib ID’ni oling. Faqat shu ID’lar admin menyusidan foydalanadi.</small>
-          <label>Sayt HTTPS domeni</label><input name="telegram_webhook_base_url" type="url" value="{{ settings.telegram_webhook_base_url or '' }}" placeholder="https://kino.example">
+          <label>Sayt HTTPS domeni</label><input name="telegram_webhook_base_url" type="url" value="{{ telegram_webhook_base_url }}" placeholder="https://kinoonuz.uz">
           <small class="telegram-webhook-help">Sayt internetdan ochiladigan HTTPS domenida bo‘lishi kerak; localhost ishlamaydi.</small>
           <button type="submit" class="save-button">Saqlash</button>
           <button type="button" class="save-button" id="setupTelegramWebhook">Botni ishga tushirish</button>

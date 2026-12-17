@@ -47,6 +47,11 @@ except ImportError:
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
+TELEGRAM_WEBHOOK_BASE_URL = (
+    os.environ.get("TELEGRAM_WEBHOOK_BASE_URL", "").strip().rstrip("/")
+    or "https://kinoonuz.uz"
+)
 R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
 R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
@@ -250,16 +255,19 @@ def prevent_dynamic_page_caching(response):
 SETTINGS_FILE = Path(__file__).resolve().parent / "admin_settings.json"
 OFFICIAL_CATALOG_FILE = Path(__file__).resolve().parent / "official_youtube_catalog.json"
 DEFAULT_SETTINGS = {
-    "telegram_link": "https://t.me/ZENVIO_Bot",
+    "telegram_link": (
+        f"https://t.me/{TELEGRAM_BOT_USERNAME}"
+        if TELEGRAM_BOT_USERNAME else "https://t.me/ZENVIO_Bot"
+    ),
     "bot_token": "",
-    "bot_username": "ZENVIO_Bot",
+    "bot_username": TELEGRAM_BOT_USERNAME or "ZENVIO_Bot",
     "carousel_interval_seconds": 2,
 }
 if not DATABASE_URL and not SETTINGS_FILE.exists():
     SETTINGS_FILE.write_text(json.dumps({
-        "telegram_link": "https://t.me/ZENVIO_Bot",
+        "telegram_link": DEFAULT_SETTINGS["telegram_link"],
         "bot_token": "",
-        "bot_username": "ZENVIO_Bot",
+        "bot_username": DEFAULT_SETTINGS["bot_username"],
         "carousel_interval_seconds": 2,
     }, ensure_ascii=False), encoding="utf-8")
 
@@ -2268,7 +2276,11 @@ def _cached_home(revision, authenticated, auth_error):
     return render_template(
         "index.html",
         authenticated=authenticated,
-        telegram_link=settings.get("telegram_link", ""),
+        telegram_link=(
+            f"https://t.me/{TELEGRAM_BOT_USERNAME}"
+            if TELEGRAM_BOT_USERNAME
+            else settings.get("telegram_link", "")
+        ),
         auth_error=auth_error,
         homepage_media=homepage_media,
         carousel_interval=settings.get("carousel_interval_seconds", 2),
@@ -2430,6 +2442,17 @@ def _cached_admin(revision):
         telegram_admin_ids_text=", ".join(
             str(item).strip() for item in telegram_admin_ids
             if re.fullmatch(r"[0-9]{1,20}", str(item).strip())
+        ),
+        telegram_bot_username=(
+            TELEGRAM_BOT_USERNAME or settings.get("bot_username", "")
+        ),
+        telegram_bot_link=(
+            f"https://t.me/{TELEGRAM_BOT_USERNAME}"
+            if TELEGRAM_BOT_USERNAME
+            else settings.get("telegram_link", "")
+        ),
+        telegram_webhook_base_url=(
+            settings.get("telegram_webhook_base_url") or TELEGRAM_WEBHOOK_BASE_URL
         ),
         telegram_bot_configured=bool(
             os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token")
@@ -3167,11 +3190,31 @@ def admin_telegram_webhook_setup():
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     settings = get_settings()
     bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token", "")
-    webhook_base_url = str(settings.get("telegram_webhook_base_url", "")).rstrip("/")
+    webhook_base_url = str(
+        settings.get("telegram_webhook_base_url") or TELEGRAM_WEBHOOK_BASE_URL
+    ).rstrip("/")
     if not bot_token:
         return jsonify({"ok": False, "error": "Avval Telegram bot tokenini kiriting"}), 400
     if not webhook_base_url:
         return jsonify({"ok": False, "error": "Avval ommaviy HTTPS domenini kiriting"}), 400
+    try:
+        parsed_webhook_url = urlparse(webhook_base_url)
+    except ValueError:
+        return jsonify({"ok": False, "error": "HTTPS domen manzili noto‘g‘ri"}), 400
+    if (
+        parsed_webhook_url.scheme != "https"
+        or not parsed_webhook_url.hostname
+        or parsed_webhook_url.path not in ("", "/")
+        or parsed_webhook_url.query
+        or parsed_webhook_url.fragment
+        or parsed_webhook_url.username
+        or parsed_webhook_url.password
+        or parsed_webhook_url.hostname.casefold() == "localhost"
+    ):
+        return jsonify({
+            "ok": False,
+            "error": "Bot webhook uchun ommaviy HTTPS domenini sozlang.",
+        }), 400
 
     webhook_url = f"{webhook_base_url}/telegram/webhook"
     secret_token = str(settings.get("telegram_webhook_secret", ""))
