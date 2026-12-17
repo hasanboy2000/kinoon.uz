@@ -326,6 +326,21 @@ class AuthenticationTests(unittest.TestCase):
             [True, False],
         )
 
+    def test_homepage_embeds_catalog_json_only_once(self):
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+
+        self.assertEqual(html.count('<script id="searchData"'), 1)
+        for catalog_id in (
+            "rankingData",
+            "newestData",
+            "recommendationData",
+            "exploreData",
+            "mostLikedData",
+        ):
+            self.assertNotIn(f'<script id="{catalog_id}"', html)
+        self.assertNotIn("cdn.jsdelivr.net/npm/hls.js", html)
+
     def test_homepage_uses_backup_video_url_when_primary_url_is_missing(self):
         backup_url = "https://media.example.com/content/videos/backup.mp4"
         with zenvio.get_db() as db:
@@ -1168,8 +1183,8 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("anime-episode-catalog-7", page)
-        self.assertIn("js/app.js?v=anime-episode-catalog-7", page)
+        self.assertIn("anime-episode-catalog-9", page)
+        self.assertIn("js/app.js?v=anime-episode-catalog-9", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)

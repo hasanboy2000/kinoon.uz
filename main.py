@@ -2238,9 +2238,6 @@ def _cached_home(revision, authenticated, auth_error):
         item["rating_count"] = rating.get("rating_count", 0)
         item["rating_average"] = round(rating.get("rating_average") or 0, 1)
         item["comments_count"] = comment_counts.get(item["id"], 0)
-    explore_items = [
-        item for item in catalog_items if item["type"] in ("movie", "serial")
-    ]
     preferred_order = {
         str(content_id): index
         for index, content_id in enumerate(settings.get("featured_content_ids", []))
@@ -2256,23 +2253,6 @@ def _cached_home(revision, authenticated, auth_error):
             item.get("title") or "",
         ),
     )[:8]
-    recommendation_items = sorted(
-        [dict(item) for item in catalog_items],
-        key=lambda item: (-item["views_count"], item.get("title") or ""),
-    )
-    most_liked_items = sorted(
-        (dict(item) for item in explore_items),
-        key=lambda item: (
-            -item["good_likes_count"],
-            -item["views_count"],
-            item.get("title") or "",
-        ),
-    )
-    newest_items = sorted(
-        (dict(item) for item in catalog_items if item.get("created_at")),
-        key=lambda item: (item.get("created_at") or "", item.get("title") or ""),
-        reverse=True,
-    )
     return render_template(
         "index.html",
         authenticated=authenticated,
@@ -2290,10 +2270,6 @@ def _cached_home(revision, authenticated, auth_error):
         anime=anime,
         serials=serials,
         search_items=catalog_items,
-        recommendation_items=recommendation_items,
-        explore_items=explore_items,
-        newest_items=newest_items,
-        most_liked_items=most_liked_items,
         social_links=configured_social_links(settings),
         contact_email=settings.get("contact_email", ""),
         google_site_verification=os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip(),

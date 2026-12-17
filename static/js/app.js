@@ -8,6 +8,35 @@ async function fetchWithTimeout(resource, options = {}, timeoutMs = 15_000) {
   }
 }
 
+let hlsLibraryPromise = null
+
+function loadHlsLibrary() {
+  if (window.Hls) return Promise.resolve(window.Hls)
+  if (hlsLibraryPromise) return hlsLibraryPromise
+  hlsLibraryPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js'
+    script.async = true
+    script.onload = () => {
+      if (window.Hls) resolve(window.Hls)
+      else {
+        hlsLibraryPromise = null
+        reject(new Error('HLS kutubxonasi ishga tushmadi.'))
+      }
+    }
+    script.onerror = () => {
+      hlsLibraryPromise = null
+      reject(new Error('HLS kutubxonasini yuklab bo‘lmadi.'))
+    }
+    document.head.appendChild(script)
+  })
+  return hlsLibraryPromise
+}
+
+function supportsNativeHls(video) {
+  return Boolean(video.canPlayType('application/vnd.apple.mpegurl'))
+}
+
 const authModal = document.getElementById('authModal')
 let viewerAge = null
 const desktopSidebar = document.querySelector('.desktop-sidebar')
@@ -82,6 +111,84 @@ const accountRegisterStep = document.getElementById('accountRegisterStep')
 let registrationPromptShown = false
 let anonymousPlaybackStartedAt = 0
 let anonymousPlaybackQualified = false
+const playbackResumeStorageKey = 'kinoon-playback-resume-v1'
+let activePlaybackMode = ''
+let activePlaybackUsesEmbed = false
+let lastPlaybackResumeSavedAt = 0
+
+function clearPlaybackResume() {
+  activePlaybackMode = ''
+  activePlaybackUsesEmbed = false
+  lastPlaybackResumeSavedAt = 0
+  try {
+    window.localStorage.removeItem(playbackResumeStorageKey)
+  } catch (error) {
+    console.error('Video davom ettirish holatini o‘chirib bo‘lmadi.', error)
+  }
+}
+
+function readPlaybackResume(contentId) {
+  try {
+    const saved = window.localStorage.getItem(playbackResumeStorageKey)
+    if (!saved) return null
+    const state = JSON.parse(saved)
+    const savedAt = Number(state.savedAt)
+    const currentTime = Number(state.currentTime)
+    if (
+      String(state.contentId) !== String(contentId) ||
+      !['detail', 'watch'].includes(state.mode) ||
+      !state.videoId ||
+      !Number.isFinite(currentTime) ||
+      currentTime < 0 ||
+      !Number.isFinite(savedAt) ||
+      savedAt > Date.now() ||
+      Date.now() - savedAt > 30 * 24 * 60 * 60 * 1000
+    ) return null
+    return {...state, currentTime}
+  } catch (error) {
+    console.error('Video davom ettirish holatini o‘qib bo‘lmadi.', error)
+    return null
+  }
+}
+
+function savePlaybackResume(mode, video, force = false, currentTimeOverride = null) {
+  if (
+    activePlaybackMode !== mode ||
+    (activePlaybackUsesEmbed && currentTimeOverride === null) ||
+    !window.currentContentId ||
+    !window.currentVideoId
+  ) return
+  const now = Date.now()
+  if (!force && now - lastPlaybackResumeSavedAt < 5000) return
+  const currentTime = currentTimeOverride === null
+    ? Number(video?.currentTime) || 0
+    : Number(currentTimeOverride) || 0
+  try {
+    window.localStorage.setItem(playbackResumeStorageKey, JSON.stringify({
+      contentId: String(window.currentContentId),
+      videoId: String(window.currentVideoId),
+      mode,
+      currentTime,
+      savedAt: now
+    }))
+    lastPlaybackResumeSavedAt = now
+  } catch (error) {
+    console.error('Video davom ettirish holatini saqlab bo‘lmadi.', error)
+  }
+}
+
+function restorePlaybackTime(video, currentTime) {
+  const time = Number(currentTime)
+  if (!Number.isFinite(time) || time <= 0) return
+  video.addEventListener('loadedmetadata', () => {
+    if (Number.isFinite(video.duration) && time >= video.duration) return
+    try {
+      video.currentTime = time
+    } catch (error) {
+      console.error('Video vaqtini tiklab bo‘lmadi.', error)
+    }
+  }, {once: true})
+}
 
 function showStep(step) {
   authChoose.hidden = step !== 'choose'
@@ -685,6 +792,7 @@ document.querySelectorAll('[data-player]').forEach(button => {
 
 let detailPlayback = null
 let detailInlineHls = null
+let detailHlsRequest = 0
 let activeWatchContent = null
 let watchEpisodeRequest = 0
 let detailEpisodeRequest = 0
@@ -963,7 +1071,50 @@ function getEpisodeVideoUrl(episode) {
   return videoUrl || backupVideoUrl
 }
 
+async function restoreSavedPlayback(item, state) {
+  const detailModal = document.getElementById('detailModal')
+  if (!item || detailModal.hidden) return
+  const contentId = String(item.dataset.contentId || '')
+  let url = String(item.dataset.video || '').trim()
+  let episodeId = ''
+
+  if (String(state.videoId) !== contentId) {
+    try {
+      const response = await fetchWithTimeout(
+        `/api/episodes?content_id=${encodeURIComponent(contentId)}`,
+        {cache: 'no-store'}
+      )
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
+      const episode = (data.episodes || []).find(
+        entry => String(entry.id) === String(state.videoId)
+      )
+      if (!episode) {
+        clearPlaybackResume()
+        return
+      }
+      episodeId = String(episode.id)
+      url = getEpisodeVideoUrl(episode)
+      if (state.mode === 'detail') showCurrentDetailEpisode(episode)
+    } catch (error) {
+      console.error('Saqlangan qismni yuklab bo‘lmadi.', error)
+      return
+    }
+  }
+
+  if (detailModal.hidden || !url) return
+  const title = item.dataset.player || 'Video'
+  const poster = item.dataset.poster || item.dataset.backdrop || ''
+  if (state.mode === 'watch') {
+    document.getElementById('closeDetail').click()
+    void playContent(title, url, contentId, poster, episodeId, state.currentTime)
+    return
+  }
+  playDetailVideo(title, url, contentId, poster, episodeId, state.currentTime)
+}
+
 function resetDetailInlinePlayer() {
+  detailHlsRequest += 1
   const video = document.getElementById('detailInlineVideo')
   if (detailInlineHls) {
     detailInlineHls.destroy()
@@ -985,7 +1136,7 @@ function resetDetailInlinePlayer() {
   document.getElementById('detailInlineStage')?.classList.remove('is-playing')
 }
 
-function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
+async function playDetailVideo(title, url, contentId, poster = '', episodeId = '', resumeTime = 0) {
   const stage = document.getElementById('detailInlineStage')
   const video = document.getElementById('detailInlineVideo')
   const embedHost = document.getElementById('detailInlineEmbed')
@@ -1002,12 +1153,16 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
   }
 
   resetDetailInlinePlayer()
+  const hlsRequest = detailHlsRequest
   message.hidden = true
   startButton.hidden = true
   stage.classList.add('is-playing')
   video.poster = poster
   window.currentContentId = contentId
   window.currentVideoId = episodeId || contentId
+  activePlaybackMode = 'detail'
+  activePlaybackUsesEmbed = false
+  lastPlaybackResumeSavedAt = 0
   if (contentId) {
     loadVideoReactions(window.currentVideoId)
     recordContentView(contentId)
@@ -1017,6 +1172,8 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
   const embedUrl = getYouTubeEmbedUrl(url)
   const bunnyEmbedUrl = getBunnyEmbedUrl(url)
   if (embedUrl || bunnyEmbedUrl) {
+    activePlaybackUsesEmbed = true
+    savePlaybackResume('detail', video, true, resumeTime)
     const frame = document.createElement('iframe')
     frame.src = embedUrl || bunnyEmbedUrl
     frame.title = embedUrl ? `${title} — rasmiy YouTube video` : `${title} — Bunny Stream`
@@ -1029,21 +1186,39 @@ function playDetailVideo(title, url, contentId, poster = '', episodeId = '') {
   }
 
   video.hidden = false
-  if (url.toLowerCase().includes('.m3u8') && window.Hls?.isSupported()) {
-    detailInlineHls = new Hls({enableWorker: true, lowLatencyMode: true})
-    detailInlineHls.loadSource(url)
-    detailInlineHls.attachMedia(video)
-    detailInlineHls.on(Hls.Events.ERROR, (_event, data) => {
-      if (!data.fatal) return
-      showVideoPlaybackMessage(video, message, data)
-    })
-    detailInlineHls.on(Hls.Events.MANIFEST_PARSED, () => {
-      video.play().catch(error => showVideoPlaybackMessage(video, message, error))
-    })
-    return
+  if (url.toLowerCase().includes('.m3u8') && !supportsNativeHls(video)) {
+    savePlaybackResume('detail', video, true, resumeTime)
+    let HlsConstructor
+    try {
+      HlsConstructor = await loadHlsLibrary()
+    } catch (error) {
+      console.error('HLS kutubxonasini yuklab bo‘lmadi.', error)
+    }
+    if (
+      hlsRequest !== detailHlsRequest ||
+      document.getElementById('detailModal').hidden ||
+      activePlaybackMode !== 'detail'
+    ) return
+    if (HlsConstructor?.isSupported()) {
+      detailInlineHls = new HlsConstructor({enableWorker: true, lowLatencyMode: true})
+      detailInlineHls.loadSource(url)
+      detailInlineHls.attachMedia(video)
+      restorePlaybackTime(video, resumeTime)
+      savePlaybackResume('detail', video, true, resumeTime)
+      detailInlineHls.on(HlsConstructor.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return
+        showVideoPlaybackMessage(video, message, data)
+      })
+      detailInlineHls.on(HlsConstructor.Events.MANIFEST_PARSED, () => {
+        video.play().catch(error => showVideoPlaybackMessage(video, message, error))
+      })
+      return
+    }
   }
 
   video.src = url
+  restorePlaybackTime(video, resumeTime)
+  savePlaybackResume('detail', video, true, resumeTime)
   video.play().catch(error => showVideoPlaybackMessage(video, message, error))
 }
 
@@ -2008,13 +2183,14 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
   await refresh()
 }
 
-async function playContent(title, url, contentId, poster = '', episodeId = '') {
+async function playContent(title, url, contentId, poster = '', episodeId = '', resumeTime = 0) {
   if (!url) {
     const message = document.getElementById('detailPlaybackMessage')
     message.textContent = 'Bu kontent uchun video URL kiritilmagan. Admin paneldagi kontent sozlamasidan video manbasini qo‘shing.'
     message.hidden = false
     return
   }
+  const hlsRequest = ++watchHlsRequest
 
   anonymousPlaybackStartedAt = isAuthenticated ? 0 : Date.now()
   anonymousPlaybackQualified = false
@@ -2066,6 +2242,9 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
   else video.removeAttribute('poster')
   window.currentContentId = contentId
   window.currentVideoId = episodeId || contentId
+  activePlaybackMode = 'watch'
+  activePlaybackUsesEmbed = false
+  lastPlaybackResumeSavedAt = 0
   if (contentId) {
     loadVideoReactions(window.currentVideoId)
     recordContentView(contentId)
@@ -2091,6 +2270,8 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
   syncTouchPlayIcon()
   syncTouchMuteIcon()
   if (embedUrl) {
+    activePlaybackUsesEmbed = true
+    savePlaybackResume('watch', video, true, resumeTime)
     const isBunnyEmbed = Boolean(bunnyEmbedUrl)
     video.hidden = true
     const frame = document.createElement('iframe')
@@ -2109,24 +2290,49 @@ async function playContent(title, url, contentId, poster = '', episodeId = '') {
       document.getElementById('videoTouchControls').hidden = true
     }
     embedHost.hidden = false
-  } else if (url.toLowerCase().includes('.m3u8') && window.Hls?.isSupported()) {
-    hlsInstance = new Hls({
-      enableWorker: true,
-      lowLatencyMode: true,
-      capLevelToPlayerSize: false
-    })
-    configureHlsQuality(hlsInstance)
-    hlsInstance.loadSource(url)
-    hlsInstance.attachMedia(video)
-    hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
-      if (!data.fatal) return
-      showVideoPlaybackMessage(video, playerMessage, data)
-    })
-    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-      video.play().catch(error => showVideoPlaybackMessage(video, playerMessage, error))
-    })
+  } else if (
+    url.toLowerCase().includes('.m3u8') &&
+    !supportsNativeHls(video)
+  ) {
+    savePlaybackResume('watch', video, true, resumeTime)
+    let HlsConstructor
+    try {
+      HlsConstructor = await loadHlsLibrary()
+    } catch (error) {
+      console.error('HLS kutubxonasini yuklab bo‘lmadi.', error)
+    }
+    if (
+      hlsRequest !== watchHlsRequest ||
+      playerModal.hidden ||
+      activePlaybackMode !== 'watch'
+    ) return
+    if (HlsConstructor?.isSupported()) {
+      hlsInstance = new HlsConstructor({
+        enableWorker: true,
+        lowLatencyMode: true,
+        capLevelToPlayerSize: false
+      })
+      configureHlsQuality(hlsInstance, HlsConstructor)
+      hlsInstance.loadSource(url)
+      hlsInstance.attachMedia(video)
+      restorePlaybackTime(video, resumeTime)
+      savePlaybackResume('watch', video, true, resumeTime)
+      hlsInstance.on(HlsConstructor.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return
+        showVideoPlaybackMessage(video, playerMessage, data)
+      })
+      hlsInstance.on(HlsConstructor.Events.MANIFEST_PARSED, () => {
+        video.play().catch(error => showVideoPlaybackMessage(video, playerMessage, error))
+      })
+    } else {
+      video.src = url
+      restorePlaybackTime(video, resumeTime)
+      savePlaybackResume('watch', video, true, resumeTime)
+    }
   } else {
     video.src = url
+    restorePlaybackTime(video, resumeTime)
+    savePlaybackResume('watch', video, true, resumeTime)
   }
   requestAnimationFrame(() => {
     playerPanel.scrollTop = 0
@@ -2168,9 +2374,30 @@ document.getElementById('videoPlayer').addEventListener('timeupdate', event => {
   if (!isAuthenticated && event.currentTarget.currentTime >= 30) {
     anonymousPlaybackQualified = true
   }
+  if (!playerModal.hidden) savePlaybackResume('watch', event.currentTarget)
 })
 document.getElementById('videoPlayer').addEventListener('ended', () => {
   if (!isAuthenticated && anonymousPlaybackStartedAt) anonymousPlaybackQualified = true
+  if (activePlaybackMode === 'watch') clearPlaybackResume()
+})
+document.getElementById('detailInlineVideo')?.addEventListener('timeupdate', event => {
+  if (!document.getElementById('detailModal').hidden) {
+    savePlaybackResume('detail', event.currentTarget)
+  }
+})
+document.getElementById('detailInlineVideo')?.addEventListener('ended', () => {
+  if (activePlaybackMode === 'detail') clearPlaybackResume()
+})
+window.addEventListener('pagehide', () => {
+  const video = activePlaybackMode === 'watch'
+    ? document.getElementById('videoPlayer')
+    : document.getElementById('detailInlineVideo')
+  const modal = activePlaybackMode === 'watch'
+    ? playerModal
+    : document.getElementById('detailModal')
+  if (video && modal && !modal.hidden) {
+    savePlaybackResume(activePlaybackMode, video, true)
+  }
 })
 
 document.addEventListener('error', event => {
@@ -2198,6 +2425,7 @@ document.getElementById('closeDetail').addEventListener('click', () => {
   stopDetailEpisodesRefresh()
   resetDetailInlinePlayer()
   document.getElementById('detailModal').hidden = true
+  if (activePlaybackMode === 'detail') clearPlaybackResume()
   if (siteFooter?.parentNode === document.querySelector('.detail-panel')) restoreSiteFooter()
   document.body.style.overflow = ''
   if (location.hash.startsWith('#watch/')) location.hash = contentReturnHash
@@ -2213,6 +2441,10 @@ document.querySelectorAll('.brand-home').forEach(logo => {
     anonymousPlaybackQualified = false
     if (!playerModal.hidden) document.getElementById('closePlayer').click()
     stopDetailEpisodesRefresh()
+    if (activePlaybackMode === 'detail') {
+      clearPlaybackResume()
+      resetDetailInlinePlayer()
+    }
     document.getElementById('detailModal').hidden = true
     while (siteFooter?.parentNode !== siteFooterHome.parentNode && siteFooterPositions.length) {
       restoreSiteFooter()
@@ -2229,6 +2461,7 @@ document.querySelectorAll('.brand-home').forEach(logo => {
 })
 function stopWatchPlayer(allowRegistrationPrompt = true) {
   stopWatchEpisodesRefresh()
+  watchHlsRequest += 1
   const promptForRegistration = allowRegistrationPrompt
     && !isAuthenticated
     && anonymousPlaybackStartedAt
@@ -2237,6 +2470,7 @@ function stopWatchPlayer(allowRegistrationPrompt = true) {
   const video = document.getElementById('videoPlayer')
   video.pause()
   video.currentTime = 0
+  clearPlaybackResume()
   if (hlsInstance) {
     hlsInstance.destroy()
     hlsInstance = null
@@ -2389,9 +2623,10 @@ document.addEventListener('keydown', event => {
 })
 
 let hlsInstance = null
+let watchHlsRequest = 0
 const qualitySelect = document.getElementById('qualitySelect')
 
-function configureHlsQuality(hls) {
+function configureHlsQuality(hls, HlsConstructor) {
   let qualitySignature = ''
   const updateQualityOptions = () => {
     const levels = hls.levels || []
@@ -2419,8 +2654,8 @@ function configureHlsQuality(hls) {
       : '-1'
   }
 
-  hls.on(Hls.Events.LEVELS_UPDATED, updateQualityOptions)
-  hls.on(Hls.Events.MANIFEST_PARSED, updateQualityOptions)
+  hls.on(HlsConstructor.Events.LEVELS_UPDATED, updateQualityOptions)
+  hls.on(HlsConstructor.Events.MANIFEST_PARSED, updateQualityOptions)
   updateQualityOptions()
   qualitySelect.onchange = () => {
     if (hlsInstance === hls) hls.currentLevel = Number(qualitySelect.value)
@@ -2938,8 +3173,14 @@ const searchCount = document.getElementById('searchCount')
 const searchResultsHeading = document.getElementById('searchResultsHeading')
 const searchEmpty = document.getElementById('searchEmpty')
 const searchItems = JSON.parse(document.getElementById('searchData').textContent || '[]')
-const recommendationItems = JSON.parse(
-  document.getElementById('recommendationData')?.textContent || '[]'
+const compareText = (left, right) => {
+  const first = String(left || '')
+  const second = String(right || '')
+  return first < second ? -1 : first > second ? 1 : 0
+}
+const recommendationItems = [...searchItems].sort((a, b) =>
+  Number(b.views_count || 0) - Number(a.views_count || 0) ||
+  compareText(a.title, b.title)
 )
 
 function moveSearchFormToMobilePanel() {
@@ -2956,10 +3197,19 @@ function restoreSearchForm() {
     searchFormHome.append(searchForm)
   }
 }
-const exploreItems = JSON.parse(document.getElementById('exploreData')?.textContent || '[]')
-const mostLikedItems = JSON.parse(document.getElementById('mostLikedData')?.textContent || '[]')
-const newestItems = JSON.parse(document.getElementById('newestData')?.textContent || '[]')
-const rankingItems = JSON.parse(document.getElementById('rankingData')?.textContent || '[]')
+const exploreItems = searchItems.filter(item => ['movie', 'serial'].includes(item.type))
+const mostLikedItems = [...exploreItems].sort((a, b) =>
+  Number(b.good_likes_count || 0) - Number(a.good_likes_count || 0) ||
+  Number(b.views_count || 0) - Number(a.views_count || 0) ||
+  compareText(a.title, b.title)
+)
+const newestItems = searchItems
+  .filter(item => item.created_at)
+  .sort((a, b) =>
+    compareText(b.created_at, a.created_at) ||
+    compareText(b.title, a.title)
+  )
+const rankingItems = searchItems
 const searchLanguageNames = {
   uz: 'O‘zbekcha',
   ru: 'Ruscha',
@@ -3869,7 +4119,7 @@ function loadShortsYouTubeApi() {
   return shortsYouTubeApiPromise
 }
 
-function setShortsItem(index) {
+async function setShortsItem(index) {
   if (!shortsItems.length) return
   stopShortPlayback()
   const generation = shortsGeneration
@@ -3951,18 +4201,29 @@ function setShortsItem(index) {
   shortsVideoElement.onended = () => setShortsItem(shortsIndex + 1)
   shortsVideoElement.onerror = () => setShortsMessage('Video manbasini ochib bo‘lmadi.')
   const source = item.video_url || ''
-  if (source.toLowerCase().includes('.m3u8') && window.Hls?.isSupported()) {
-    shortsHlsInstance = new Hls()
-    shortsHlsInstance.loadSource(source)
-    shortsHlsInstance.attachMedia(shortsVideoElement)
-    shortsHlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-      if (generation === shortsGeneration) {
-        shortsVideoElement.currentTime = start
-        shortsVideoElement.play().catch(() => {
-          setShortsMessage('Shortsni boshlash uchun videodagi ▶ tugmasini bosing.')
-        })
-      }
-    })
+  if (source.toLowerCase().includes('.m3u8') && !supportsNativeHls(shortsVideoElement)) {
+    let HlsConstructor
+    try {
+      HlsConstructor = await loadHlsLibrary()
+    } catch (error) {
+      console.error('HLS kutubxonasini yuklab bo‘lmadi.', error)
+    }
+    if (generation !== shortsGeneration) return
+    if (HlsConstructor?.isSupported()) {
+      shortsHlsInstance = new HlsConstructor()
+      shortsHlsInstance.loadSource(source)
+      shortsHlsInstance.attachMedia(shortsVideoElement)
+      shortsHlsInstance.on(HlsConstructor.Events.MANIFEST_PARSED, () => {
+        if (generation === shortsGeneration) {
+          shortsVideoElement.currentTime = start
+          shortsVideoElement.play().catch(() => {
+            setShortsMessage('Shortsni boshlash uchun videodagi ▶ tugmasini bosing.')
+          })
+        }
+      })
+    } else {
+      shortsVideoElement.src = source
+    }
   } else {
     shortsVideoElement.src = source
   }
@@ -4615,8 +4876,12 @@ function routeFromHash() {
       contentReturnHash = `#${section}`
       lastSectionHash = contentReturnHash
       showPublicView(section)
-      if (playerModal.hidden || activeWatchContent?.dataset.contentId !== contentId) {
+      const shouldOpenContent = playerModal.hidden ||
+        activeWatchContent?.dataset.contentId !== contentId
+      if (shouldOpenContent) {
         openSelectedVideo(item)
+        const savedPlayback = readPlaybackResume(contentId)
+        if (savedPlayback) void restoreSavedPlayback(item, savedPlayback)
       }
       return
     }

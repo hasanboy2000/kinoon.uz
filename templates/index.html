@@ -510,11 +510,6 @@
   </div>
 
   <script id="searchData" type="application/json">{{ search_items|tojson }}</script>
-  <script id="rankingData" type="application/json">{{ search_items|tojson }}</script>
-  <script id="newestData" type="application/json">{{ newest_items|tojson }}</script>
-  <script id="recommendationData" type="application/json">{{ recommendation_items|tojson }}</script>
-  <script id="exploreData" type="application/json">{{ explore_items|tojson }}</script>
-  <script id="mostLikedData" type="application/json">{{ most_liked_items|tojson }}</script>
 
   <div class="footer-panel-backdrop" id="footerPanel" hidden>
     <section class="footer-panel" role="dialog" aria-modal="true" aria-labelledby="footerPanelTitle">
@@ -910,8 +905,7 @@
     </main>
   </div>
 
-  <script src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js"></script>
-  <script src="{{ url_for('static', filename='js/app.js', v='anime-episode-catalog-7') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/app.js', v='anime-episode-catalog-9') }}"></script>
 </body>
 </html>
