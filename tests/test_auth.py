@@ -769,6 +769,46 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.get_json()["error"], "Admin sifatida tizimga kiring")
 
+    def test_r2_mp4_remains_playable_while_sync_is_queued(self):
+        video_url = "https://media.example.com/content/videos/episode.mp4"
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("anime-direct-mp4", "anime", "MP4 anime"),
+            )
+            db.execute(
+                """INSERT INTO episodes
+                   (id,content_id,title,season,episode_number,video_url)
+                   VALUES (?,?,?,?,?,?)""",
+                ("episode-direct-mp4", "anime-direct-mp4", "1-qism", 1, 1, video_url),
+            )
+            db.execute(
+                """INSERT INTO video_sync_jobs
+                   (id,owner_type,owner_id,content_id,title,r2_public_url,storage_key,
+                    content_type,byte_size,status,created_at,updated_at,next_attempt_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,'queued',?,?,?)""",
+                (
+                    "job-direct-mp4", "episode", "episode-direct-mp4",
+                    "anime-direct-mp4", "1-qism", video_url,
+                    "content/videos/episode.mp4", "video/mp4", 10,
+                    "2026-01-01", "2026-01-01", "2026-01-01",
+                ),
+            )
+        with patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"):
+            self.assertFalse(zenvio.r2_video_sync_is_pending(video_url, "queued"))
+            self.assertIsNone(
+                zenvio.enqueue_bunny_video_sync(
+                    Mock(), "episode", "episode-id", "anime-id", "1-qism", video_url
+                )
+            )
+            response = self.client.get(
+                "/api/episodes?content_id=anime-direct-mp4"
+            )
+        self.assertEqual(response.status_code, 200)
+        episode = response.get_json()["episodes"][0]
+        self.assertEqual(episode["content_id"], "anime-direct-mp4")
+        self.assertEqual(episode["video_url"], video_url)
+
     def test_catalog_version_is_available_and_increments_after_update(self):
         initial = self.client.get("/api/catalog-version")
         self.assertEqual(initial.status_code, 200)
@@ -1226,6 +1266,7 @@ class AuthenticationTests(unittest.TestCase):
             f"/api/episodes?content_id={anime_response.get_json()['id']}"
         ).get_json()["episodes"]
         self.assertEqual(episodes[0]["season"], 12)
+        self.assertEqual(episodes[0]["content_id"], anime_response.get_json()["id"])
         admin = self.client.get("/admin")
         self.assertEqual(admin.status_code, 200)
         html = admin.get_data(as_text=True)
@@ -1233,6 +1274,26 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('aria-label=', html)
         self.assertIn('class="episode-delete"', html)
         self.assertIn('id="episodeModalTitle"', html)
+
+    def test_admin_cannot_save_episode_for_missing_parent(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        response = self.client.post("/admin/episode", json={
+            "content_id": "missing-anime",
+            "title": "Birinchi qism",
+            "season": 1,
+            "episode_number": 1,
+        })
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("bazada topilmadi", response.get_json()["error"])
+        with zenvio.get_db() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM episodes WHERE content_id=?",
+                ("missing-anime",),
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
 
     def test_episode_api_returns_backup_urls_and_episodes_without_video_urls(self):
         with zenvio.get_db() as db:
@@ -1684,12 +1745,14 @@ class AuthenticationTests(unittest.TestCase):
             episode_response = self.client.post(
                 "/admin/episode",
                 json={
-                    "content_id": "queued-parent",
+                    "content_id": content_response.get_json()["id"],
                     "title": "Navbatdagi qism",
                     "video_url": "https://media.example.com/content/videos/episode.mkv",
                 },
             )
-            episodes_response = self.client.get("/api/episodes?content_id=queued-parent")
+            episodes_response = self.client.get(
+                f"/api/episodes?content_id={content_response.get_json()['id']}"
+            )
             homepage_response = self.client.get("/")
             sync_list_response = self.client.get("/admin/video-sync")
             zenvio._cached_admin.cache_clear()

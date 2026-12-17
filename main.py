@@ -558,15 +558,15 @@ def r2_video_requires_bunny(video_url):
 
 
 def r2_video_sync_is_pending(video_url, status):
-    if not is_r2_video_url(video_url):
+    if not r2_video_requires_bunny(video_url):
         return False
-    if status in {"queued", "sending", "transcoding", "retrying"}:
-        return True
-    return status != "ready" and r2_video_requires_bunny(video_url)
+    return status != "ready"
 
 
 def enqueue_bunny_video_sync(db, owner_type, owner_id, content_id, title, r2_public_url):
     if not is_r2_video_url(r2_public_url):
+        return None
+    if not r2_video_requires_bunny(r2_public_url):
         return None
     if owner_type not in {"content", "episode"}:
         raise ValueError("Video synchronization owner type is invalid.")
@@ -4150,8 +4150,35 @@ def admin_episode_save():
     prefer_local_media = str(data.get("server_media_fallback", "")).strip() == "1"
     episode_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
     bunny_video_id = str(data.get("bunny_video_id", "")).strip()
-    if not str(data.get("content_id", "")).strip():
+    content_id = str(data.get("content_id", "")).strip()
+    if not content_id:
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
+    title = str(data.get("title", "")).strip()
+    try:
+        season = int(data.get("season", 1))
+        episode_number = int(data.get("episode_number", 1))
+        sort_order = int(data.get("sort_order", 0))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Qism, mavsum yoki tartib raqami noto‘g‘ri"}), 400
+    if not title or season < 1 or episode_number < 1 or sort_order < 0:
+        return jsonify({"ok": False, "error": "Qism nomi va raqamlarini to‘g‘ri kiriting"}), 400
+    try:
+        with get_db() as db:
+            parent = db.execute(
+                "SELECT id FROM content WHERE id=?",
+                (content_id,),
+            ).fetchone()
+    except DATABASE_ERROR_TYPES as error:
+        app.logger.exception("Episode parent lookup failed")
+        return jsonify({
+            "ok": False,
+            "error": f"Qism bog‘lanadigan serial yoki anime tekshiruvida xato: {describe_r2_error(error)}",
+        }), 500
+    if not parent:
+        return jsonify({
+            "ok": False,
+            "error": "Tanlangan serial yoki anime bazada topilmadi. Ro‘yxatni yangilab qayta tanlang.",
+        }), 404
     if bunny_video_id:
         try:
             verify_bunny_video_ready(bunny_video_id, data.get("video_url", ""))
@@ -4179,6 +4206,15 @@ def admin_episode_save():
             r2_video_url = video_url if is_r2_video_url(video_url) else ""
             if r2_video_url:
                 backup_video_url = r2_video_url
+            parent = db.execute(
+                "SELECT id FROM content WHERE id=?",
+                (content_id,),
+            ).fetchone()
+            if not parent:
+                return jsonify({
+                    "ok": False,
+                    "error": "Tanlangan serial yoki anime o‘chirilgan. Qism saqlanmadi.",
+                }), 404
             db.execute("""
                 INSERT INTO episodes
                     (id,content_id,title,season,episode_number,video_url,backup_video_url,sort_order)
@@ -4189,17 +4225,15 @@ def admin_episode_save():
                     backup_video_url=COALESCE(NULLIF(excluded.backup_video_url,''),episodes.backup_video_url),
                     sort_order=excluded.sort_order
             """, (
-                episode_id, str(data["content_id"]), str(data.get("title", "")).strip(),
-                int(data.get("season", 1)), int(data.get("episode_number", 1)),
-                video_url, backup_video_url,
-                int(data.get("sort_order", 0)),
+                episode_id, content_id, title, season, episode_number,
+                video_url, backup_video_url, sort_order,
             ))
             sync_job = enqueue_bunny_video_sync(
                 db,
                 "episode",
                 episode_id,
-                str(data["content_id"]),
-                str(data.get("title", "")).strip(),
+                content_id,
+                title,
                 r2_video_url,
             )
     except CloudStorageError as error:
@@ -4396,15 +4430,18 @@ def add_comment():
 @app.get("/api/episodes")
 def list_episodes():
     content_id = str(request.args.get("content_id", "")).strip()
+    if not content_id:
+        return jsonify({"ok": False, "error": "Serial yoki anime ID ko‘rsatilmagan"}), 400
     with get_db() as db:
         rows = db.execute(
-            """SELECT id,title,season,episode_number,
+            """SELECT id,content_id,title,season,episode_number,
                       COALESCE(NULLIF(video_url,''),NULLIF(backup_video_url,''),'') AS video_url,
                       backup_video_url,
                       (SELECT j.status FROM video_sync_jobs j
                        WHERE j.owner_type='episode' AND j.owner_id=episodes.id
                        ORDER BY j.updated_at DESC LIMIT 1) AS sync_status
-               FROM episodes WHERE content_id=? ORDER BY season,episode_number,sort_order""",
+               FROM episodes WHERE content_id=?
+               ORDER BY season,episode_number,sort_order,id""",
             (content_id,),
         ).fetchall()
     episodes = []
