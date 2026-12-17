@@ -132,7 +132,7 @@ export async function uploadVideoToBunny(
   const cached = bunnyUploads.get(file)
   if (cached?.title === title) {
     onProgress(100)
-    return cached.embedUrl
+    return {videoUrl: cached.embedUrl, videoId: cached.videoId}
   }
 
   const {Upload} = await loadTusClient()
@@ -169,11 +169,15 @@ export async function uploadVideoToBunny(
       },
       onSuccess() {
         const cacheUpload = () => {
-          bunnyUploads.set(file, {title, embedUrl: data.embedUrl})
+          bunnyUploads.set(file, {
+            title,
+            embedUrl: data.embedUrl,
+            videoId: data.videoId
+          })
         }
         if (!waitForProcessing) {
           cacheUpload()
-          resolve(data.embedUrl)
+          resolve({videoUrl: data.embedUrl, videoId: data.videoId})
           waitForBunnyVideoReady(data.videoId, onProcessing).catch(error => {
             if (onProcessing) {
               onProcessing(null, error)
@@ -186,7 +190,7 @@ export async function uploadVideoToBunny(
         waitForBunnyVideoReady(data.videoId, onProcessing)
           .then(() => {
             cacheUpload()
-            resolve(data.embedUrl)
+            resolve({videoUrl: data.embedUrl, videoId: data.videoId})
           })
           .catch(reject)
       },
@@ -335,14 +339,19 @@ export async function uploadVideoWithFallback(
       const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
       onBunnyFailure?.(r2Message)
       try {
-        const videoUrl = await uploadVideoToBunny(
+        const upload = await uploadVideoToBunny(
           file,
           title,
           onBunnyProgress,
           onBunnyProcessing,
           {waitForProcessing: waitForProcessing || requiresTranscoding}
         )
-        return {videoUrl, provider: 'Bunny', fallbackError: r2Message}
+        return {
+          videoUrl: upload.videoUrl,
+          bunnyVideoId: upload.videoId,
+          provider: 'Bunny',
+          fallbackError: r2Message
+        }
       } catch (bunnyError) {
         if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
         const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
@@ -356,14 +365,18 @@ export async function uploadVideoWithFallback(
   }
 
   try {
-    const videoUrl = await uploadVideoToBunny(
+    const upload = await uploadVideoToBunny(
       file,
       title,
       onBunnyProgress,
       onBunnyProcessing,
       {waitForProcessing: waitForProcessing || requiresTranscoding}
     )
-    return {videoUrl, provider: 'Bunny'}
+    return {
+      videoUrl: upload.videoUrl,
+      bunnyVideoId: upload.videoId,
+      provider: 'Bunny'
+    }
   } catch (bunnyError) {
     if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
     const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)

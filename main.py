@@ -934,6 +934,23 @@ def is_bunny_embed_url(video_url):
     )
 
 
+def verify_bunny_video_ready(video_id, video_url):
+    video_id = str(video_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]+", video_id) or not is_bunny_embed_url(video_url):
+        raise BunnySyncError("Bunny video ID yoki embed manzili noto‘g‘ri.", permanent=True)
+    parsed_url = urlparse(video_url)
+    embed_parts = parsed_url.path.strip("/").split("/")
+    if (
+        len(embed_parts) != 3
+        or embed_parts[1] != str(BUNNY_LIBRARY_ID)
+        or embed_parts[2] != video_id
+    ):
+        raise BunnySyncError("Bunny video ID embed manziliga mos kelmadi.", permanent=True)
+    video = bunny_api_request("GET", f"videos/{video_id}")
+    if video.get("status") != 4:
+        raise BunnySyncError("Bunny video hali tayyor emas; qayta ishlash tugashini kuting.")
+
+
 def save_admin_media_upload(upload, media_type, prefer_local=False):
     if not upload or not upload.filename:
         return ""
@@ -3614,6 +3631,7 @@ def admin_content_save():
     data = request.form.to_dict() if request.mimetype == "multipart/form-data" else request.get_json(silent=True) or {}
     prefer_local_media = str(data.get("server_media_fallback", "")).strip() == "1"
     content_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
+    bunny_video_id = str(data.get("bunny_video_id", "")).strip()
     if not str(data.get("title", "")).strip():
         return jsonify({"ok": False, "error": "Nomi majburiy"}), 400
     content_type = str(data.get("type", "movie")).strip()
@@ -3625,6 +3643,11 @@ def admin_content_save():
         return jsonify({"ok": False, "error": "Yosh toifasini tanlang"}), 400
     if min_age not in (0, 7, 12, 16, 18):
         return jsonify({"ok": False, "error": "Yosh toifasi 0+, 7+, 12+, 16+ yoki 18+ bo‘lishi kerak"}), 400
+    if bunny_video_id:
+        try:
+            verify_bunny_video_ready(bunny_video_id, data.get("video_url", ""))
+        except BunnySyncError as error:
+            return jsonify({"ok": False, "error": str(error)}), 409
     genre = str(data.get("genre", "")).strip()
     content_language = ""
     if content_type == "movie":
@@ -3746,6 +3769,17 @@ def admin_content_save():
                 str(data.get("title", "")).strip(),
                 r2_video_url,
             )
+            saved_content = db.execute(
+                "SELECT * FROM content WHERE id=?",
+                (content_id,),
+            ).fetchone()
+            sync_status = db.execute(
+                """SELECT id,status,progress,attempts,last_error,bunny_video_id,bunny_url,updated_at
+                   FROM video_sync_jobs
+                   WHERE owner_type='content' AND owner_id=? AND r2_public_url=?
+                   ORDER BY updated_at DESC LIMIT 1""",
+                (content_id, r2_video_url),
+            ).fetchone()
     except CloudStorageError as error:
         return jsonify({"ok": False, "error": str(error)}), 502
     except DATABASE_ERROR_TYPES as error:
@@ -3755,7 +3789,14 @@ def admin_content_save():
             "error": f"Ma’lumotlar bazasiga saqlashda xato: {describe_r2_error(error)}",
         }), 500
     bump_catalog_revision()
-    return jsonify({"ok": True, "id": content_id, "sync": sync_job})
+    content_result = dict(saved_content)
+    content_result["video_sync_job"] = dict(sync_status) if sync_status else None
+    return jsonify({
+        "ok": True,
+        "id": content_id,
+        "sync": sync_job,
+        "content": content_result,
+    })
 
 
 @app.post("/admin/premium-content")
@@ -4108,8 +4149,14 @@ def admin_episode_save():
     data = request.form.to_dict() if request.mimetype == "multipart/form-data" else request.get_json(silent=True) or {}
     prefer_local_media = str(data.get("server_media_fallback", "")).strip() == "1"
     episode_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
+    bunny_video_id = str(data.get("bunny_video_id", "")).strip()
     if not str(data.get("content_id", "")).strip():
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
+    if bunny_video_id:
+        try:
+            verify_bunny_video_ready(bunny_video_id, data.get("video_url", ""))
+        except BunnySyncError as error:
+            return jsonify({"ok": False, "error": str(error)}), 409
     try:
         video_upload = save_admin_media_upload(
             request.files.get("video_file"), "video", prefer_local=prefer_local_media

@@ -882,6 +882,57 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         mocked_urlopen.assert_not_called()
 
+    def test_admin_does_not_save_bunny_video_before_processing_is_ready(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with (
+            patch.object(zenvio, "BUNNY_LIBRARY_ID", "12345"),
+            patch.object(zenvio, "bunny_api_request", return_value={"status": 3}),
+        ):
+            response = self.client.post("/admin/content", json={
+                "type": "movie",
+                "title": "Hali tayyor bo‘lmagan video",
+                "video_url": "https://player.mediadelivery.net/embed/12345/video-guid",
+                "bunny_video_id": "video-guid",
+            })
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("hali tayyor emas", response.get_json()["error"])
+        with zenvio.get_db() as db:
+            saved = db.execute(
+                "SELECT 1 FROM content WHERE title=?",
+                ("Hali tayyor bo‘lmagan video",),
+            ).fetchone()
+        self.assertIsNone(saved)
+
+    def test_admin_saves_bunny_video_after_server_verifies_ready(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with (
+            patch.object(zenvio, "BUNNY_LIBRARY_ID", "12345"),
+            patch.object(zenvio, "bunny_api_request", return_value={"status": 4}),
+            patch.object(zenvio, "bump_catalog_revision"),
+        ):
+            response = self.client.post("/admin/content", json={
+                "type": "movie",
+                "title": "Tayyor video",
+                "video_url": "https://player.mediadelivery.net/embed/12345/video-guid",
+                "bunny_video_id": "video-guid",
+            })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["content"]["video_url"],
+                         "https://player.mediadelivery.net/embed/12345/video-guid")
+        with zenvio.get_db() as db:
+            saved = db.execute(
+                "SELECT video_url FROM content WHERE title=?",
+                ("Tayyor video",),
+            ).fetchone()
+        self.assertEqual(
+            saved["video_url"],
+            "https://player.mediadelivery.net/embed/12345/video-guid",
+        )
+
     def test_bunny_video_upload_rejects_empty_title_without_calling_bunny(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

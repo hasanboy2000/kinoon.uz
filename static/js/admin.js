@@ -275,23 +275,7 @@ adminNavItems.forEach(button => {
   })
 })
 
-const adminPanelRestoreKey = 'kinoon-admin-panel-after-reload'
 const lastCreatedContentKey = 'kinoon-admin-last-created-content'
-const adminPanelToRestore = sessionStorage.getItem(adminPanelRestoreKey)
-if (adminPanelToRestore) {
-  sessionStorage.removeItem(adminPanelRestoreKey)
-  const restoreButton = [...document.querySelectorAll('[data-panel]')]
-    .find(button => button.dataset.panel === adminPanelToRestore)
-  restoreButton?.click()
-}
-
-function reloadCurrentAdminPanel() {
-  const activePanelButton = document.querySelector('[data-panel].active')
-  if (activePanelButton) {
-    sessionStorage.setItem(adminPanelRestoreKey, activePanelButton.dataset.panel)
-  }
-  location.reload()
-}
 
 async function readAdminJsonResponse(response) {
   const contentType = response.headers.get('content-type') || ''
@@ -578,7 +562,8 @@ document.getElementById('premiereForm')?.addEventListener('submit', async event 
         })
         const result = await response.json()
         if (!response.ok) throw new Error(result.error || 'Shorts saqlanmadi.')
-        reloadCurrentAdminPanel()
+        status.textContent = `Saqlandi: ${result.count} ta premyera.`
+        button.disabled = false
       } catch (error) {
         status.textContent = error.message || 'Shorts saqlanmadi.'
         button.disabled = false
@@ -765,11 +750,16 @@ contentForm?.addEventListener('submit', async event => {
             }
           },
           {
-            waitForProcessing: false,
+            waitForProcessing: true,
             preferR2: false
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
+        if (videoUploadResult.bunnyVideoId) {
+          data.set('bunny_video_id', videoUploadResult.bunnyVideoId)
+        } else {
+          data.delete('bunny_video_id')
+        }
         data.delete('backup_video_token')
         data.delete('video_file')
       } catch (providerError) {
@@ -794,7 +784,9 @@ contentForm?.addEventListener('submit', async event => {
         progress,
         videoUploadResult.provider === 'Server'
           ? 'Video ilova serveriga yuborilmoqda. Ma’lumotlar saqlanmoqda...'
-          : `"${videoFile.name}" yuklandi. Ma’lumotlar saqlanmoqda...`,
+          : videoUploadResult.provider === 'Bunny'
+            ? `"${videoFile.name}" Bunny’da tayyor. Ma’lumotlar saqlanmoqda...`
+            : `"${videoFile.name}" yuklandi. Ma’lumotlar saqlanmoqda...`,
         'loading',
         videoUploadResult.provider === 'Server' ? 0 : 100
       )
@@ -819,6 +811,8 @@ contentForm?.addEventListener('submit', async event => {
         ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
         : videoUploadResult?.provider === 'Server'
           ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
+          : videoUploadResult?.provider === 'Bunny'
+            ? `"${videoFile.name}" Bunny’da tayyor va ma’lumotlari saqlandi.`
           : videoFile
             ? `"${videoFile.name}" yuklandi va ma’lumotlar saqlandi.`
             : 'Kontent muvaffaqiyatli saqlandi.',
@@ -830,8 +824,9 @@ contentForm?.addEventListener('submit', async event => {
         type: data.get('type')
       }))
     }
-    await Promise.resolve()
-    reloadCurrentAdminPanel()
+    if (result.content) appendSavedContentRow(result.content)
+    contentModal.hidden = true
+    button.disabled = false
   } catch (error) {
     const saveError = error.message || "Kontentni saqlab bo'lmadi."
     updateUploadStatus(
@@ -873,9 +868,11 @@ document.getElementById('premiumContentForm')?.addEventListener('submit', async 
   }
 })
 
-document.querySelectorAll('.row-edit').forEach(button => {
-  button.addEventListener('click', () => {
+document.addEventListener('click', event => {
+  const button = event.target.closest('.row-edit')
+  if (button) {
     const row = button.closest('[data-content-row], tr')
+    if (!row) return
     openContent({
       id: row.dataset.id,
       type: row.dataset.type,
@@ -910,7 +907,10 @@ document.querySelectorAll('.row-edit').forEach(button => {
       googlePlayUrl: row.dataset.googlePlayUrl,
       appStoreUrl: row.dataset.appStoreUrl
     })
-  })
+    return
+  }
+  const deleteButton = event.target.closest('.row-delete')
+  if (deleteButton) showDeleteConfirmation(deleteButton, 'content')
 })
 
 const videoManager = document.getElementById('allVideosManager')
@@ -940,6 +940,114 @@ function filterVideoList() {
       ? 'Qidiruv bo‘yicha video topilmadi.'
       : 'Hali video qo‘shilmagan.'
   }
+}
+
+function appendSavedContentRow(item) {
+  if (!videoList || !item) return
+  const typeLabels = {movie: 'Kino', serial: 'Serial', anime: 'Anime'}
+  const row = document.createElement('article')
+  row.className = 'video-list-row'
+  row.dataset.videoRow = ''
+  row.dataset.contentRow = ''
+  row.dataset.id = item.id
+  row.dataset.type = item.type
+  row.dataset.videoKind = item.type
+  row.dataset.displayType = typeLabels[item.type] || item.type
+  row.dataset.active = String(item.active ?? 1)
+  row.dataset.title = item.title || ''
+  row.dataset.year = item.year || ''
+  row.dataset.genre = item.genre || ''
+  row.dataset.summary = item.summary || ''
+  row.dataset.language = item.language || ''
+  row.dataset.poster = item.poster || ''
+  row.dataset.video = item.video_url || ''
+  row.dataset.quality = item.quality || ''
+  row.dataset.sort = String(item.sort_order || 0)
+  row.dataset.minAge = String(item.min_age || 0)
+  row.dataset.originalTitle = item.original_title || ''
+  row.dataset.russianTitle = item.russian_title || ''
+  row.dataset.country = item.country || ''
+  row.dataset.releaseDate = item.release_date || ''
+  row.dataset.worldPremiere = item.world_premiere || ''
+  row.dataset.duration = item.duration || ''
+  row.dataset.kpRating = item.kp_rating || ''
+  row.dataset.imdbRating = item.imdb_rating || ''
+  row.dataset.director = item.director || ''
+  row.dataset.writer = item.writer || ''
+  row.dataset.producer = item.producer || ''
+  row.dataset.operator = item.operator || ''
+  row.dataset.editor = item.editor || ''
+  row.dataset.cast = item.cast || ''
+  row.dataset.screenshots = item.screenshots || ''
+  row.dataset.backdrop = item.backdrop || ''
+  row.dataset.downloadUrl = item.download_url || ''
+  row.dataset.telegramDownloadUrl = item.telegram_download_url || ''
+  row.dataset.googlePlayUrl = item.google_play_url || ''
+  row.dataset.appStoreUrl = item.app_store_url || ''
+  row.dataset.search = `${item.title || ''} ${item.type || ''} ${item.year || ''} ${item.genre || ''} ${item.language || ''}`
+
+  const checkbox = document.createElement('input')
+  checkbox.type = 'checkbox'
+  checkbox.className = 'video-list-checkbox'
+  checkbox.setAttribute('aria-label', `${item.title || 'Video'} tanlash`)
+  row.append(checkbox)
+
+  if (item.poster) {
+    const poster = document.createElement('img')
+    poster.className = 'video-list-poster'
+    poster.src = item.poster
+    poster.alt = ''
+    poster.loading = 'lazy'
+    poster.decoding = 'async'
+    row.append(poster)
+  } else {
+    const fallback = document.createElement('span')
+    fallback.className = 'video-list-poster-fallback'
+    fallback.textContent = (item.title || 'K').charAt(0)
+    row.append(fallback)
+  }
+
+  const info = document.createElement('div')
+  info.className = 'video-list-info'
+  const title = document.createElement('b')
+  title.textContent = item.title || ''
+  const meta = document.createElement('small')
+  meta.textContent = `${typeLabels[item.type] || item.type} · ${item.min_age || 0}+ · ${item.quality || 'HD'}`
+  info.append(title, meta)
+  if (item.video_sync_job) {
+    const syncStatus = document.createElement('small')
+    syncStatus.className = 'video-sync-status'
+    syncStatus.dataset.videoSyncJob = item.video_sync_job.id
+    info.append(syncStatus)
+    updateVideoSyncStatus(syncStatus, item.video_sync_job)
+  }
+  row.append(info)
+
+  const activeStatus = document.createElement('span')
+  activeStatus.className = `video-list-status ${Number(item.active) ? 'is-active' : 'is-inactive'}`
+  activeStatus.textContent = Number(item.active) ? 'Faol' : 'Nofaol'
+  row.append(activeStatus)
+
+  const actions = document.createElement('div')
+  actions.className = 'video-list-actions'
+  for (const [className, label] of [
+    ['video-edit-button row-edit', 'Tahrir'],
+    ['video-delete-button row-delete', 'O‘chir']
+  ]) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = className
+    button.dataset.id = item.id
+    button.textContent = label
+    actions.append(button)
+  }
+  row.append(actions)
+
+  const previous = [...videoList.querySelectorAll('[data-content-row]')]
+    .find(existing => existing.dataset.id === String(item.id))
+  if (previous) previous.replaceWith(row)
+  else videoList.prepend(row)
+  filterVideoList()
 }
 
 videoSearch?.addEventListener('input', filterVideoList)
@@ -1038,9 +1146,6 @@ async function removeVideoFromAdmin(type, id) {
   filterVideoList()
 }
 
-document.querySelectorAll('.row-delete').forEach(button => {
-  button.addEventListener('click', () => showDeleteConfirmation(button, 'content'))
-})
 document.querySelectorAll('.episode-delete').forEach(button => {
   button.addEventListener('click', () => showDeleteConfirmation(button, 'episode'))
 })
@@ -1339,11 +1444,14 @@ async function saveEpisodeBatch(files) {
             }
           },
           {
-            waitForProcessing: false,
+            waitForProcessing: true,
             preferR2: false
           }
         )
         data.set('video_url', uploadResult.videoUrl)
+        if (uploadResult.bunnyVideoId) {
+          data.set('bunny_video_id', uploadResult.bunnyVideoId)
+        }
       } catch (error) {
         if (error.status === 401 || error.status === 403) throw error
         uploadFallbackError = error.message || 'Video yuklanmadi.'
@@ -1481,11 +1589,16 @@ episodeForm?.addEventListener('submit', async event => {
             }
           },
           {
-            waitForProcessing: false,
+            waitForProcessing: true,
             preferR2: false
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
+        if (videoUploadResult.bunnyVideoId) {
+          data.set('bunny_video_id', videoUploadResult.bunnyVideoId)
+        } else {
+          data.delete('bunny_video_id')
+        }
         data.delete('backup_video_token')
         data.delete('video_file')
       } catch (providerError) {
@@ -1510,7 +1623,9 @@ episodeForm?.addEventListener('submit', async event => {
         progress,
         videoUploadResult.provider === 'Server'
           ? 'Video ilova serveriga yuborilmoqda. Qism ma’lumotlari saqlanmoqda...'
-          : `"${videoFile.name}" yuklandi. Qism ma’lumotlari saqlanmoqda...`,
+          : videoUploadResult.provider === 'Bunny'
+            ? `"${videoFile.name}" Bunny’da tayyor. Qism ma’lumotlari saqlanmoqda...`
+            : `"${videoFile.name}" yuklandi. Qism ma’lumotlari saqlanmoqda...`,
         'loading',
         videoUploadResult.provider === 'Server' ? 0 : 100
       )
@@ -1535,6 +1650,8 @@ episodeForm?.addEventListener('submit', async event => {
         ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
         : videoUploadResult?.provider === 'Server'
           ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
+          : videoUploadResult?.provider === 'Bunny'
+            ? `"${videoFile.name}" Bunny’da tayyor va qism saqlandi.`
           : videoFile
             ? `"${videoFile.name}" yuklandi va qism saqlandi.`
             : 'Qism muvaffaqiyatli saqlandi.',

@@ -72,6 +72,7 @@ test('uploads to Bunny only when Bunny succeeds', async () => {
 
   assert.equal(result.provider, 'Bunny')
   assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/video')
+  assert.equal(result.bunnyVideoId, 'video')
   assert.deepEqual(requests, [
     '/admin/create-video-upload',
     '/admin/video-upload-status/video'
