@@ -701,9 +701,9 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-direct-1')
+        await import('/static/js/video-upload.js?v=bunny-failover-2')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -725,7 +725,7 @@ contentForm?.addEventListener('submit', async event => {
           reason => updateUploadStatus(
             status,
             progress,
-            `"${videoFile.name}" qayta yuklanmoqda...`,
+            `"${videoFile.name}" Bunny’da xato. R2’ga zaxira yuklanmoqda...`,
             'loading',
             0
           ),
@@ -809,6 +809,8 @@ contentForm?.addEventListener('submit', async event => {
       progress,
       result.sync
         ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
+        : videoUploadResult?.fallbackError
+          ? `Bunny ishlamadi; "${videoFile?.name || 'Video'}" R2’ga yuklandi va ma’lumotlari saqlandi.`
         : videoUploadResult?.provider === 'Server'
           ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
           : videoUploadResult?.provider === 'Bunny'
@@ -1401,7 +1403,7 @@ async function saveEpisodeBatch(files) {
   let currentFileName = ''
   try {
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-direct-1')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-failover-2')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1437,7 +1439,7 @@ async function saveEpisodeBatch(files) {
           entry.title,
           percent => updateBatchProgress(percent, `"${entry.file.name}" yuklanmoqda: ${percent}%`),
           percent => updateBatchProgress(percent, `"${entry.file.name}" yuklanmoqda: ${percent}%`),
-          reason => updateBatchProgress(0, `"${entry.file.name}" qayta yuklanmoqda...`),
+          reason => updateBatchProgress(0, `"${entry.file.name}" Bunny’da xato. R2’ga zaxira yuklanmoqda...`),
           (percent, error) => {
             if (error) {
               updateBatchProgress(percent, `"${entry.file.name}" qayta ishlashda xato: ${error.message}`)
@@ -1453,6 +1455,7 @@ async function saveEpisodeBatch(files) {
           data.set('bunny_video_id', uploadResult.bunnyVideoId)
         }
       } catch (error) {
+        if (error.noServerFallback) throw error
         if (error.status === 401 || error.status === 403) throw error
         uploadFallbackError = error.message || 'Video yuklanmadi.'
         updateBatchProgress(0, `"${entry.file.name}" serverga qayta yuklanmoqda...`)
@@ -1480,7 +1483,9 @@ async function saveEpisodeBatch(files) {
       const providerFallback = uploadFallbackError || uploadResult?.fallbackError
       updateBatchProgress(
         100,
-        `"${entry.file.name}" saqlandi.`
+        providerFallback
+          ? `"${entry.file.name}" Bunny ishlamagani uchun R2’ga saqlandi.`
+          : `"${entry.file.name}" saqlandi.`
       )
     }
 
@@ -1540,9 +1545,9 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-direct-1')
+        await import('/static/js/video-upload.js?v=bunny-failover-2')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'Video serverga yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -1564,7 +1569,7 @@ episodeForm?.addEventListener('submit', async event => {
           reason => updateUploadStatus(
             status,
             progress,
-            `"${videoFile.name}" qayta yuklanmoqda...`,
+            `"${videoFile.name}" Bunny’da xato. R2’ga zaxira yuklanmoqda...`,
             'loading',
             0
           ),
@@ -1648,6 +1653,8 @@ episodeForm?.addEventListener('submit', async event => {
       progress,
       result.sync
         ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
+        : videoUploadResult?.fallbackError
+          ? `Bunny ishlamadi; "${videoFile?.name || 'Video'}" R2’ga yuklandi va qism saqlandi.`
         : videoUploadResult?.provider === 'Server'
           ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
           : videoUploadResult?.provider === 'Bunny'

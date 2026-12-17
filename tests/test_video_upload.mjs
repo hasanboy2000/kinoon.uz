@@ -241,6 +241,90 @@ test('uploads to R2 only after Bunny fails', async () => {
   ])
 })
 
+test('falls back to R2 when Bunny video-status verification fails', async () => {
+  const requests = []
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.XMLHttpRequest = SuccessfulXhr
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(200, {
+        signature: 'signature',
+        expirationTime: 123,
+        libraryId: 'library',
+        videoId: 'status-timeout-video',
+        embedUrl: 'https://player.mediadelivery.net/embed/library/status-timeout-video'
+      })
+    }
+    if (url === '/admin/video-upload-status/status-timeout-video') {
+      return jsonResponse(502, {error: 'Bunny status timeout'})
+    }
+    if (url === '/admin/create-r2-video-upload') {
+      return jsonResponse(200, {
+        uploadUrl: 'https://r2.example/upload',
+        uploadToken: 'r2-token',
+        contentType: 'video/mp4',
+        publicUrl: 'https://media.example.com/fallback.mp4',
+        expirationTime: Date.now() / 1000 + 600
+      })
+    }
+    if (url === '/admin/register-r2-video-upload') {
+      return jsonResponse(200, {publicUrl: 'https://media.example.com/fallback.mp4'})
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  const result = await uploader.uploadVideoWithFallback(
+    {name: 'fallback.mp4', size: 12},
+    'Bunny status failed',
+    () => {},
+    () => {},
+    () => {},
+    () => {}
+  )
+
+  assert.equal(result.provider, 'R2')
+  assert.equal(result.videoUrl, 'https://media.example.com/fallback.mp4')
+  assert.match(result.fallbackError, /Bunny status timeout/)
+  assert.deepEqual(requests, [
+    '/admin/create-video-upload',
+    '/admin/video-upload-status/status-timeout-video',
+    '/admin/create-r2-video-upload',
+    '/admin/register-r2-video-upload'
+  ])
+})
+
+test('does not retry through the app server when Bunny and R2 both fail', async () => {
+  const requests = []
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(502, {error: 'Bunny unavailable'})
+    }
+    if (url === '/admin/create-r2-video-upload') {
+      return jsonResponse(503, {error: 'R2 unavailable'})
+    }
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  await assert.rejects(
+    uploader.uploadVideoWithFallback(
+      {name: 'movie.mp4', size: 12},
+      'No app server fallback',
+      () => {},
+      () => {},
+      () => {},
+      () => {}
+    ),
+    error => error.noServerFallback === true && /R2 zaxira yuklashi ham ishlamadi/.test(error.message)
+  )
+
+  assert.deepEqual(requests, [
+    '/admin/create-video-upload',
+    '/admin/create-r2-video-upload'
+  ])
+})
+
 test('uses R2 immediately when direct playback is preferred', async () => {
   const requests = []
   globalThis.XMLHttpRequest = SuccessfulXhr

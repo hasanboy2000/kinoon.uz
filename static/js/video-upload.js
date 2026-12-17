@@ -6,6 +6,9 @@ const bunnyStatusPollIntervalMs = 10_000
 const bunnyProcessingTimeoutMs = 15 * 60 * 1000
 const videoApiRequestTimeoutMs = 15_000
 const bunnyAuthorizationTimeoutMs = 45_000
+const bunnyStatusRequestTimeoutMs = 45_000
+const r2AuthorizationTimeoutMs = 60_000
+const r2RegistrationTimeoutMs = 60_000
 
 async function fetchWithTimeout(resource, options = {}, timeoutMs = videoApiRequestTimeoutMs) {
   const controller = new AbortController()
@@ -68,9 +71,12 @@ export async function prepareR2VideoUpload(file) {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({filename: file.name, size: file.size})
-    })
+    }, r2AuthorizationTimeoutMs)
   } catch (error) {
-    throw new Error(`R2 yuklash ruxsatini olib bo‘lmadi: ${error.message}`)
+    const reason = error.name === 'AbortError'
+      ? 'R2 serveri 60 soniyada javob bermadi.'
+      : error.message
+    throw new Error(`R2 yuklash ruxsatini olib bo‘lmadi: ${reason}`)
   }
   const authorization = await readJsonResponse(response, 'R2')
   r2Authorizations.set(file, authorization)
@@ -83,7 +89,7 @@ export async function waitForBunnyVideoReady(
   {
     intervalMs = bunnyStatusPollIntervalMs,
     timeoutMs = bunnyProcessingTimeoutMs,
-    requestTimeoutMs = videoApiRequestTimeoutMs
+    requestTimeoutMs = bunnyStatusRequestTimeoutMs
   } = {}
 ) {
   const deadline = Date.now() + timeoutMs
@@ -97,7 +103,7 @@ export async function waitForBunnyVideoReady(
       )
     } catch (error) {
       const message = error.name === 'AbortError'
-        ? 'Bunny video holatini tekshirish vaqti tugadi.'
+        ? `Bunny serveri ${Math.ceil(requestTimeoutMs / 1000)} soniyada javob bermadi.`
         : error.message
       throw new Error(`Bunny video holatini tekshirib bo‘lmadi: ${message}`)
     }
@@ -305,9 +311,12 @@ export async function registerR2VideoUpload(uploadToken) {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({uploadToken})
-    })
+    }, r2RegistrationTimeoutMs)
   } catch (error) {
-    throw new Error(`R2 fayl manzilini saqlab bo‘lmadi: ${error.message}`)
+    const reason = error.name === 'AbortError'
+      ? 'R2 serveri 60 soniyada javob bermadi.'
+      : error.message
+    throw new Error(`R2 fayl manzilini saqlab bo‘lmadi: ${reason}`)
   }
   return readJsonResponse(response, 'R2')
 }
@@ -400,9 +409,11 @@ export async function uploadVideoWithFallback(
     } catch (r2Error) {
       if (r2Error.status === 401 || r2Error.status === 403) throw r2Error
       const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
-      throw new Error(
+      const error = new Error(
         `Bunny yuklashda xato: ${bunnyMessage}. R2 zaxira yuklashi ham ishlamadi: ${r2Message}`
       )
+      error.noServerFallback = true
+      throw error
     }
   }
 }
