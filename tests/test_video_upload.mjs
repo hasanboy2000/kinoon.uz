@@ -241,7 +241,7 @@ test('uploads to R2 only after Bunny fails', async () => {
   ])
 })
 
-test('falls back to R2 when Bunny video-status verification fails', async () => {
+test('keeps a successful Bunny upload when its status endpoint is temporarily unavailable', async () => {
   const requests = []
   globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
   globalThis.XMLHttpRequest = SuccessfulXhr
@@ -283,14 +283,61 @@ test('falls back to R2 when Bunny video-status verification fails', async () => 
     () => {}
   )
 
-  assert.equal(result.provider, 'R2')
-  assert.equal(result.videoUrl, 'https://media.example.com/fallback.mp4')
-  assert.match(result.fallbackError, /Bunny status timeout/)
+  assert.equal(result.provider, 'Bunny')
+  assert.equal(result.videoUrl, 'https://player.mediadelivery.net/embed/library/status-timeout-video')
+  assert.equal(result.processingPending, true)
+  assert.match(result.processingError, /Bunny status timeout/)
   assert.deepEqual(requests, [
     '/admin/create-video-upload',
-    '/admin/video-upload-status/status-timeout-video',
-    '/admin/create-r2-video-upload',
-    '/admin/register-r2-video-upload'
+    '/admin/video-upload-status/status-timeout-video'
+  ])
+})
+
+test('retries Bunny processing checks without uploading the same file again', async () => {
+  const requests = []
+  const statuses = [
+    jsonResponse(502, {error: 'Bunny status temporarily unavailable'}),
+    jsonResponse(200, {status: 4, encodeProgress: 100})
+  ]
+  const file = {name: 'retry-status.mp4', size: 12}
+  globalThis.window = {tus: {Upload: SuccessfulTusUpload}}
+  globalThis.fetch = async url => {
+    requests.push(url)
+    if (url === '/admin/create-video-upload') {
+      return jsonResponse(200, {
+        signature: 'signature',
+        expirationTime: 123,
+        libraryId: 'library',
+        videoId: 'retry-status-video',
+        embedUrl: 'https://player.mediadelivery.net/embed/library/retry-status-video'
+      })
+    }
+    if (url === '/admin/video-upload-status/retry-status-video') return statuses.shift()
+    throw new Error(`Unexpected request: ${url}`)
+  }
+
+  const firstResult = await uploader.uploadVideoWithFallback(
+    file,
+    'Retry status',
+    () => {},
+    () => {},
+    () => {}
+  )
+  const secondResult = await uploader.uploadVideoWithFallback(
+    file,
+    'Retry status',
+    () => {},
+    () => {},
+    () => {}
+  )
+
+  assert.equal(firstResult.processingPending, true)
+  assert.equal(secondResult.processingPending, undefined)
+  assert.equal(secondResult.videoUrl, 'https://player.mediadelivery.net/embed/library/retry-status-video')
+  assert.deepEqual(requests, [
+    '/admin/create-video-upload',
+    '/admin/video-upload-status/retry-status-video',
+    '/admin/video-upload-status/retry-status-video'
   ])
 })
 

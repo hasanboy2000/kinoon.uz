@@ -701,7 +701,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-failover-2')
+        await import('/static/js/video-upload.js?v=bunny-failover-3')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -811,6 +811,8 @@ contentForm?.addEventListener('submit', async event => {
         ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
         : videoUploadResult?.fallbackError
           ? `Bunny ishlamadi; "${videoFile?.name || 'Video'}" R2’ga yuklandi va ma’lumotlari saqlandi.`
+        : videoUploadResult?.processingPending
+          ? `"${videoFile.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi; ma’lumotlari saqlandi.`
         : videoUploadResult?.provider === 'Server'
           ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
           : videoUploadResult?.provider === 'Bunny'
@@ -1400,10 +1402,11 @@ async function saveEpisodeBatch(files) {
   let entries = []
   let completed = 0
   let syncQueued = 0
+  let processingPendingCount = 0
   let currentFileName = ''
   try {
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-failover-2')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-failover-3')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1470,6 +1473,7 @@ async function saveEpisodeBatch(files) {
       if (!result.ok) throw new Error(result.error || 'Qism ma’lumotlari saqlanmadi.')
       completed += 1
       if (result.sync) syncQueued += 1
+      if (uploadResult?.processingPending) processingPendingCount += 1
       addSavedEpisodeRow({
         id: result.id,
         contentId,
@@ -1485,6 +1489,8 @@ async function saveEpisodeBatch(files) {
         100,
         providerFallback
           ? `"${entry.file.name}" Bunny ishlamagani uchun R2’ga saqlandi.`
+          : uploadResult?.processingPending
+            ? `"${entry.file.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi; qism saqlandi.`
           : `"${entry.file.name}" saqlandi.`
       )
     }
@@ -1496,7 +1502,7 @@ async function saveEpisodeBatch(files) {
     updateUploadStatus(
       status,
       progress,
-      `${completed} ta qism saqlandi.${syncQueued ? ` ${syncQueued} tasi Bunny’ga navbatga qo‘yildi.` : ''}`,
+      `${completed} ta qism saqlandi.${syncQueued ? ` ${syncQueued} tasi Bunny’ga navbatga qo‘yildi.` : ''}${processingPendingCount ? ` ${processingPendingCount} ta video tayyorligi tekshirilmay qoldi.` : ''}`,
       'success'
     )
     episodeModal.hidden = true
@@ -1545,7 +1551,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-failover-2')
+        await import('/static/js/video-upload.js?v=bunny-failover-3')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -1655,6 +1661,8 @@ episodeForm?.addEventListener('submit', async event => {
         ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
         : videoUploadResult?.fallbackError
           ? `Bunny ishlamadi; "${videoFile?.name || 'Video'}" R2’ga yuklandi va qism saqlandi.`
+        : videoUploadResult?.processingPending
+          ? `"${videoFile.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi; qism saqlandi.`
         : videoUploadResult?.provider === 'Server'
           ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
           : videoUploadResult?.provider === 'Bunny'
