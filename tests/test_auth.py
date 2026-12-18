@@ -792,6 +792,38 @@ class AuthenticationTests(unittest.TestCase):
         admin_html = admin.get_data(as_text=True)
         self.assertIn("/admin/bunny-video-upload", admin_html)
 
+    def test_episode_content_options_returns_fresh_admin_catalog(self):
+        response = self.client.get("/admin/episode-content-options")
+        self.assertEqual(response.status_code, 403)
+
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.executemany(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                [
+                    ("fresh-anime", "anime", "Yangi anime"),
+                    ("fresh-serial", "serial", "Yangi serial"),
+                    ("fresh-movie", "movie", "Yangi kino"),
+                ],
+            )
+
+        response = self.client.get("/admin/episode-content-options")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(
+            {
+                (item["id"], item["type"], item["title"])
+                for item in response.get_json()["content"]
+            },
+            {
+                ("fresh-anime", "anime", "Yangi anime"),
+                ("fresh-serial", "serial", "Yangi serial"),
+                ("fresh-movie", "movie", "Yangi kino"),
+            },
+        )
+
     def test_bunny_video_upload_creation_requires_admin_session(self):
         response = self.client.post(
             "/admin/create-video-upload",

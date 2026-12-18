@@ -1212,6 +1212,47 @@ function filterEpisodeContentOptions(type) {
   }
 }
 
+async function refreshEpisodeContentSelection() {
+  const selectedOption = episodeContentSelect.selectedOptions[0]
+  const selected = {
+    id: String(selectedOption?.value || ''),
+    type: String(selectedOption?.dataset.type || ''),
+    title: String(selectedOption?.textContent || '').trim()
+  }
+  if (!selected.id) throw new Error('Serial yoki anime tanlanmagan.')
+
+  const response = await fetch('/admin/episode-content-options', {cache: 'no-store'})
+  const data = await response.json()
+  if (!response.ok) {
+    throw new Error(data.error || 'Serial va anime ro‘yxatini yangilab bo‘lmadi.')
+  }
+  const contents = Array.isArray(data.content) ? data.content : []
+  const current = contents.find(item => String(item.id) === selected.id)
+  const titleMatches = contents.filter(item =>
+    item.type === selected.type && String(item.title || '').trim() === selected.title
+  )
+  const matchingContent = current || (titleMatches.length === 1 ? titleMatches[0] : null)
+
+  const placeholder = document.createElement('option')
+  placeholder.value = ''
+  placeholder.textContent = 'Tanlang'
+  const options = contents.map(item => {
+    const option = document.createElement('option')
+    option.value = String(item.id)
+    option.dataset.type = item.type
+    option.textContent = item.title
+    return option
+  })
+  episodeContentSelect.replaceChildren(placeholder, ...options)
+  filterEpisodeContentOptions(selected.type)
+  episodeContentSelect.value = String(matchingContent?.id || '')
+
+  if (!matchingContent) {
+    throw new Error('Tanlangan kontent ro‘yxatda eskirgan. Yangilangan ro‘yxatdan serial yoki animeni qayta tanlang.')
+  }
+  return matchingContent
+}
+
 document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
   button.addEventListener('click', () => {
     episodeForm.reset()
@@ -1386,7 +1427,7 @@ async function saveEpisodeBatch(files) {
   const status = document.getElementById('episodeSaveStatus')
   const progress = document.getElementById('episodeUploadProgress')
   const button = episodeForm.querySelector('button[type="submit"]')
-  const contentId = episodeContentSelect.value
+  let contentId = episodeContentSelect.value
   const videoUrl = String(episodeForm.elements.video_url.value || '').trim()
   const oversizedFile = files.find(file => file.size > 5 * 1024 ** 3)
   if (oversizedFile) {
@@ -1405,6 +1446,8 @@ async function saveEpisodeBatch(files) {
   let processingPendingCount = 0
   let currentFileName = ''
   try {
+    const selectedContent = await refreshEpisodeContentSelection()
+    contentId = String(selectedContent.id)
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
     const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-failover-3')
     entries = buildEpisodeBatch(files, {
@@ -1549,6 +1592,8 @@ episodeForm?.addEventListener('submit', async event => {
   let videoProviderFallbackError = ''
   let saveComplete = false
   try {
+    const refreshedContent = await refreshEpisodeContentSelection()
+    data.set('content_id', String(refreshedContent.id))
     if (videoFile) {
       const {uploadVideoWithFallback} =
         await import('/static/js/video-upload.js?v=bunny-failover-3')

@@ -4668,6 +4668,21 @@ def admin_episode_save():
     return jsonify({"ok": True, "id": episode_id, "sync": sync_job})
 
 
+@app.get("/admin/episode-content-options")
+def admin_episode_content_options():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    with get_db() as db:
+        rows = db.execute(
+            """SELECT id,type,title FROM content
+               WHERE type IN ('movie','serial','anime')
+               ORDER BY type,sort_order,title"""
+        ).fetchall()
+    response = jsonify({"ok": True, "content": [dict(row) for row in rows]})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.post("/admin/episode/delete")
 def admin_episode_delete():
     if not session.get("admin_authenticated"):
