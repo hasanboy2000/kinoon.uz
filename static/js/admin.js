@@ -1213,12 +1213,13 @@ function filterEpisodeContentOptions(type) {
 }
 
 async function refreshEpisodeContentSelection() {
-  const selectedOption = episodeContentSelect.selectedOptions[0]
-  const selected = {
-    id: String(selectedOption?.value || ''),
-    type: String(selectedOption?.dataset.type || ''),
+  let selectedOption = episodeContentSelect.selectedOptions[0]
+  let selected = {
+    id: String(selectedOption?.value || episodeForm.dataset.contentId || ''),
+    type: String(selectedOption?.dataset.type || episodeForm.dataset.contentType || ''),
     title: String(selectedOption?.textContent || '').trim()
   }
+  if (selected.id === 'Tanlang') selected.id = ''
   if (!selected.id) throw new Error('Serial yoki anime tanlanmagan.')
 
   const response = await fetch('/admin/episode-content-options', {cache: 'no-store'})
@@ -1227,7 +1228,9 @@ async function refreshEpisodeContentSelection() {
     throw new Error(data.error || 'Serial va anime ro‘yxatini yangilab bo‘lmadi.')
   }
   const contents = Array.isArray(data.content) ? data.content : []
-  const current = contents.find(item => String(item.id) === selected.id)
+  const current = contents.find(item =>
+    String(item.id) === selected.id && (!selected.type || item.type === selected.type)
+  )
   const titleMatches = contents.filter(item =>
     item.type === selected.type && String(item.title || '').trim() === selected.title
   )
@@ -1250,6 +1253,8 @@ async function refreshEpisodeContentSelection() {
   if (!matchingContent) {
     throw new Error('Tanlangan kontent ro‘yxatda eskirgan. Yangilangan ro‘yxatdan serial yoki animeni qayta tanlang.')
   }
+  episodeForm.dataset.contentId = String(matchingContent.id)
+  episodeForm.dataset.contentType = String(matchingContent.type)
   return matchingContent
 }
 
@@ -1289,7 +1294,14 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     const firstOption = [...contentSelect.options].find(option =>
       option.value && !option.disabled
     )
-    contentSelect.value = matchingOption?.value || firstOption?.value || ''
+    const resolvedContentId = String(matchingOption?.value || firstOption?.value || '')
+    contentSelect.value = resolvedContentId
+    episodeForm.dataset.contentId = resolvedContentId
+    episodeForm.dataset.contentType = type || ''
+    if (resolvedContentId) {
+      const resolvedOption = [...contentSelect.options].find(option => option.value === resolvedContentId)
+      episodeForm.dataset.contentType = resolvedOption?.dataset.type || type || ''
+    }
     episodeModal.hidden = false
   })
 })
@@ -1301,6 +1313,8 @@ document.querySelectorAll('.episode-edit').forEach(button => {
     filterEpisodeContentOptions(row.dataset.contentType)
     episodeForm.elements.id.value = row.dataset.episodeId || row.dataset.id || button.dataset.id
     episodeForm.elements.content_id.value = row.dataset.contentId
+    episodeForm.dataset.contentId = row.dataset.contentId || ''
+    episodeForm.dataset.contentType = row.dataset.contentType || ''
     episodeForm.elements.title.value = row.dataset.title
     episodeForm.elements.season.value = row.dataset.season || 1
     episodeForm.elements.episode_number.value = row.dataset.episodeNumber || 1
@@ -1350,6 +1364,8 @@ function addSavedEpisodeRow(episode) {
       episodeForm.reset()
       filterEpisodeContentOptions(episode.contentType)
       episodeContentSelect.value = episode.contentId
+      episodeForm.dataset.contentId = episode.contentId
+      episodeForm.dataset.contentType = episode.contentType
       document.getElementById('episodeModalTitle').textContent =
         `${episode.contentType === 'anime' ? 'Anime' : episode.contentType === 'serial' ? 'Serial' : 'Kino'} qismi qo‘shish`
       episodeModal.hidden = false
@@ -1412,6 +1428,8 @@ function addSavedEpisodeRow(episode) {
     filterEpisodeContentOptions(editRow.dataset.contentType)
     episodeForm.elements.id.value = editRow.dataset.episodeId
     episodeForm.elements.content_id.value = editRow.dataset.contentId
+    episodeForm.dataset.contentId = editRow.dataset.contentId || ''
+    episodeForm.dataset.contentType = editRow.dataset.contentType || ''
     episodeForm.elements.title.value = editRow.dataset.title
     episodeForm.elements.season.value = editRow.dataset.season || 1
     episodeForm.elements.episode_number.value = editRow.dataset.episodeNumber || 1
