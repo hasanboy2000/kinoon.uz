@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>KINOON — Admin Panel</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-sidebar-grid-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='fast-panels-2') }}">
 </head>
 <body>
   <aside class="sidebar" id="adminSidebar" aria-label="Admin menyusi">
@@ -458,7 +458,7 @@
     <form class="content-modal" id="episodeForm">
       <h2 id="episodeModalTitle">Serial / anime qismini qo‘shish</h2>
       <input type="hidden" name="id">
-      <label>Kontent</label><select name="content_id" required><option value="">Tanlang</option>{% for item in content if item.type in ['movie', 'serial', 'anime'] %}<option value="{{ item.id }}" data-type="{{ item.type }}">{{ item.title }}</option>{% endfor %}</select>
+      <select name="content_id" required hidden><option value="">Tanlang</option>{% for item in content if item.type in ['movie', 'serial', 'anime'] %}<option value="{{ item.id }}" data-type="{{ item.type }}">{{ item.title }}</option>{% endfor %}</select>
       <label>Qism nomi</label><input name="title" placeholder="1-qism" required>
       <label>Mavsum</label><input name="season" type="number" min="1" value="1"><small>Mavsumlar soniga yuqori chegara yo‘q.</small>
       <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
@@ -492,6 +492,6 @@
   </div>
 
   <script src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script src="{{ url_for('static', filename='js/admin.js', v='episode-content-refresh-1') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='episode-content-hidden-2') }}"></script>
 </body>
 </html>

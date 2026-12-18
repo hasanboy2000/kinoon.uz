@@ -193,7 +193,7 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 }
 
 .stats-animate article,.analytics-grid>.panel,.weekly-chart-panel{
-  animation:adminPanelRise .55s cubic-bezier(.2,.75,.25,1) both
+  animation:none
 }
 .stats-animate article:nth-child(2){animation-delay:.08s}
 .stats-animate article:nth-child(3){animation-delay:.16s}
@@ -205,7 +205,7 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
   to{opacity:1;transform:none}
 }
 .admin-panel.active table tbody tr{
-  animation:adminRowIn .38s ease both
+  animation:none
 }
 .admin-panel.active table tbody tr:nth-child(2n){animation-delay:.04s}
 .admin-panel.active table tbody tr:nth-child(3n){animation-delay:.08s}
@@ -413,7 +413,7 @@ td{border-color:#29233b}
 .content-modal-backdrop{background:rgba(6,4,12,.78)}
 .content-modal{border-color:#302640;border-radius:12px;background:#12101c;box-shadow:0 0 26px rgba(124,58,237,.16)}
 .content-modal input[type=file]{padding:7px}
-.admin-panel.active .panel{animation:adminPanelRise .28s ease both}
+.admin-panel.active .panel{animation:none}
 .video-search input:focus{border-color:#8b5cf6;box-shadow:0 0 0 2px rgba(139,92,246,.14)}
 .video-filter-button:hover,.video-filter-button.active{border-color:#8b5cf6;background:#6d28d9;color:#fff}
 .video-list-row:hover{border-color:#7351a6;box-shadow:0 0 14px rgba(139,92,246,.12)}
