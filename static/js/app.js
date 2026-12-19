@@ -1361,7 +1361,6 @@ function openContentDetail(button) {
       playContent(title, button.dataset.video || '', contentId, poster || backdrop)
     }
   }
-  document.getElementById('episodeList').innerHTML = '<p>Qismlar mavjud emas</p>'
   const episodesSection = document.querySelector('.detail-episodes-section')
   const isEpisodic = ['serial', 'anime'].includes(button.dataset.contentType)
   episodesSection.hidden = !isEpisodic
@@ -1369,6 +1368,16 @@ function openContentDetail(button) {
   seasonTabs.replaceChildren()
   seasonTabs.hidden = true
   const list = document.getElementById('episodeList')
+  const episodeCount = document.getElementById('detailEpisodeCount')
+  list.replaceChildren()
+  if (isEpisodic && contentId) {
+    const loadingMessage = document.createElement('p')
+    loadingMessage.textContent = 'Qismlar yuklanmoqda…'
+    list.appendChild(loadingMessage)
+    episodeCount.textContent = 'Qismlar yuklanmoqda…'
+  } else {
+    list.textContent = 'Qismlar mavjud emas'
+  }
 
   if (contentId) {
     const requestId = detailEpisodeRequest
@@ -1412,8 +1421,12 @@ function openContentDetail(button) {
           list.appendChild(emptyMessage)
         } else {
           episodesSection.hidden = false
-          const episodeCount = document.getElementById('detailEpisodeCount')
-          if (['Qismlar mavjud emas', 'Qismlarni yuklab bo‘lmadi', 'Qismlarni yangilab bo‘lmadi'].includes(episodeCount.textContent)) {
+          if ([
+            'Qismlar mavjud emas',
+            'Qismlar yuklanmoqda…',
+            'Qismlarni yuklab bo‘lmadi',
+            'Qismlarni yangilab bo‘lmadi'
+          ].includes(episodeCount.textContent)) {
             episodeCount.textContent = ''
           }
           document.getElementById('watchVideoMeta').textContent = baseVideoMeta
@@ -5214,9 +5227,9 @@ document.querySelectorAll('.category-tabs button').forEach(button => {
   })
 })
 
-routeFromHash()
-
 let videoReactionRequestId = 0
+
+routeFromHash()
 
 async function loadVideoReactions(videoId) {
   if (!videoId) return

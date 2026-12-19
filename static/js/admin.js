@@ -1219,19 +1219,6 @@ function applyEpisodeContentFilter(filter) {
 }
 
 document.querySelectorAll('.episode-content-filter').forEach(filter => {
-  const lastCreatedContent = sessionStorage.getItem(lastCreatedContentKey)
-  if (lastCreatedContent) {
-    try {
-      const latest = JSON.parse(lastCreatedContent)
-      const latestOption = [...filter.options].find(option =>
-        option.value === latest.id && latest.type === filter.dataset.type
-      )
-      if (latestOption) filter.value = latestOption.value
-    } catch (error) {
-      sessionStorage.removeItem(lastCreatedContentKey)
-      console.error('Yaqinda qo‘shilgan kontent tanlovini o‘qib bo‘lmadi.', error)
-    }
-  }
   filter.addEventListener('change', () => applyEpisodeContentFilter(filter))
   applyEpisodeContentFilter(filter)
 })
@@ -1512,6 +1499,12 @@ function addSavedEpisodeRow(episode) {
     sibling = sibling.nextElementSibling
   }
   tbody.insertBefore(row, insertionBefore)
+
+  const contentFilter = panel.querySelector('.episode-content-filter')
+  if (contentFilter) {
+    contentFilter.value = episode.contentId
+    applyEpisodeContentFilter(contentFilter)
+  }
 
   row.querySelector('.episode-delete')?.addEventListener('click', event => {
     showDeleteConfirmation(event.currentTarget, 'episode')

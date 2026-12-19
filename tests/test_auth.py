@@ -1373,9 +1373,15 @@ class AuthenticationTests(unittest.TestCase):
         ).get_json()["episodes"]
         self.assertEqual(episodes[0]["season"], 12)
         self.assertEqual(episodes[0]["content_id"], anime_response.get_json()["id"])
+        user_client = zenvio.app.test_client()
+        user_episodes = user_client.get(
+            f"/api/episodes?content_id={anime_response.get_json()['id']}"
+        ).get_json()["episodes"]
+        self.assertEqual(user_episodes[0]["title"], "Tahrirlanadigan qism")
         admin = self.client.get("/admin")
         self.assertEqual(admin.status_code, 200)
         html = admin.get_data(as_text=True)
+        self.assertIn('data-title="Tahrirlanadigan qism"', html)
         self.assertIn('class="episode-edit"', html)
         self.assertIn('aria-label=', html)
         self.assertIn('class="episode-delete"', html)
