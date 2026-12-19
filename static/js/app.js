@@ -1082,7 +1082,8 @@ async function restoreSavedPlayback(item, state) {
     try {
       const response = await fetchWithTimeout(
         `/api/episodes?content_id=${encodeURIComponent(contentId)}`,
-        {cache: 'no-store'}
+        {cache: 'no-store'},
+        45_000
       )
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
@@ -1380,7 +1381,8 @@ function openContentDetail(button) {
       try {
         const response = await fetchWithTimeout(
           `/api/episodes?content_id=${encodeURIComponent(contentId)}`,
-          {cache: 'no-store'}
+          {cache: 'no-store'},
+          45_000
         )
         const data = await response.json()
         if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
@@ -2086,7 +2088,8 @@ async function renderWatchEpisodes(content, currentEpisodeId, currentVideoUrl) {
     try {
       const response = await fetchWithTimeout(
         `/api/episodes?content_id=${encodeURIComponent(content.dataset.contentId)}`,
-        {cache: 'no-store'}
+        {cache: 'no-store'},
+        45_000
       )
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Qismlarni yuklab bo‘lmadi.')
@@ -5213,11 +5216,22 @@ document.querySelectorAll('.category-tabs button').forEach(button => {
 
 routeFromHash()
 
+let videoReactionRequestId = 0
+
 async function loadVideoReactions(videoId) {
   if (!videoId) return
+  const requestId = ++videoReactionRequestId
   const response = await fetch(`/api/reactions?video_id=${encodeURIComponent(videoId)}`)
   const data = await response.json()
-  if (!response.ok) return
+  if (
+    !response.ok ||
+    requestId !== videoReactionRequestId ||
+    videoId !== (window.currentVideoId || window.currentContentId)
+  ) return
+  renderVideoReactions(data)
+}
+
+function renderVideoReactions(data) {
   ;['watchGood', 'watchBad', 'detailGood', 'detailBad'].forEach(id => {
     const button = document.getElementById(id)
     if (!button) return
@@ -5235,17 +5249,35 @@ async function loadVideoReactions(videoId) {
   if (detailBad) detailBad.textContent = data.bad
 }
 
+let isTogglingVideoReaction = false
+
 async function toggleVideoReaction(reaction) {
   const videoId = window.currentVideoId || window.currentContentId
-  if (!videoId) return
-  const response = await fetch('/api/reactions/toggle', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({video_id: videoId, reaction})
-  })
-  const data = await response.json()
-  if (response.ok) loadVideoReactions(videoId)
-  else alert(data.error || 'Baholash amalga oshmadi')
+  if (!videoId || isTogglingVideoReaction) return
+  const buttons = ['watchGood', 'watchBad', 'detailGood', 'detailBad']
+    .map(id => document.getElementById(id))
+    .filter(Boolean)
+  isTogglingVideoReaction = true
+  buttons.forEach(button => { button.disabled = true })
+  try {
+    const response = await fetch('/api/reactions/toggle', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({video_id: videoId, reaction})
+    })
+    const data = await response.json()
+    if (response.ok) {
+      if (videoId === (window.currentVideoId || window.currentContentId)) {
+        videoReactionRequestId += 1
+        renderVideoReactions(data)
+      }
+    } else {
+      alert(data.error || 'Baholash amalga oshmadi')
+    }
+  } finally {
+    isTogglingVideoReaction = false
+    buttons.forEach(button => { button.disabled = false })
+  }
 }
 
 function updateContentRating(data) {

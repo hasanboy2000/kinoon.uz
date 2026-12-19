@@ -1585,6 +1585,7 @@ async function saveEpisodeBatch(files) {
       const data = new FormData()
       data.set('content_id', contentId)
       data.set('content_type', selectedContent?.type || episodeContentSelect.selectedOptions[0]?.dataset.type || '')
+      data.set('content_title', selectedContent?.title || '')
       data.set('title', entry.title)
       data.set('season', entry.season)
       data.set('episode_number', entry.episodeNumber)
@@ -1708,6 +1709,7 @@ episodeForm?.addEventListener('submit', async event => {
     const refreshedContent = await refreshEpisodeContentSelection()
     data.set('content_id', String(refreshedContent.id))
     data.set('content_type', String(refreshedContent.type || ''))
+    data.set('content_title', String(refreshedContent.title || ''))
     if (videoFile) {
       const {uploadVideoWithFallback} =
         await import('/static/js/video-upload.js?v=bunny-failover-3')

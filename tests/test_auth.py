@@ -341,6 +341,19 @@ class AuthenticationTests(unittest.TestCase):
             self.assertNotIn(f'<script id="{catalog_id}"', html)
         self.assertNotIn("cdn.jsdelivr.net/npm/hls.js", html)
 
+    def test_homepage_includes_adsense_verification_and_loader(self):
+        response = self.client.get("/")
+        html = response.get_data(as_text=True)
+
+        self.assertIn(
+            '<meta name="google-adsense-account" content="ca-pub-7202855457849185">',
+            html,
+        )
+        self.assertIn(
+            "pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7202855457849185",
+            html,
+        )
+
     def test_homepage_uses_backup_video_url_when_primary_url_is_missing(self):
         backup_url = "https://media.example.com/content/videos/backup.mp4"
         with zenvio.get_db() as db:
@@ -1387,6 +1400,84 @@ class AuthenticationTests(unittest.TestCase):
                 ("missing-anime",),
             ).fetchone()[0]
         self.assertEqual(count, 0)
+
+    def test_admin_episode_save_recovers_stale_id_by_unique_title_and_type(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("anime-current-id", "anime", "Yagona anime"),
+            )
+
+        response = self.client.post("/admin/episode", json={
+            "content_id": "stale-anime-id",
+            "content_type": "anime",
+            "content_title": "Yagona anime",
+            "title": "Birinchi qism",
+            "season": 1,
+            "episode_number": 1,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        with zenvio.get_db() as db:
+            episode = db.execute(
+                "SELECT content_id FROM episodes WHERE id=?",
+                (response.get_json()["id"],),
+            ).fetchone()
+        self.assertEqual(episode["content_id"], "anime-current-id")
+
+    def test_admin_episode_save_rejects_ambiguous_stale_title(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.executemany(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                [
+                    ("anime-duplicate-1", "anime", "Bir xil anime"),
+                    ("anime-duplicate-2", "anime", "Bir xil anime"),
+                ],
+            )
+
+        response = self.client.post("/admin/episode", json={
+            "content_id": "stale-anime-id",
+            "content_type": "anime",
+            "content_title": "Bir xil anime",
+            "title": "Birinchi qism",
+            "season": 1,
+            "episode_number": 1,
+        })
+
+        self.assertEqual(response.status_code, 409)
+        with zenvio.get_db() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM episodes WHERE title=?",
+                ("Birinchi qism",),
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_video_reaction_switching_moves_vote_between_counts(self):
+        good_response = self.client.post("/api/reactions/toggle", json={
+            "video_id": "reaction-switch-test",
+            "reaction": "good",
+        })
+        self.assertEqual(good_response.status_code, 200)
+        good_data = good_response.get_json()
+        self.assertEqual(
+            (good_data["selected"], good_data["good"], good_data["bad"]),
+            ("good", 1, 0),
+        )
+
+        bad_response = self.client.post("/api/reactions/toggle", json={
+            "video_id": "reaction-switch-test",
+            "reaction": "bad",
+        })
+        self.assertEqual(bad_response.status_code, 200)
+        bad_data = bad_response.get_json()
+        self.assertEqual(
+            (bad_data["selected"], bad_data["good"], bad_data["bad"]),
+            ("bad", 0, 1),
+        )
 
     def test_episode_api_returns_backup_urls_and_episodes_without_video_urls(self):
         with zenvio.get_db() as db:

@@ -1651,6 +1651,10 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_video_sync_jobs_queue "
             "ON video_sync_jobs(status,next_attempt_at,created_at)"
         )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_video_sync_jobs_owner_updated "
+            "ON video_sync_jobs(owner_type,owner_id,updated_at DESC)"
+        )
         comment_columns = {row["name"] for row in db.execute("PRAGMA table_info(comments)").fetchall()}
         if "video_id" not in comment_columns:
             db.execute("ALTER TABLE comments ADD COLUMN video_id TEXT DEFAULT ''")
@@ -4579,6 +4583,7 @@ def admin_episode_save():
     bunny_video_id = str(data.get("bunny_video_id", "")).strip()
     content_id = str(data.get("content_id", "")).strip()
     content_type = str(data.get("content_type", "")).strip()
+    content_title = str(data.get("content_title", "")).strip()
     if not content_id:
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
     title = str(data.get("title", "")).strip()
@@ -4596,6 +4601,24 @@ def admin_episode_save():
                 "SELECT id,type,title FROM content WHERE id=?",
                 (content_id,),
             ).fetchone()
+            if (
+                not parent
+                and content_title
+                and content_type in {"movie", "serial", "anime"}
+            ):
+                matches = db.execute(
+                    """SELECT id,type,title FROM content
+                       WHERE type=? AND LOWER(TRIM(title))=LOWER(TRIM(?))""",
+                    (content_type, content_title),
+                ).fetchall()
+                if len(matches) == 1:
+                    parent = matches[0]
+                    content_id = str(parent["id"])
+                elif len(matches) > 1:
+                    return jsonify({
+                        "ok": False,
+                        "error": "Bu nomdagi bir nechta kontent topildi. Yangilangan ro‘yxatdan tanlang.",
+                    }), 409
     except DATABASE_ERROR_TYPES as error:
         app.logger.exception("Episode parent lookup failed")
         return jsonify({
