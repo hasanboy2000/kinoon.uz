@@ -1227,30 +1227,19 @@ episodeContentSelect.addEventListener('change', () => {
   episodeForm.dataset.contentType = option?.dataset.type || ''
 })
 
-async function refreshEpisodeContentSelection() {
-  let selectedOption = episodeContentSelect.selectedOptions[0]
-  let selected = {
-    id: String(selectedOption?.value || episodeForm.dataset.contentId || ''),
-    type: String(selectedOption?.dataset.type || episodeForm.dataset.contentType || ''),
-    title: String(selectedOption?.textContent || '').trim()
-  }
-  if (selected.id === 'Tanlang') selected.id = ''
-  if (!selected.id) throw new Error('Serial yoki anime tanlanmagan.')
-
+async function fetchEpisodeContentOptions() {
   const response = await fetch('/admin/episode-content-options', {cache: 'no-store'})
   const data = await response.json()
   if (!response.ok) {
     throw new Error(data.error || 'Serial va anime ro‘yxatini yangilab bo‘lmadi.')
   }
-  const contents = Array.isArray(data.content) ? data.content : []
-  const current = contents.find(item =>
-    String(item.id) === selected.id && (!selected.type || item.type === selected.type)
-  )
-  const titleMatches = contents.filter(item =>
-    item.type === selected.type && String(item.title || '').trim() === selected.title
-  )
-  const matchingContent = current || (titleMatches.length === 1 ? titleMatches[0] : null)
+  if (!Array.isArray(data.content)) {
+    throw new Error('Serial va anime ro‘yxati noto‘g‘ri.')
+  }
+  return data.content
+}
 
+function replaceEpisodeContentOptions(contents, type, selectedId) {
   const placeholder = document.createElement('option')
   placeholder.value = ''
   placeholder.textContent = 'Tanlang'
@@ -1262,8 +1251,35 @@ async function refreshEpisodeContentSelection() {
     return option
   })
   episodeContentSelect.replaceChildren(placeholder, ...options)
-  filterEpisodeContentOptions(selected.type)
-  episodeContentSelect.value = String(matchingContent?.id || '')
+  filterEpisodeContentOptions(type)
+
+  const selectedOption = options.find(option => option.value === selectedId && !option.disabled)
+    || (!selectedId ? options.find(option => !option.disabled) : null)
+  episodeContentSelect.value = selectedOption?.value || ''
+  episodeForm.dataset.contentId = selectedOption?.value || ''
+  episodeForm.dataset.contentType = selectedOption?.dataset.type || ''
+  return selectedOption || null
+}
+
+async function refreshEpisodeContentSelection() {
+  let selectedOption = episodeContentSelect.selectedOptions[0]
+  let selected = {
+    id: String(selectedOption?.value || episodeForm.dataset.contentId || ''),
+    type: String(selectedOption?.dataset.type || episodeForm.dataset.contentType || ''),
+    title: String(selectedOption?.textContent || '').trim()
+  }
+  if (selected.id === 'Tanlang') selected.id = ''
+  if (!selected.id) throw new Error('Serial yoki anime tanlanmagan.')
+
+  const contents = await fetchEpisodeContentOptions()
+  const current = contents.find(item =>
+    String(item.id) === selected.id && (!selected.type || item.type === selected.type)
+  )
+  const titleMatches = contents.filter(item =>
+    item.type === selected.type && String(item.title || '').trim() === selected.title
+  )
+  const matchingContent = current || (titleMatches.length === 1 ? titleMatches[0] : null)
+  replaceEpisodeContentOptions(contents, selected.type, String(matchingContent?.id || ''))
 
   if (!matchingContent) {
     throw new Error('Tanlangan kontent ro‘yxatda eskirgan. Yangilangan ro‘yxatdan serial yoki animeni qayta tanlang.')
@@ -1274,8 +1290,10 @@ async function refreshEpisodeContentSelection() {
 }
 
 document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
-  button.addEventListener('click', () => {
+  button.addEventListener('click', async () => {
     episodeForm.reset()
+    episodeForm.dataset.contentId = ''
+    episodeForm.dataset.contentType = ''
     updateUploadStatus(
       document.getElementById('episodeSaveStatus'),
       document.getElementById('episodeUploadProgress'),
@@ -1284,6 +1302,9 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     )
     const type = button.dataset.type
     const contentSelect = episodeContentSelect
+    const status = document.getElementById('episodeSaveStatus')
+    const progress = document.getElementById('episodeUploadProgress')
+    const saveButton = episodeForm.querySelector('button[type="submit"]')
     const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
     document.getElementById('episodeModalTitle').textContent = `${typeLabels[type] || 'Video'} qismi qo‘shish`
     document.getElementById('episodeContentSelectLabel').textContent =
@@ -1292,34 +1313,49 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
 
     const selectedFilter = button.closest('.panel-title')?.querySelector('.episode-content-filter')?.value || ''
     let selectedContentId = button.dataset.contentId || selectedFilter
+    let latest = null
     const lastCreatedContent = sessionStorage.getItem(lastCreatedContentKey)
     if (lastCreatedContent) {
       try {
-        const latest = JSON.parse(lastCreatedContent)
+        latest = JSON.parse(lastCreatedContent)
         if (latest.type === type) {
           if (!selectedContentId) selectedContentId = latest.id
-          sessionStorage.removeItem(lastCreatedContentKey)
         }
       } catch (error) {
         sessionStorage.removeItem(lastCreatedContentKey)
         console.error('Yaqinda qo‘shilgan kontent tanlovini o‘qib bo‘lmadi.', error)
       }
     }
-    const matchingOption = [...contentSelect.options].find(option =>
-      option.value === selectedContentId && !option.disabled
-    )
-    const firstOption = [...contentSelect.options].find(option =>
-      option.value && !option.disabled
-    )
-    const resolvedContentId = String(matchingOption?.value || firstOption?.value || '')
-    contentSelect.value = resolvedContentId
-    episodeForm.dataset.contentId = resolvedContentId
-    episodeForm.dataset.contentType = type || ''
-    if (resolvedContentId) {
-      const resolvedOption = [...contentSelect.options].find(option => option.value === resolvedContentId)
-      episodeForm.dataset.contentType = resolvedOption?.dataset.type || type || ''
-    }
+
     episodeModal.hidden = false
+    saveButton.disabled = true
+    updateUploadStatus(status, progress, 'Kontent ro‘yxati yangilanmoqda...', 'loading')
+    try {
+      const contents = await fetchEpisodeContentOptions()
+      const selectedOption = replaceEpisodeContentOptions(contents, type, String(selectedContentId || ''))
+      if (selectedOption) {
+        if (String(latest?.id || '') === selectedOption.value) {
+          sessionStorage.removeItem(lastCreatedContentKey)
+        }
+        updateUploadStatus(status, progress, '', 'idle')
+      } else {
+        updateUploadStatus(
+          status,
+          progress,
+          'Tanlangan kontent topilmadi. Yangilangan ro‘yxatdan anime yoki serialni tanlang.',
+          'error'
+        )
+      }
+    } catch (error) {
+      updateUploadStatus(
+        status,
+        progress,
+        `Xatolik: ${error.message || 'Anime va serial ro‘yxatini yangilab bo‘lmadi.'}`,
+        'error'
+      )
+    } finally {
+      saveButton.disabled = false
+    }
   })
 })
 document.querySelectorAll('.episode-edit').forEach(button => {
