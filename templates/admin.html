@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>KINOON — Admin Panel</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='fast-panels-2') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='telegram-multi-bot-1') }}">
 </head>
 <body>
   <aside class="sidebar" id="adminSidebar" aria-label="Admin menyusi">
@@ -248,20 +248,40 @@
     </section>
 
     <section class="admin-panel" id="bot-panel">
-      <div class="panel"><div class="panel-title"><b>Telegram bot</b><strong class="status">● {{ 'Ulangan' if telegram_bot_configured else 'Token kiritilmagan' }}</strong></div>
-        <form id="botForm" class="bot-panel inline-settings">
-          <label>Bot username</label><input name="bot_username" value="{{ telegram_bot_username }}">
-          <label>Bot havolasi</label><input name="telegram_link" value="{{ telegram_bot_link }}">
-          <label>Bot token</label><input name="bot_token" type="password" value="" placeholder="{{ '.env dagi token ishlatiladi' if telegram_bot_configured and not settings.bot_token else 'Bot tokenni kiriting' }}">
-          <label>Admin Telegram ID’lari</label><input name="telegram_admin_ids" value="{{ telegram_admin_ids_text }}" placeholder="Masalan: 123456789, 987654321">
-          <small class="telegram-webhook-help">Botda /myid yuborib ID’ni oling. Faqat shu ID’lar admin menyusidan foydalanadi.</small>
-          <label>Sayt HTTPS domeni</label><input name="telegram_webhook_base_url" type="url" value="{{ telegram_webhook_base_url }}" placeholder="https://kinoonuz.uz">
-          <small class="telegram-webhook-help">Sayt internetdan ochiladigan HTTPS domenida bo‘lishi kerak; localhost ishlamaydi.</small>
-          <button type="submit" class="save-button">Saqlash</button>
-          <button type="button" class="save-button" id="setupTelegramWebhook">Botni ishga tushirish</button>
+      <div class="panel telegram-bots-panel">
+        <div class="panel-title"><b>Telegram botlar</b><span>Har bir bot uchun alohida token va admin ID’lari</span></div>
+        <p>BotFather’dan tokenni oling. Botga <code>/myid</code> yuborib admin ID’ni biling. Sayt HTTPS domenida bo‘lishi kerak.</p>
+        <div id="telegramBotList" class="telegram-bot-list">
+          {% for bot in telegram_bots %}
+          <article class="telegram-bot-card" data-bot-id="{{ bot.id }}" data-username="{{ bot.username }}" data-link="{{ bot.link }}" data-admin-ids="{{ bot.admin_ids }}">
+            <div class="telegram-bot-card-heading">
+              <strong>@{{ bot.username }}</strong>
+              <span class="telegram-bot-state {{ 'is-active' if bot.webhook_active else 'is-inactive' }}"><i></i>{{ 'Faol' if bot.webhook_active else 'Ulanmagan' }}</span>
+            </div>
+            <a href="{{ bot.link }}" target="_blank" rel="noopener noreferrer">{{ bot.link }}</a>
+            <small>Admin ID’lari: {{ bot.admin_ids or 'kiritilmagan' }}</small>
+            <div class="telegram-bot-actions">
+              <button type="button" class="save-button telegram-bot-edit">Tahrirlash</button>
+              <button type="button" class="save-button telegram-bot-setup" data-active="{{ '1' if bot.webhook_active else '0' }}">{{ 'Ulangan' if bot.webhook_active else 'Botni ulash' }}</button>
+              <button type="button" class="telegram-bot-delete">O‘chirish</button>
+            </div>
+          </article>
+          {% else %}
+          <p class="telegram-bot-empty">Hali bot qo‘shilmagan.</p>
+          {% endfor %}
+        </div>
+        <form id="telegramBotForm" class="bot-panel inline-settings">
+          <input type="hidden" name="id">
+          <label>Bot username</label><input name="username" required value="{{ telegram_bot_username }}" placeholder="masalan: kinoonuz_bot">
+          <label>Bot havolasi</label><input name="link" type="url" value="{{ telegram_bot_link }}" placeholder="https://t.me/kinoonuz_bot">
+          <label>Sayt HTTPS domeni</label><input name="webhook_base_url" type="url" value="{{ telegram_webhook_base_url }}" placeholder="https://kinoonuz.uz">
+          <label>BotFather tokeni</label><input name="token" type="password" autocomplete="new-password" placeholder="{{ '.env dagi token ishlatiladi' if telegram_bot_configured else 'Yangi bot uchun majburiy; tahrirlashda bo‘sh qoldiring' }}">
+          <label>Admin Telegram ID’lari</label><input name="admin_ids" placeholder="Faqat shu bot adminlari: 123456789, 987654321">
+          <button type="submit" class="save-button" id="telegramBotSave">Botni saqlash</button>
+          <button type="button" class="telegram-bot-cancel" id="telegramBotCancel" hidden>Bekor qilish</button>
         </form>
-        <p id="saveResult"></p>
-        <p id="telegramWebhookStatus">{{ 'Webhook ulangan' if settings.telegram_webhook_active else 'Webhook hali ulanmagan' }}</p>
+        <p id="telegramBotSaveResult" role="status" aria-live="polite"></p>
+        <p class="telegram-webhook-help">Ulashda server Telegram webhook’ini sozlaydi. Yashil nuqta webhook Telegram tomonidan qabul qilinganini bildiradi.</p>
       </div>
     </section>
 
@@ -495,6 +515,6 @@
   </div>
 
   <script src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script src="{{ url_for('static', filename='js/admin.js', v='content-modal-keep-open-4') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='telegram-multi-bot-1') }}"></script>
 </body>
 </html>

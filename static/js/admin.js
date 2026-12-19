@@ -367,22 +367,152 @@ document.getElementById('botForm')?.addEventListener('submit', event => {
   event.preventDefault()
   saveSettings(event.currentTarget, 'saveResult')
 })
-document.getElementById('setupTelegramWebhook')?.addEventListener('click', async event => {
-  const button = event.currentTarget
-  const status = document.getElementById('telegramWebhookStatus')
-  button.disabled = true
-  status.textContent = 'Webhook ulanmoqda...'
+
+const telegramBotForm = document.getElementById('telegramBotForm')
+const telegramBotList = document.getElementById('telegramBotList')
+
+function resetTelegramBotForm() {
+  telegramBotForm?.reset()
+  if (!telegramBotForm) return
+  telegramBotForm.elements.id.value = ''
+  document.getElementById('telegramBotSave').textContent = 'Botni saqlash'
+  document.getElementById('telegramBotCancel').hidden = true
+}
+
+function renderTelegramBotCard(bot) {
+  const card = document.createElement('article')
+  card.className = 'telegram-bot-card'
+  card.dataset.botId = bot.id
+  card.dataset.username = bot.username
+  card.dataset.link = bot.link
+  card.dataset.adminIds = bot.admin_ids || ''
+  const heading = document.createElement('div')
+  heading.className = 'telegram-bot-card-heading'
+  const username = document.createElement('strong')
+  username.textContent = `@${bot.username}`
+  const state = document.createElement('span')
+  state.className = `telegram-bot-state ${bot.webhook_active ? 'is-active' : 'is-inactive'}`
+  const dot = document.createElement('i')
+  state.append(dot, document.createTextNode(bot.webhook_active ? 'Faol' : 'Ulanmagan'))
+  heading.append(username, state)
+  const link = document.createElement('a')
+  link.href = bot.link
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.textContent = bot.link
+  const admins = document.createElement('small')
+  admins.textContent = `Admin ID’lari: ${bot.admin_ids || 'kiritilmagan'}`
+  const actions = document.createElement('div')
+  actions.className = 'telegram-bot-actions'
+  const edit = document.createElement('button')
+  edit.type = 'button'
+  edit.className = 'save-button telegram-bot-edit'
+  edit.textContent = 'Tahrirlash'
+  const setup = document.createElement('button')
+  setup.type = 'button'
+  setup.className = 'save-button telegram-bot-setup'
+  setup.dataset.active = bot.webhook_active ? '1' : '0'
+  setup.textContent = bot.webhook_active ? 'Ulangan' : 'Botni ulash'
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.className = 'telegram-bot-delete'
+  remove.textContent = 'O‘chirish'
+  actions.append(edit, setup, remove)
+  card.append(heading, link, admins, actions)
+  return card
+}
+
+telegramBotForm?.addEventListener('submit', async event => {
+  event.preventDefault()
+  const submit = document.getElementById('telegramBotSave')
+  const result = document.getElementById('telegramBotSaveResult')
+  submit.disabled = true
+  result.textContent = 'Bot saqlanmoqda...'
   try {
-    const response = await fetch('/admin/telegram/webhook/setup', {method: 'POST'})
+    const formData = new FormData(telegramBotForm)
+    const response = await fetch('/admin/telegram/bots', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(Object.fromEntries(formData.entries()))
+    })
     const data = await response.json()
-    if (!response.ok) throw new Error(data.error || 'Webhookni ulab bo‘lmadi')
-    status.textContent = `Bot ishlayapti: ${data.webhook_url}`
+    if (!response.ok) throw new Error(data.error || 'Botni saqlab bo‘lmadi.')
+    const empty = telegramBotList.querySelector('.telegram-bot-empty')
+    empty?.remove()
+    const oldCard = [...telegramBotList.children].find(card => card.dataset.botId === data.bot.id)
+    const card = renderTelegramBotCard(data.bot)
+    if (oldCard) oldCard.replaceWith(card)
+    else telegramBotList.append(card)
+    resetTelegramBotForm()
+    result.textContent = 'Bot saqlandi. Endi “Botni ulash” tugmasini bosing.'
   } catch (error) {
-    status.textContent = error.message
+    result.textContent = error.message || 'Botni saqlab bo‘lmadi.'
   } finally {
-    button.disabled = false
+    submit.disabled = false
   }
 })
+telegramBotList?.addEventListener('click', async event => {
+  const button = event.target.closest('button')
+  const card = button?.closest('.telegram-bot-card')
+  if (!button || !card) return
+  const botId = card.dataset.botId
+  const result = document.getElementById('telegramBotSaveResult')
+  if (button.classList.contains('telegram-bot-edit')) {
+    telegramBotForm.elements.id.value = botId
+    telegramBotForm.elements.username.value = card.dataset.username
+    telegramBotForm.elements.link.value = card.dataset.link
+    telegramBotForm.elements.token.value = ''
+    telegramBotForm.elements.admin_ids.value = card.dataset.adminIds
+    document.getElementById('telegramBotSave').textContent = 'O‘zgarishlarni saqlash'
+    document.getElementById('telegramBotCancel').hidden = false
+    telegramBotForm.elements.username.focus()
+    return
+  }
+  if (button.classList.contains('telegram-bot-setup')) {
+    button.disabled = true
+    const state = card.querySelector('.telegram-bot-state')
+    state.className = 'telegram-bot-state is-pending'
+    state.lastChild.textContent = 'Ulanmoqda...'
+    try {
+      const response = await fetch(`/admin/telegram/bots/${encodeURIComponent(botId)}/webhook/setup`, {method: 'POST'})
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Webhookni ulab bo‘lmadi.')
+      state.className = 'telegram-bot-state is-active'
+      state.lastChild.textContent = 'Faol'
+      button.dataset.active = '1'
+      button.textContent = 'Ulangan'
+      result.textContent = `@${card.dataset.username} bot ulandi.`
+    } catch (error) {
+      state.className = 'telegram-bot-state is-inactive'
+      state.lastChild.textContent = 'Ulanmagan'
+      result.textContent = error.message || 'Webhookni ulab bo‘lmadi.'
+    } finally {
+      button.disabled = false
+    }
+    return
+  }
+  if (button.classList.contains('telegram-bot-delete')) {
+    if (!window.confirm(`@${card.dataset.username} botni ro‘yxatdan o‘chirasizmi?`)) return
+    button.disabled = true
+    try {
+      const response = await fetch(`/admin/telegram/bots/${encodeURIComponent(botId)}`, {method: 'DELETE'})
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Botni o‘chirib bo‘lmadi.')
+      card.remove()
+      if (!telegramBotList.children.length) {
+        const empty = document.createElement('p')
+        empty.className = 'telegram-bot-empty'
+        empty.textContent = 'Hali bot qo‘shilmagan.'
+        telegramBotList.append(empty)
+      }
+      result.textContent = 'Bot o‘chirildi.'
+    } catch (error) {
+      button.disabled = false
+      result.textContent = error.message || 'Botni o‘chirib bo‘lmadi.'
+    }
+  }
+})
+document.getElementById('telegramBotCancel')?.addEventListener('click', resetTelegramBotForm)
 document.getElementById('settingsForm')?.addEventListener('submit', event => {
   event.preventDefault()
   saveSettings(event.currentTarget, 'settingsSaveResult')

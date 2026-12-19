@@ -2450,6 +2450,7 @@ def _cached_admin(revision):
         telegram_bot_configured=bool(
             os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token")
         ),
+        telegram_bots=public_telegram_bot_list(settings),
         cloud_storage_enabled=R2_CONFIGURED,
         movie_sections=movie_sections,
         anime=[item for item in content if item["type"] == "anime"],
@@ -3177,6 +3178,241 @@ def telegram_api_request(bot_token, method, payload):
     return result
 
 
+def get_telegram_bots(settings=None):
+    settings = settings if settings is not None else get_settings()
+    configured = settings.get("telegram_bots")
+    if isinstance(configured, list):
+        bots = []
+        for item in configured:
+            if not isinstance(item, dict):
+                continue
+            bot_id = str(item.get("id", "")).strip()
+            username = str(item.get("username", "")).strip().lstrip("@")
+            token = str(item.get("token", "")).strip()
+            if bot_id and username and token:
+                bots.append({
+                    **item,
+                    "id": bot_id,
+                    "username": username,
+                    "token": token,
+                    "admin_ids": item.get("admin_ids", []),
+                })
+        return bots
+
+    token = str(os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token", "")).strip()
+    username = str(
+        os.environ.get("TELEGRAM_BOT_USERNAME")
+        or settings.get("bot_username")
+        or TELEGRAM_BOT_DEFAULT_USERNAME
+    ).strip().lstrip("@")
+    if not token:
+        return []
+    return [{
+        "id": "legacy",
+        "username": username,
+        "token": token,
+        "admin_ids": settings.get("telegram_admin_ids", []),
+        "webhook_active": bool(settings.get("telegram_webhook_active")),
+        "webhook_secret": settings.get("telegram_webhook_secret", ""),
+        "webhook_url": settings.get("telegram_webhook_url", ""),
+        "link": settings.get("telegram_link") or f"https://t.me/{username}",
+    }]
+
+
+def public_telegram_bot_list(settings=None):
+    public_bots = []
+    for bot in get_telegram_bots(settings):
+        admins = bot.get("admin_ids", [])
+        if isinstance(admins, str):
+            admins = admins.replace(",", "\n").splitlines()
+        if not isinstance(admins, (list, tuple, set)):
+            admins = []
+        public_bots.append({
+            "id": bot["id"],
+            "username": bot["username"],
+            "link": bot.get("link") or f"https://t.me/{bot['username']}",
+            "admin_ids": ", ".join(
+                str(item).strip() for item in admins
+                if re.fullmatch(r"[0-9]{1,20}", str(item).strip())
+            ),
+            "webhook_active": bool(bot.get("webhook_active")),
+            "webhook_url": bot.get("webhook_url", ""),
+        })
+    return public_bots
+
+
+def migrate_telegram_bots_to_list(settings):
+    bots = get_telegram_bots(settings)
+    if bots and not settings.get("telegram_bots"):
+        settings["telegram_bots"] = bots
+        for key in (
+            "bot_token", "bot_username", "telegram_admin_ids",
+            "telegram_webhook_active", "telegram_webhook_secret", "telegram_webhook_url",
+        ):
+            settings.pop(key, None)
+    return bots
+
+
+@app.post("/admin/telegram/bots")
+def admin_telegram_bot_save():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    data = request.get_json(silent=True) or {}
+    settings = get_settings()
+    bots = migrate_telegram_bots_to_list(settings)
+    bot_id = str(data.get("id", "")).strip()
+    username = str(data.get("username", "")).strip().lstrip("@")
+    token = str(data.get("token", "")).strip()
+    link = str(data.get("link", "")).strip()
+    webhook_base_url = str(data.get("webhook_base_url", "")).strip().rstrip("/")
+    raw_admin_ids = str(data.get("admin_ids", "")).replace(",", "\n")
+    admin_ids = list(dict.fromkeys(
+        item.strip() for item in raw_admin_ids.splitlines() if item.strip()
+    ))
+    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+        return jsonify({"ok": False, "error": "Bot username 5–32 ta lotin harfi, raqam yoki _ bo‘lishi kerak."}), 400
+    if any(not re.fullmatch(r"[0-9]{1,20}", item) for item in admin_ids):
+        return jsonify({"ok": False, "error": "Admin Telegram ID’lari faqat raqamlardan iborat bo‘lishi kerak."}), 400
+    if link:
+        try:
+            parsed_link = urlparse(link)
+        except ValueError:
+            return jsonify({"ok": False, "error": "Bot havolasi noto‘g‘ri."}), 400
+        if (
+            parsed_link.scheme != "https"
+            or parsed_link.hostname != "t.me"
+            or parsed_link.username
+            or parsed_link.password
+            or not parsed_link.path.strip("/")
+        ):
+            return jsonify({"ok": False, "error": "Bot havolasi https://t.me/<username> ko‘rinishida bo‘lishi kerak."}), 400
+    if webhook_base_url:
+        try:
+            parsed_webhook_url = urlparse(webhook_base_url)
+        except ValueError:
+            return jsonify({"ok": False, "error": "HTTPS domen manzili noto‘g‘ri."}), 400
+        if (
+            parsed_webhook_url.scheme != "https"
+            or not parsed_webhook_url.hostname
+            or parsed_webhook_url.path not in ("", "/")
+            or parsed_webhook_url.query
+            or parsed_webhook_url.fragment
+            or parsed_webhook_url.username
+            or parsed_webhook_url.password
+            or parsed_webhook_url.hostname.casefold() == "localhost"
+        ):
+            return jsonify({"ok": False, "error": "Webhook uchun ommaviy HTTPS domenini kiriting."}), 400
+    existing = next((bot for bot in bots if bot["id"] == bot_id), None) if bot_id else None
+    if existing is None and not token:
+        return jsonify({"ok": False, "error": "Yangi bot uchun BotFather tokenini kiriting."}), 400
+    if token and len(token) > 256:
+        return jsonify({"ok": False, "error": "Bot tokeni noto‘g‘ri."}), 400
+    if any(bot["id"] != bot_id and bot["username"].casefold() == username.casefold() for bot in bots):
+        return jsonify({"ok": False, "error": "Bu bot username allaqachon qo‘shilgan."}), 409
+    if not bot_id:
+        bot_id = uuid.uuid4().hex
+        bots.append({
+            "id": bot_id,
+            "username": username,
+            "token": token,
+            "admin_ids": admin_ids,
+            "webhook_active": False,
+            "webhook_secret": "",
+            "webhook_url": "",
+        })
+    else:
+        if not existing:
+            return jsonify({"ok": False, "error": "Bot topilmadi. Sahifani yangilab qayta urinib ko‘ring."}), 404
+        if token and token != existing["token"]:
+            existing["webhook_active"] = False
+            existing["webhook_secret"] = ""
+            existing["webhook_url"] = ""
+        existing.update({
+            "username": username,
+            "token": token or existing["token"],
+            "admin_ids": admin_ids,
+        })
+        existing["link"] = link or f"https://t.me/{username}"
+    saved = next(bot for bot in bots if bot["id"] == bot_id)
+    saved["link"] = link or f"https://t.me/{username}"
+    settings["telegram_bots"] = bots
+    if webhook_base_url:
+        settings["telegram_webhook_base_url"] = webhook_base_url
+    save_settings(settings)
+    return jsonify({
+        "ok": True,
+        "bot": next(item for item in public_telegram_bot_list(settings) if item["id"] == bot_id),
+    })
+
+
+@app.post("/admin/telegram/bots/<bot_id>/webhook/setup")
+def admin_telegram_bot_webhook_setup(bot_id):
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    settings = get_settings()
+    bots = migrate_telegram_bots_to_list(settings)
+    bot = next((item for item in bots if item["id"] == bot_id), None)
+    if not bot:
+        return jsonify({"ok": False, "error": "Bot topilmadi."}), 404
+    webhook_base_url = str(
+        settings.get("telegram_webhook_base_url") or TELEGRAM_WEBHOOK_BASE_URL
+    ).rstrip("/")
+    try:
+        parsed_webhook_url = urlparse(webhook_base_url)
+    except ValueError:
+        return jsonify({"ok": False, "error": "HTTPS domen manzili noto‘g‘ri"}), 400
+    if (
+        parsed_webhook_url.scheme != "https"
+        or not parsed_webhook_url.hostname
+        or parsed_webhook_url.path not in ("", "/")
+        or parsed_webhook_url.query
+        or parsed_webhook_url.fragment
+        or parsed_webhook_url.username
+        or parsed_webhook_url.password
+        or parsed_webhook_url.hostname.casefold() == "localhost"
+    ):
+        return jsonify({"ok": False, "error": "Webhook uchun ommaviy HTTPS domenini sozlang."}), 400
+
+    secret_token = str(bot.get("webhook_secret", ""))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret_token):
+        secret_token = secrets.token_urlsafe(32)
+    webhook_url = f"{webhook_base_url}/telegram/webhook/{bot_id}"
+    try:
+        telegram_api_request(bot["token"], "setWebhook", {
+            "url": webhook_url,
+            "secret_token": secret_token,
+            "allowed_updates": ["message", "callback_query"],
+        })
+    except RuntimeError as error:
+        return jsonify({"ok": False, "error": str(error)}), 502
+
+    bot["webhook_secret"] = secret_token
+    bot["webhook_active"] = True
+    bot["webhook_url"] = webhook_url
+    settings["telegram_bots"] = bots
+    save_settings(settings)
+    return jsonify({"ok": True, "webhook_url": webhook_url, "bot_id": bot_id})
+
+
+@app.delete("/admin/telegram/bots/<bot_id>")
+def admin_telegram_bot_delete(bot_id):
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+    settings = get_settings()
+    bots = migrate_telegram_bots_to_list(settings)
+    bot = next((item for item in bots if item["id"] == bot_id), None)
+    if not bot:
+        return jsonify({"ok": False, "error": "Bot topilmadi."}), 404
+    if bot.get("webhook_active"):
+        try:
+            telegram_api_request(bot["token"], "deleteWebhook", {"drop_pending_updates": False})
+        except RuntimeError as error:
+            return jsonify({"ok": False, "error": str(error)}), 502
+    settings["telegram_bots"] = [item for item in bots if item["id"] != bot_id]
+    save_settings(settings)
+    return jsonify({"ok": True})
+
+
 @app.post("/admin/telegram/webhook/setup")
 def admin_telegram_webhook_setup():
     if not session.get("admin_authenticated"):
@@ -3876,7 +4112,7 @@ def telegram_bot_account_status(subject, public_id):
     return "\n".join(lines)
 
 
-def telegram_bot_message_reply(message):
+def telegram_bot_message_reply(message, settings=None):
     chat = message.get("chat") or {}
     sender = message.get("from") or {}
     if chat.get("type") != "private" or sender.get("is_bot"):
@@ -3892,7 +4128,7 @@ def telegram_bot_message_reply(message):
     argument = parts[1].strip() if len(parts) > 1 else ""
     if command == "/myid":
         return chat_id, f"Telegram ID: {subject}. Uni admin paneldagi Telegram bot bo‘limiga kiriting."
-    settings = get_settings()
+    settings = settings if settings is not None else get_settings()
     is_admin = telegram_bot_is_admin(subject, settings)
     if command in ("/admin", "/menu") and not is_admin:
         return chat_id, "Sizga admin ruxsati berilmagan. Admin panel egasiga murojaat qiling."
@@ -3987,21 +4223,11 @@ def telegram_bot_callback_reply(callback_query, bot_token, settings):
     telegram_bot_send_message(bot_token, chat_id, reply[0], reply[1])
 
 
-@app.post("/telegram/webhook")
-def telegram_webhook():
-    settings = get_settings()
-    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token", "")
-    secret_token = str(settings.get("telegram_webhook_secret", ""))
-    if not bot_token or not secret_token:
-        return jsonify({"ok": False, "error": "Telegram webhook sozlanmagan"}), 503
-    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not hmac.compare_digest(supplied_secret, secret_token):
-        return jsonify({"ok": False, "error": "Webhook tasdiqlanmadi"}), 403
-    update = request.get_json(silent=True)
+def process_telegram_webhook(update, bot_token, bot_settings, update_scope):
     if not isinstance(update, dict) or not str(update.get("update_id", "")).isdigit():
         return jsonify({"ok": False, "error": "Telegram update noto‘g‘ri"}), 400
 
-    update_id = str(update["update_id"])
+    update_id = f"{update_scope}:{update['update_id']}"
     message = update.get("message")
     callback_query = update.get("callback_query")
     if not isinstance(message, dict) and not isinstance(callback_query, dict):
@@ -4016,9 +4242,9 @@ def telegram_webhook():
 
     try:
         if isinstance(callback_query, dict):
-            telegram_bot_callback_reply(callback_query, bot_token, settings)
+            telegram_bot_callback_reply(callback_query, bot_token, bot_settings)
             return jsonify({"ok": True})
-        reply = telegram_bot_message_reply(message)
+        reply = telegram_bot_message_reply(message, bot_settings)
         if reply:
             telegram_bot_send_message(
                 bot_token,
@@ -4031,6 +4257,69 @@ def telegram_webhook():
             db.execute("DELETE FROM telegram_bot_updates WHERE update_id=?", (update_id,))
         return jsonify({"ok": False, "error": "Telegram xabarini qayta ishlashda xatolik"}), 502
     return jsonify({"ok": True})
+
+
+@app.post("/telegram/webhook")
+def telegram_webhook():
+    settings = get_settings()
+    configured_bot = next(
+        (item for item in get_telegram_bots(settings) if item["id"] == "legacy"),
+        None,
+    )
+    if isinstance(settings.get("telegram_bots"), list) and configured_bot:
+        supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if (
+            not configured_bot.get("webhook_active")
+            or not configured_bot.get("webhook_secret")
+            or not hmac.compare_digest(
+                supplied_secret, str(configured_bot["webhook_secret"])
+            )
+        ):
+            return jsonify({"ok": False, "error": "Webhook tasdiqlanmadi"}), 403
+        bot_settings = {
+            **settings,
+            "bot_token": configured_bot["token"],
+            "bot_username": configured_bot["username"],
+            "telegram_admin_ids": configured_bot.get("admin_ids", []),
+        }
+        return process_telegram_webhook(
+            request.get_json(silent=True),
+            configured_bot["token"],
+            bot_settings,
+            "legacy",
+        )
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token", "")
+    secret_token = str(settings.get("telegram_webhook_secret", ""))
+    if not bot_token or not secret_token:
+        return jsonify({"ok": False, "error": "Telegram webhook sozlanmagan"}), 503
+    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(supplied_secret, secret_token):
+        return jsonify({"ok": False, "error": "Webhook tasdiqlanmadi"}), 403
+    update = request.get_json(silent=True)
+    return process_telegram_webhook(update, bot_token, settings, "legacy")
+
+
+@app.post("/telegram/webhook/<bot_id>")
+def telegram_multi_bot_webhook(bot_id):
+    settings = get_settings()
+    bot = next((item for item in get_telegram_bots(settings) if item["id"] == bot_id), None)
+    if not bot or not bot.get("webhook_active") or not bot.get("webhook_secret"):
+        return jsonify({"ok": False, "error": "Telegram bot webhook sozlanmagan"}), 503
+    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(supplied_secret, str(bot["webhook_secret"])):
+        return jsonify({"ok": False, "error": "Webhook tasdiqlanmadi"}), 403
+    bot_settings = {
+        **settings,
+        "bot_token": bot["token"],
+        "bot_username": bot["username"],
+        "telegram_admin_ids": bot.get("admin_ids", []),
+    }
+    return process_telegram_webhook(
+        request.get_json(silent=True),
+        bot["token"],
+        bot_settings,
+        bot_id,
+    )
 
 
 @app.post("/api/logout")
@@ -5602,14 +5891,11 @@ def profile_telegram_link_code():
     if not session.get("authenticated"):
         return jsonify({"ok": False, "error": "Avval tizimga kiring"}), 401
     settings = get_settings()
-    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token", "")
-    bot_username = (
-        os.environ.get("TELEGRAM_BOT_USERNAME")
-        or settings.get("bot_username")
-        or DEFAULT_SETTINGS["bot_username"]
-    ).lstrip("@")
-    if not bot_token or not settings.get("telegram_webhook_active"):
+    bots = get_telegram_bots(settings)
+    bot = next((item for item in bots if item.get("webhook_active")), None)
+    if not bot:
         return jsonify({"ok": False, "error": "Telegram bot hali webhook bilan ulanmagan"}), 503
+    bot_username = bot["username"].lstrip("@")
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot_username):
         return jsonify({"ok": False, "error": "Telegram bot username sozlanmagan"}), 503
 

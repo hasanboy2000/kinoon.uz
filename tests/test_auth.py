@@ -2893,6 +2893,93 @@ class AuthenticationTests(unittest.TestCase):
                 },
             ),
         )
+
+    def test_admin_can_save_multiple_telegram_bots_with_separate_admins(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        saved = {}
+
+        def capture_settings(updated):
+            saved.clear()
+            saved.update(updated)
+
+        with patch.object(zenvio, "get_settings", return_value={}), \
+                patch.object(zenvio, "save_settings", side_effect=capture_settings), \
+                patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "", "TELEGRAM_BOT_USERNAME": ""}):
+            first = self.client.post("/admin/telegram/bots", json={
+                "username": "kino_first_bot",
+                "token": "first-secret-token",
+                "admin_ids": "123456789",
+            })
+            second = self.client.post("/admin/telegram/bots", json={
+                "username": "kino_second_bot",
+                "token": "second-secret-token",
+                "admin_ids": "987654321",
+            })
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        bots = saved["telegram_bots"]
+        self.assertEqual(len(bots), 2)
+        self.assertEqual(bots[0]["admin_ids"], ["123456789"])
+        self.assertEqual(bots[1]["admin_ids"], ["987654321"])
+        self.assertNotIn("first-secret-token", first.get_data(as_text=True))
+        self.assertNotIn("second-secret-token", second.get_data(as_text=True))
+
+    def test_multi_bot_webhook_uses_its_own_secret_and_admin_allowlist(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        bot_id = "bot-first"
+        settings = {"telegram_bots": [{
+            "id": bot_id,
+            "username": "kino_first_bot",
+            "token": "first-secret-token",
+            "admin_ids": ["123456789"],
+            "webhook_active": True,
+            "webhook_secret": "first-webhook-secret",
+        }]}
+        with patch.object(zenvio, "get_settings", return_value=settings), \
+                patch.object(zenvio, "telegram_bot_send_message") as send_message:
+            response = self.client.post(
+                f"/telegram/webhook/{bot_id}",
+                json={
+                    "update_id": 4501,
+                    "message": {
+                        "chat": {"id": 123456789, "type": "private"},
+                        "from": {"id": 123456789},
+                        "text": "/admin",
+                    },
+                },
+                headers={"X-Telegram-Bot-Api-Secret-Token": "first-webhook-secret"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(send_message.call_args.args[0], "first-secret-token")
+        self.assertIn("boshqaruv menyusi", send_message.call_args.args[2].lower())
+
+    def test_multi_bot_webhook_setup_sets_unique_route_and_active_state(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        settings = {
+            "telegram_webhook_base_url": "https://kino.example",
+            "telegram_bots": [{
+                "id": "bot-first",
+                "username": "kino_first_bot",
+                "token": "first-secret-token",
+                "admin_ids": ["123456789"],
+                "webhook_active": False,
+            }],
+        }
+        with patch.object(zenvio, "get_settings", return_value=settings), \
+                patch.object(zenvio, "save_settings"), \
+                patch.object(zenvio, "telegram_api_request", return_value={"ok": True}) as api_request:
+            response = self.client.post("/admin/telegram/bots/bot-first/webhook/setup")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["webhook_url"], "https://kino.example/telegram/webhook/bot-first")
+        self.assertEqual(api_request.call_args.args[0], "first-secret-token")
+        self.assertEqual(api_request.call_args.args[1], "setWebhook")
+        self.assertTrue(settings["telegram_bots"][0]["webhook_active"])
         self.assertTrue(saved["telegram_webhook_active"])
 
     def test_admin_configures_webhook_using_env_token_and_default_site_url(self):
