@@ -1451,6 +1451,32 @@ class AuthenticationTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(episode["content_id"], "anime-current-id")
 
+    def test_admin_episode_save_matches_stale_title_with_apostrophe_variants(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                ("anime-apostrophe-id", "anime", "Yolgʻizlikda daraja ko‘tarish"),
+            )
+
+        response = self.client.post("/admin/episode", json={
+            "content_id": "stale-anime-id",
+            "content_type": "anime",
+            "content_title": "Yolg‘izlikda daraja ko‘tarish",
+            "title": "Birinchi qism",
+            "season": 1,
+            "episode_number": 1,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        with zenvio.get_db() as db:
+            episode = db.execute(
+                "SELECT content_id FROM episodes WHERE id=?",
+                (response.get_json()["id"],),
+            ).fetchone()
+        self.assertEqual(episode["content_id"], "anime-apostrophe-id")
+
     def test_admin_episode_save_rejects_ambiguous_stale_title(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import traceback
+import unicodedata
 from functools import lru_cache
 from contextlib import closing, contextmanager
 from decimal import Decimal, InvalidOperation
@@ -4606,19 +4607,29 @@ def admin_episode_save():
                 "SELECT id,type,title FROM content WHERE id=?",
                 (content_id,),
             ).fetchone()
-            if (
-                not parent
-                and content_title
-                and content_type in {"movie", "serial", "anime"}
-            ):
-                matches = db.execute(
-                    """SELECT id,type,title FROM content
-                       WHERE type=? AND LOWER(TRIM(title))=LOWER(TRIM(?))""",
-                    (content_type, content_title),
+            if not parent and content_title:
+                supported_types = ("movie", "serial", "anime")
+                lookup_types = (
+                    (content_type,)
+                    if content_type in supported_types
+                    else supported_types
+                )
+                placeholders = ",".join("?" for _ in lookup_types)
+                candidates = db.execute(
+                    f"""SELECT id,type,title FROM content
+                        WHERE type IN ({placeholders})""",
+                    lookup_types,
                 ).fetchall()
+                normalized_title = normalize_episode_parent_title(content_title)
+                matches = [
+                    candidate for candidate in candidates
+                    if normalize_episode_parent_title(candidate["title"]) == normalized_title
+                ]
                 if len(matches) == 1:
                     parent = matches[0]
                     content_id = str(parent["id"])
+                    if content_type not in supported_types:
+                        content_type = str(parent["type"])
                 elif len(matches) > 1:
                     return jsonify({
                         "ok": False,
@@ -4713,6 +4724,19 @@ def admin_episode_save():
         }), 500
     bump_catalog_revision()
     return jsonify({"ok": True, "id": episode_id, "sync": sync_job})
+
+
+def normalize_episode_parent_title(value):
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    apostrophe_variants = str.maketrans({
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u02bb": "'",
+        "\u02bc": "'",
+        "\u0060": "'",
+        "\u00b4": "'",
+    })
+    return " ".join(normalized.translate(apostrophe_variants).split())
 
 
 @app.get("/admin/episode-content-options")
