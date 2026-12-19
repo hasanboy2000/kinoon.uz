@@ -458,8 +458,10 @@
     <form class="content-modal" id="episodeForm">
       <h2 id="episodeModalTitle">Serial / anime qismini qo‘shish</h2>
       <input type="hidden" name="id">
-      <label id="episodeContentSelectLabel" for="episodeContentSelect">Serial yoki anime</label>
-      <select id="episodeContentSelect" name="content_id" required><option value="">Tanlang</option>{% for item in content if item.type in ['movie', 'serial', 'anime'] %}<option value="{{ item.id }}" data-type="{{ item.type }}">{{ item.title }}</option>{% endfor %}</select>
+      <div id="episodeContentSelection">
+        <label id="episodeContentSelectLabel" for="episodeContentSelect">Serial yoki anime</label>
+        <select id="episodeContentSelect" name="content_id" required><option value="">Tanlang</option>{% for item in content if item.type in ['movie', 'serial', 'anime'] %}<option value="{{ item.id }}" data-type="{{ item.type }}">{{ item.title }}</option>{% endfor %}</select>
+      </div>
       <label>Qism nomi</label><input name="title" placeholder="1-qism" required>
       <label>Mavsum</label><input name="season" type="number" min="1" value="1"><small>Mavsumlar soniga yuqori chegara yo‘q.</small>
       <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
@@ -493,6 +495,6 @@
   </div>
 
   <script src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script src="{{ url_for('static', filename='js/admin.js', v='episode-content-refresh-1') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js', v='episode-anime-context-1') }}"></script>
 </body>
 </html>

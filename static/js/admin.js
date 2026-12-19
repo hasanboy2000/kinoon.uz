@@ -1171,6 +1171,11 @@ deleteConfirmSubmit?.addEventListener('click', async () => {
 const episodeModal = document.getElementById('episodeModal')
 const episodeForm = document.getElementById('episodeForm')
 const episodeContentSelect = episodeForm.elements.content_id
+const episodeContentSelection = document.getElementById('episodeContentSelection')
+
+function setEpisodeContentSelectionHidden(hidden) {
+  episodeContentSelection.hidden = hidden
+}
 
 function prepareNextEpisodeUpload(nextEpisodeNumber) {
   episodeForm.elements.id.value = ''
@@ -1253,8 +1258,11 @@ function replaceEpisodeContentOptions(contents, type, selectedId) {
   episodeContentSelect.replaceChildren(placeholder, ...options)
   filterEpisodeContentOptions(type)
 
+  const availableOptions = options.filter(option => !option.disabled)
   const selectedOption = options.find(option => option.value === selectedId && !option.disabled)
-    || (!selectedId ? options.find(option => !option.disabled) : null)
+    || (!selectedId && (type !== 'anime' || availableOptions.length === 1)
+      ? availableOptions[0]
+      : null)
   episodeContentSelect.value = selectedOption?.value || ''
   episodeForm.dataset.contentId = selectedOption?.value || ''
   episodeForm.dataset.contentType = selectedOption?.dataset.type || ''
@@ -1282,7 +1290,9 @@ async function refreshEpisodeContentSelection() {
   replaceEpisodeContentOptions(contents, selected.type, String(matchingContent?.id || ''))
 
   if (!matchingContent) {
-    throw new Error('Tanlangan kontent ro‘yxatda eskirgan. Yangilangan ro‘yxatdan serial yoki animeni qayta tanlang.')
+    throw new Error(selected.type === 'anime'
+      ? 'Anime ro‘yxati o‘zgargan. Oynani yoping, Anime bo‘limidan kerakli animeni tanlab, qism qo‘shishni qayta bosing.'
+      : 'Tanlangan kontent ro‘yxati o‘zgargan. Oynani yoping va yangilangan ro‘yxatdan qayta tanlang.')
   }
   episodeForm.dataset.contentId = String(matchingContent.id)
   episodeForm.dataset.contentType = String(matchingContent.type)
@@ -1309,6 +1319,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     document.getElementById('episodeModalTitle').textContent = `${typeLabels[type] || 'Video'} qismi qo‘shish`
     document.getElementById('episodeContentSelectLabel').textContent =
       type === 'anime' ? 'Animeni tanlang' : type === 'serial' ? 'Serialni tanlang' : 'Kinoni tanlang'
+    setEpisodeContentSelectionHidden(type === 'anime')
     filterEpisodeContentOptions(type)
 
     const selectedFilter = button.closest('.panel-title')?.querySelector('.episode-content-filter')?.value || ''
@@ -1330,10 +1341,12 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     episodeModal.hidden = false
     saveButton.disabled = true
     updateUploadStatus(status, progress, 'Kontent ro‘yxati yangilanmoqda...', 'loading')
+    let animeSelectionAvailable = false
     try {
       const contents = await fetchEpisodeContentOptions()
       const selectedOption = replaceEpisodeContentOptions(contents, type, String(selectedContentId || ''))
       if (selectedOption) {
+        animeSelectionAvailable = true
         if (String(latest?.id || '') === selectedOption.value) {
           sessionStorage.removeItem(lastCreatedContentKey)
         }
@@ -1342,7 +1355,9 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
         updateUploadStatus(
           status,
           progress,
-          'Tanlangan kontent topilmadi. Yangilangan ro‘yxatdan anime yoki serialni tanlang.',
+          type === 'anime'
+            ? 'Avval Anime bo‘limidagi ro‘yxatdan animeni tanlang, so‘ng qism qo‘shishni bosing.'
+            : 'Tanlangan kontent topilmadi. Yangilangan ro‘yxatdan anime yoki serialni tanlang.',
           'error'
         )
       }
@@ -1354,7 +1369,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
         'error'
       )
     } finally {
-      saveButton.disabled = false
+      saveButton.disabled = type === 'anime' && !animeSelectionAvailable
     }
   })
 })
@@ -1373,6 +1388,7 @@ document.querySelectorAll('.episode-edit').forEach(button => {
     episodeForm.elements.episode_number.value = row.dataset.episodeNumber || 1
     episodeForm.elements.video_url.value = row.dataset.video || ''
     episodeForm.elements.sort_order.value = row.dataset.sort || 0
+    setEpisodeContentSelectionHidden(row.dataset.contentType === 'anime')
     updateUploadStatus(
       document.getElementById('episodeSaveStatus'),
       document.getElementById('episodeUploadProgress'),
@@ -1425,6 +1441,7 @@ function addSavedEpisodeRow(episode) {
       episodeContentSelect.value = episode.contentId
       episodeForm.dataset.contentId = episode.contentId
       episodeForm.dataset.contentType = episode.contentType
+      setEpisodeContentSelectionHidden(episode.contentType === 'anime')
       document.getElementById('episodeModalTitle').textContent =
         `${episode.contentType === 'anime' ? 'Anime' : episode.contentType === 'serial' ? 'Serial' : 'Kino'} qismi qo‘shish`
       episodeModal.hidden = false
