@@ -108,6 +108,9 @@ if R2_PUBLIC_URL:
         raise RuntimeError("R2_PUBLIC_URL must be a public HTTP(S) base URL.")
     if IS_PRODUCTION and parsed_r2_url.scheme != "https":
         raise RuntimeError("Production R2_PUBLIC_URL must use HTTPS.")
+    R2_PUBLIC_ORIGIN = f"{parsed_r2_url.scheme}://{parsed_r2_url.netloc}"
+else:
+    R2_PUBLIC_ORIGIN = ""
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR") or PROJECT_ROOT).expanduser()
@@ -507,7 +510,10 @@ def save_r2_media(db, relative_path, stream, size, content_type):
             stream,
             R2_BUCKET_NAME,
             storage_key,
-            ExtraArgs={"ContentType": content_type},
+            ExtraArgs={
+                "ContentType": content_type,
+                "CacheControl": "public, max-age=31536000, immutable",
+            },
             Config=TransferConfig(
                 multipart_threshold=16 * 1024 * 1024,
                 multipart_chunksize=16 * 1024 * 1024,
@@ -2273,6 +2279,7 @@ def _cached_home(revision, authenticated, auth_error):
         social_links=configured_social_links(settings),
         contact_email=settings.get("contact_email", ""),
         google_site_verification=os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip(),
+        media_origin=R2_PUBLIC_ORIGIN,
     )
 
 

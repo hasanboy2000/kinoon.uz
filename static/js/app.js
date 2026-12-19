@@ -1874,9 +1874,10 @@ function initializePremiereCarousel() {
       if (item.poster) {
         const image = document.createElement('img')
         image.className = 'premiere-card-image'
-        image.src = item.poster
         image.alt = ''
-        image.loading = 'eager'
+        image.loading = position === 'active' ? 'eager' : 'lazy'
+        image.fetchPriority = position === 'active' && index === activeIndex ? 'high' : 'auto'
+        image.src = item.poster
         card.appendChild(image)
       }
 
@@ -3230,7 +3231,9 @@ function renderExplore(mode = 'random') {
     }
   }
   document.querySelectorAll('[data-explore-mode]').forEach(button => {
-    button.classList.toggle('active', button.dataset.exploreMode === mode)
+    const active = button.dataset.exploreMode === mode
+    button.classList.toggle('active', active)
+    button.setAttribute('aria-pressed', String(active))
   })
   const cards = items.slice(0, 20).map(item => createSearchCard(item))
   if (!cards.length) {
@@ -4269,7 +4272,7 @@ document.querySelector('.shorts-stage')?.addEventListener('touchend', event => {
   setShortsItem(shortsIndex + (delta < 0 ? 1 : -1))
 }, {passive: true})
 
-function createSearchCard(item, attachClick = true) {
+function createSearchCard(item, attachClick = true, prioritizeImage = false) {
   const card = contentTrigger(item)
   card.replaceChildren()
   card.dataset.languageTags = `${item.language || ''} ${item.genre || ''}`
@@ -4280,9 +4283,10 @@ function createSearchCard(item, attachClick = true) {
   image.className = 'poster-image'
   if (item.poster) {
     const poster = document.createElement('img')
-    poster.src = item.poster
     poster.alt = item.title || ''
-    poster.loading = 'lazy'
+    poster.loading = prioritizeImage ? 'eager' : 'lazy'
+    poster.fetchPriority = prioritizeImage ? 'high' : 'auto'
+    poster.src = item.poster
     image.appendChild(poster)
   } else {
     const placeholder = document.createElement('div')
@@ -4635,18 +4639,22 @@ let activeRankingType = 'all'
 document.querySelectorAll('[data-ranking-period]').forEach(button => {
   button.addEventListener('click', () => {
     activeRankingPeriod = button.dataset.rankingPeriod
-    document.querySelectorAll('[data-ranking-period]').forEach(item =>
-      item.classList.toggle('active', item === button)
-    )
+    document.querySelectorAll('[data-ranking-period]').forEach(item => {
+      const active = item === button
+      item.classList.toggle('active', active)
+      item.setAttribute('aria-pressed', String(active))
+    })
     renderTopTen(activeRankingPeriod, activeRankingType)
   })
 })
 document.querySelectorAll('[data-ranking-type]').forEach(button => {
   button.addEventListener('click', () => {
     activeRankingType = button.dataset.rankingType
-    document.querySelectorAll('[data-ranking-type]').forEach(item =>
-      item.classList.toggle('active', item === button)
-    )
+    document.querySelectorAll('[data-ranking-type]').forEach(item => {
+      const active = item === button
+      item.classList.toggle('active', active)
+      item.setAttribute('aria-pressed', String(active))
+    })
     renderTopTen(activeRankingPeriod, activeRankingType)
   })
 })
@@ -4662,7 +4670,7 @@ function renderKinoonNews() {
     container.replaceChildren(empty)
     return
   }
-  container.replaceChildren(...items.map(item => createSearchCard(item)))
+  container.replaceChildren(...items.map((item, index) => createSearchCard(item, true, index === 0)))
 }
 
 function renderSearchSuggestions() {

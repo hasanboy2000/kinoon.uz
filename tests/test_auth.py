@@ -555,6 +555,10 @@ class AuthenticationTests(unittest.TestCase):
             self.assertTrue(zenvio.is_uploaded_video_url(public_url))
             self.assertFalse(zenvio.is_uploaded_video_url("https://other.example/video.mp4"))
         client.upload_fileobj.assert_called_once()
+        self.assertEqual(
+            client.upload_fileobj.call_args.kwargs["ExtraArgs"]["CacheControl"],
+            "public, max-age=31536000, immutable",
+        )
 
     def test_admin_lists_all_video_types_and_deletes_content_with_episodes(self):
         with zenvio.get_db() as db:
