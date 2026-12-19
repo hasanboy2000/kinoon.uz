@@ -1212,6 +1212,12 @@ function filterEpisodeContentOptions(type) {
   }
 }
 
+episodeContentSelect.addEventListener('change', () => {
+  const option = episodeContentSelect.selectedOptions[0]
+  episodeForm.dataset.contentId = option?.value || ''
+  episodeForm.dataset.contentType = option?.dataset.type || ''
+})
+
 async function refreshEpisodeContentSelection() {
   let selectedOption = episodeContentSelect.selectedOptions[0]
   let selected = {
@@ -1271,6 +1277,8 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     const contentSelect = episodeContentSelect
     const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
     document.getElementById('episodeModalTitle').textContent = `${typeLabels[type] || 'Video'} qismi qo‘shish`
+    document.getElementById('episodeContentSelectLabel').textContent =
+      type === 'anime' ? 'Animeni tanlang' : type === 'serial' ? 'Serialni tanlang' : 'Kinoni tanlang'
     filterEpisodeContentOptions(type)
 
     const selectedFilter = button.closest('.panel-title')?.querySelector('.episode-content-filter')?.value || ''
@@ -1328,6 +1336,12 @@ document.querySelectorAll('.episode-edit').forEach(button => {
     )
     const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
     document.getElementById('episodeModalTitle').textContent = `${typeLabels[row.dataset.contentType] || 'Video'} qismini tahrirlash`
+    document.getElementById('episodeContentSelectLabel').textContent =
+      row.dataset.contentType === 'anime'
+        ? 'Animeni tanlang'
+        : row.dataset.contentType === 'serial'
+          ? 'Serialni tanlang'
+          : 'Kinoni tanlang'
     episodeModal.hidden = false
   })
 })
@@ -1490,6 +1504,7 @@ async function saveEpisodeBatch(files) {
       }
       const data = new FormData()
       data.set('content_id', contentId)
+      data.set('content_type', selectedContent?.type || episodeContentSelect.selectedOptions[0]?.dataset.type || '')
       data.set('title', entry.title)
       data.set('season', entry.season)
       data.set('episode_number', entry.episodeNumber)
@@ -1612,6 +1627,7 @@ episodeForm?.addEventListener('submit', async event => {
   try {
     const refreshedContent = await refreshEpisodeContentSelection()
     data.set('content_id', String(refreshedContent.id))
+    data.set('content_type', String(refreshedContent.type || ''))
     if (videoFile) {
       const {uploadVideoWithFallback} =
         await import('/static/js/video-upload.js?v=bunny-failover-3')

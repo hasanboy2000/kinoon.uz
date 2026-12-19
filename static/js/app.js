@@ -1209,9 +1209,6 @@ async function playDetailVideo(title, url, contentId, poster = '', episodeId = '
         if (!data.fatal) return
         showVideoPlaybackMessage(video, message, data)
       })
-      detailInlineHls.on(HlsConstructor.Events.MANIFEST_PARSED, () => {
-        video.play().catch(error => showVideoPlaybackMessage(video, message, error))
-      })
       return
     }
   }
@@ -1219,7 +1216,6 @@ async function playDetailVideo(title, url, contentId, poster = '', episodeId = '
   video.src = url
   restorePlaybackTime(video, resumeTime)
   savePlaybackResume('detail', video, true, resumeTime)
-  video.play().catch(error => showVideoPlaybackMessage(video, message, error))
 }
 
 function showVideoPlaybackMessage(video, message, playbackError) {
@@ -1817,7 +1813,7 @@ function getYouTubeEmbedUrl(rawUrl) {
       videoId = url.pathname.match(/^\/(?:embed|shorts|live)\/([A-Za-z0-9_-]+)/)?.[1] || ''
     }
     if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return ''
-    return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&controls=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`
+    return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&controls=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`
   } catch (error) {
     return ''
   }
@@ -1828,6 +1824,7 @@ function getBunnyEmbedUrl(rawUrl) {
     const url = new URL(rawUrl)
     if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'player.mediadelivery.net') return ''
     if (!/^\/embed\/[A-Za-z0-9_-]+\/[A-Za-z0-9-]+\/?$/.test(url.pathname)) return ''
+    url.searchParams.set('autoplay', 'false')
     return url.href
   } catch (error) {
     return ''
@@ -2236,7 +2233,7 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
   const embedUrl = youtubeEmbedUrl || bunnyEmbedUrl
   playerMessage.hidden = true
   qualitySelect.hidden = true
-  video.preload = 'auto'
+  video.preload = 'metadata'
   if ('preservesPitch' in video) video.preservesPitch = true
   if (poster) video.poster = poster
   else video.removeAttribute('poster')
@@ -2283,7 +2280,7 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
     embedHost.appendChild(frame)
     if (youtubeEmbedUrl) {
       youtubeEmbedFrame = frame
-      youtubePlayerPaused = false
+      youtubePlayerPaused = true
       youtubePlayerMuted = false
     } else {
       document.getElementById('videoTapZone').hidden = true
@@ -2321,9 +2318,6 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
         if (!data.fatal) return
         showVideoPlaybackMessage(video, playerMessage, data)
       })
-      hlsInstance.on(HlsConstructor.Events.MANIFEST_PARSED, () => {
-        video.play().catch(error => showVideoPlaybackMessage(video, playerMessage, error))
-      })
     } else {
       video.src = url
       restorePlaybackTime(video, resumeTime)
@@ -2339,9 +2333,6 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
   })
   if (embedUrl) return
   if (hlsInstance && url.toLowerCase().includes('.m3u8')) return
-  video.play().catch(error => {
-    showVideoPlaybackMessage(video, document.getElementById('playerMessage'), error)
-  })
 }
 
 document.getElementById('detailPlay').addEventListener('click', startDetailPlayback)
@@ -4143,7 +4134,7 @@ async function setShortsItem(index) {
     const url = new URL(embedUrl)
     url.searchParams.set('start', String(start))
     url.searchParams.set('end', String(end))
-    url.searchParams.set('autoplay', '1')
+    url.searchParams.set('autoplay', '0')
     shortsFrameElement.hidden = false
     shortsFrameElement.src = url.toString()
     loadShortsYouTubeApi().then(YT => {
@@ -4153,7 +4144,6 @@ async function setShortsItem(index) {
           onReady(event) {
             if (generation !== shortsGeneration) return
             event.target.seekTo(start, true)
-            event.target.playVideo()
             const tick = () => {
               if (generation !== shortsGeneration || !shortsYouTubePlayer) return
               const current = shortsYouTubePlayer.getCurrentTime()
@@ -4193,9 +4183,6 @@ async function setShortsItem(index) {
   shortsVideoElement.onloadedmetadata = () => {
     if (generation !== shortsGeneration) return
     shortsVideoElement.currentTime = start
-    shortsVideoElement.play().catch(() => {
-      setShortsMessage('Shortsni boshlash uchun videodagi ▶ tugmasini bosing.')
-    })
   }
   shortsVideoElement.ontimeupdate = onTimeUpdate
   shortsVideoElement.onended = () => setShortsItem(shortsIndex + 1)
@@ -4216,9 +4203,6 @@ async function setShortsItem(index) {
       shortsHlsInstance.on(HlsConstructor.Events.MANIFEST_PARSED, () => {
         if (generation === shortsGeneration) {
           shortsVideoElement.currentTime = start
-          shortsVideoElement.play().catch(() => {
-            setShortsMessage('Shortsni boshlash uchun videodagi ▶ tugmasini bosing.')
-          })
         }
       })
     } else {

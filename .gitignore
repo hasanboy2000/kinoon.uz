@@ -19,6 +19,7 @@ dist
 dist-ssr
 *.local
 static/uploads/content/
+/zenvio.db
 
 # Editor directories and files
 .vscode/*

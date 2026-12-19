@@ -4571,6 +4571,7 @@ def admin_episode_save():
     episode_id = str(data.get("id", "")).strip() or str(uuid.uuid4())
     bunny_video_id = str(data.get("bunny_video_id", "")).strip()
     content_id = str(data.get("content_id", "")).strip()
+    content_type = str(data.get("content_type", "")).strip()
     if not content_id:
         return jsonify({"ok": False, "error": "Serial yoki anime tanlanmagan"}), 400
     title = str(data.get("title", "")).strip()
@@ -4585,7 +4586,7 @@ def admin_episode_save():
     try:
         with get_db() as db:
             parent = db.execute(
-                "SELECT id FROM content WHERE id=?",
+                "SELECT id,type,title FROM content WHERE id=?",
                 (content_id,),
             ).fetchone()
     except DATABASE_ERROR_TYPES as error:
@@ -4599,6 +4600,17 @@ def admin_episode_save():
             "ok": False,
             "error": "Tanlangan serial yoki anime bazada topilmadi. Ro‘yxatni yangilab qayta tanlang.",
         }), 404
+    parent_type = str(parent["type"] if hasattr(parent, "keys") else "").strip()
+    if content_type and parent_type not in {"", content_type}:
+        return jsonify({
+            "ok": False,
+            "error": "Tanlangan kontent turi serial yoki anime qismi bilan mos emas.",
+        }), 400
+    if parent_type not in {"movie", "serial", "anime"}:
+        return jsonify({
+            "ok": False,
+            "error": "Qism faqat kino, serial yoki animega qo‘shiladi.",
+        }), 400
     if bunny_video_id:
         try:
             verify_bunny_video_ready(bunny_video_id, data.get("video_url", ""))
