@@ -48,6 +48,8 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
+TELEGRAM_BOT_DEFAULT_USERNAME = "kinoonuz_bot"
+TELEGRAM_BOT_DEFAULT_LINK = "https://t.me/kinoonuz_bot?start=_tgr_sZzcC200MWFi"
 TELEGRAM_WEBHOOK_BASE_URL = (
     os.environ.get("TELEGRAM_WEBHOOK_BASE_URL", "").strip().rstrip("/")
     or "https://kinoonuz.uz"
@@ -258,12 +260,9 @@ def prevent_dynamic_page_caching(response):
 SETTINGS_FILE = Path(__file__).resolve().parent / "admin_settings.json"
 OFFICIAL_CATALOG_FILE = Path(__file__).resolve().parent / "official_youtube_catalog.json"
 DEFAULT_SETTINGS = {
-    "telegram_link": (
-        f"https://t.me/{TELEGRAM_BOT_USERNAME}"
-        if TELEGRAM_BOT_USERNAME else "https://t.me/ZENVIO_Bot"
-    ),
+    "telegram_link": TELEGRAM_BOT_DEFAULT_LINK,
     "bot_token": "",
-    "bot_username": TELEGRAM_BOT_USERNAME or "ZENVIO_Bot",
+    "bot_username": TELEGRAM_BOT_USERNAME or TELEGRAM_BOT_DEFAULT_USERNAME,
     "carousel_interval_seconds": 2,
 }
 if not DATABASE_URL and not SETTINGS_FILE.exists():
@@ -2267,9 +2266,11 @@ def _cached_home(revision, authenticated, auth_error):
         "index.html",
         authenticated=authenticated,
         telegram_link=(
-            f"https://t.me/{TELEGRAM_BOT_USERNAME}"
-            if TELEGRAM_BOT_USERNAME
-            else settings.get("telegram_link", "")
+            settings.get("telegram_link")
+            or (
+                f"https://t.me/{TELEGRAM_BOT_USERNAME}"
+                if TELEGRAM_BOT_USERNAME else DEFAULT_SETTINGS["telegram_link"]
+            )
         ),
         auth_error=auth_error,
         homepage_media=homepage_media,
@@ -2431,12 +2432,16 @@ def _cached_admin(revision):
             if re.fullmatch(r"[0-9]{1,20}", str(item).strip())
         ),
         telegram_bot_username=(
-            TELEGRAM_BOT_USERNAME or settings.get("bot_username", "")
+            TELEGRAM_BOT_USERNAME
+            or settings.get("bot_username")
+            or DEFAULT_SETTINGS["bot_username"]
         ),
         telegram_bot_link=(
-            f"https://t.me/{TELEGRAM_BOT_USERNAME}"
-            if TELEGRAM_BOT_USERNAME
-            else settings.get("telegram_link", "")
+            settings.get("telegram_link")
+            or (
+                f"https://t.me/{TELEGRAM_BOT_USERNAME}"
+                if TELEGRAM_BOT_USERNAME else DEFAULT_SETTINGS["telegram_link"]
+            )
         ),
         telegram_webhook_base_url=(
             settings.get("telegram_webhook_base_url") or TELEGRAM_WEBHOOK_BASE_URL
@@ -5574,7 +5579,11 @@ def profile_telegram_link_code():
         return jsonify({"ok": False, "error": "Avval tizimga kiring"}), 401
     settings = get_settings()
     bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or settings.get("bot_token", "")
-    bot_username = (os.environ.get("TELEGRAM_BOT_USERNAME") or settings.get("bot_username", "")).lstrip("@")
+    bot_username = (
+        os.environ.get("TELEGRAM_BOT_USERNAME")
+        or settings.get("bot_username")
+        or DEFAULT_SETTINGS["bot_username"]
+    ).lstrip("@")
     if not bot_token or not settings.get("telegram_webhook_active"):
         return jsonify({"ok": False, "error": "Telegram bot hali webhook bilan ulanmagan"}), 503
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot_username):

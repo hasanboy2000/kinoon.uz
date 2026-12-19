@@ -273,6 +273,24 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn(".env dagi token ishlatiladi", html)
         self.assertNotIn("test-token-must-not-render", html)
 
+    def test_admin_panel_defaults_to_user_telegram_bot(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        zenvio._cached_admin.cache_clear()
+        with patch.object(zenvio, "get_settings", return_value={}), \
+                patch.object(zenvio, "TELEGRAM_BOT_USERNAME", ""), \
+                patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": ""}):
+            response = self.client.get("/admin")
+        zenvio._cached_admin.cache_clear()
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("kinoonuz_bot", html)
+        self.assertIn(
+            "https://t.me/kinoonuz_bot?start=_tgr_sZzcC200MWFi",
+            html,
+        )
+
     def test_health_endpoint_checks_database(self):
         response = self.client.get("/health")
 
