@@ -1172,6 +1172,15 @@ const episodeModal = document.getElementById('episodeModal')
 const episodeForm = document.getElementById('episodeForm')
 const episodeContentSelect = episodeForm.elements.content_id
 
+function prepareNextEpisodeUpload(nextEpisodeNumber) {
+  episodeForm.elements.id.value = ''
+  episodeForm.elements.title.value = `${nextEpisodeNumber}-qism`
+  episodeForm.elements.episode_number.value = String(nextEpisodeNumber)
+  episodeForm.elements.video_file.value = ''
+  episodeForm.elements.video_url.value = ''
+  episodeForm.elements.video_file.focus()
+}
+
 function applyEpisodeContentFilter(filter) {
   const panel = filter.closest('.episode-panel')
   const selectedContentId = filter.value
@@ -1578,10 +1587,10 @@ async function saveEpisodeBatch(files) {
     updateUploadStatus(
       status,
       progress,
-      `${completed} ta qism saqlandi.${syncQueued ? ` ${syncQueued} tasi Bunny’ga navbatga qo‘yildi.` : ''}${processingPendingCount ? ` ${processingPendingCount} ta video tayyorligi tekshirilmay qoldi.` : ''}`,
+      `${completed} ta qism saqlandi. Keyingi qism: ${entries[entries.length - 1].episodeNumber + 1}.${syncQueued ? ` ${syncQueued} tasi Bunny’ga navbatga qo‘yildi.` : ''}${processingPendingCount ? ` ${processingPendingCount} ta video tayyorligi tekshirilmay qoldi.` : ''}`,
       'success'
     )
-    episodeModal.hidden = true
+    prepareNextEpisodeUpload(entries[entries.length - 1].episodeNumber + 1)
     button.disabled = false
   } catch (error) {
     const reason = error.message || 'Yuklash yoki saqlashda xatolik.'
@@ -1733,22 +1742,24 @@ episodeForm?.addEventListener('submit', async event => {
     })
     const result = readAdminXhrJsonResponse(xhr)
     saveComplete = true
+    const nextEpisodeNumber = Number(data.get('episode_number')) + 1
+    const successMessage = result.sync
+      ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
+      : videoUploadResult?.fallbackError
+        ? `Bunny ishlamadi; "${videoFile?.name || 'Video'}" R2’ga yuklandi va qism saqlandi.`
+        : videoUploadResult?.processingPending
+          ? `"${videoFile.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi; qism saqlandi.`
+          : videoUploadResult?.provider === 'Server'
+            ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
+            : videoUploadResult?.provider === 'Bunny'
+              ? `"${videoFile.name}" Bunny’da tayyor va qism saqlandi.`
+              : videoFile
+                ? `"${videoFile.name}" yuklandi va qism saqlandi.`
+                : 'Qism muvaffaqiyatli saqlandi.'
     updateUploadStatus(
       status,
       progress,
-      result.sync
-        ? `"${videoFile?.name || 'Video'}" R2’da saqlandi va Bunny’ga navbatga qo‘yildi.`
-        : videoUploadResult?.fallbackError
-          ? `Bunny ishlamadi; "${videoFile?.name || 'Video'}" R2’ga yuklandi va qism saqlandi.`
-        : videoUploadResult?.processingPending
-          ? `"${videoFile.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi; qism saqlandi.`
-        : videoUploadResult?.provider === 'Server'
-          ? `"${videoFile?.name || 'Video'}" server orqali saqlandi.`
-          : videoUploadResult?.provider === 'Bunny'
-            ? `"${videoFile.name}" Bunny’da tayyor va qism saqlandi.`
-          : videoFile
-            ? `"${videoFile.name}" yuklandi va qism saqlandi.`
-            : 'Qism muvaffaqiyatli saqlandi.',
+      `${successMessage} Keyingi qism: ${nextEpisodeNumber}.`,
       'success'
     )
     const selectedContent = episodeContentSelect.selectedOptions[0]
@@ -1768,8 +1779,12 @@ episodeForm?.addEventListener('submit', async event => {
         videoUrl: videoUploadResult?.videoUrl || ''
       })
     }
-    episodeModal.hidden = true
-    episodeForm.reset()
+    if (data.get('id')) {
+      episodeModal.hidden = true
+      episodeForm.reset()
+    } else {
+      prepareNextEpisodeUpload(nextEpisodeNumber)
+    }
     button.disabled = false
   } catch (error) {
     const saveError = error.message || 'Qism saqlanmadi.'
