@@ -829,7 +829,25 @@ contentForm?.addEventListener('submit', async event => {
       }))
     }
     if (result.content) appendSavedContentRow(result.content)
-    contentModal.hidden = true
+    if (isNewContent) {
+      const savedType = String(data.get('type') || 'movie')
+      const savedLanguage = String(data.get('movie_language') || '')
+      const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
+      contentForm.reset()
+      contentForm.elements.type.value = savedType
+      contentForm.elements.movie_language.value = savedLanguage
+      syncContentTypeFields()
+      syncContentScreenshotCount()
+      updateUploadStatus(
+        status,
+        progress,
+        `${typeLabels[savedType] || 'Kontent'} saqlandi. Yana qo‘shishingiz mumkin.`,
+        'success'
+      )
+      contentForm.elements.title.focus()
+    } else {
+      contentModal.hidden = true
+    }
     button.disabled = false
   } catch (error) {
     const saveError = error.message || "Kontentni saqlab bo'lmadi."
