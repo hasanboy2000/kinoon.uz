@@ -1588,6 +1588,42 @@ function renderDetailDownloadLinks(button) {
 
 function renderContentMetadata(button) {
   document.getElementById('detailMetadata').replaceChildren()
+  const facts = document.getElementById('detailFacts')
+  const scoreRow = document.getElementById('detailScoreRow')
+  if (facts) {
+    facts.replaceChildren()
+    const factValues = [
+      searchLanguageNames[button.dataset.language] || button.dataset.language,
+      button.dataset.year,
+      button.dataset.genre,
+      button.dataset.country,
+      button.dataset.duration,
+      button.dataset.minAge && Number(button.dataset.minAge) > 0
+        ? `${Number(button.dataset.minAge)} yoshdan`
+        : ''
+    ].filter(value => value)
+    factValues.forEach((value, index) => {
+      const fact = document.createElement('span')
+      if (index === 0) fact.className = 'detail-fact-language'
+      fact.textContent = value
+      facts.appendChild(fact)
+    })
+  }
+  if (scoreRow) {
+    scoreRow.replaceChildren()
+    const kpRating = String(button.dataset.kpRating || '').trim()
+    const imdbRating = String(button.dataset.imdbRating || '').trim()
+    const scores = [
+      kpRating ? ['Kinopoisk', kpRating, 'kp'] : null,
+      imdbRating ? ['IMDb', imdbRating, 'imdb'] : null
+    ].filter(Boolean)
+    scores.forEach(([label, value, type]) => {
+      const score = document.createElement('span')
+      score.className = `detail-score detail-score-${type}`
+      score.innerHTML = `<b>${type === 'kp' ? '★' : 'IMDb'}</b><strong>${escapeHtml(value)}</strong><small>${type === 'kp' ? 'Kinopoisk' : ''}</small>`
+      scoreRow.appendChild(score)
+    })
+  }
   const values = [
     ['Asl nomi', button.dataset.originalTitle],
     ['Ruscha nomi', button.dataset.russianTitle],

@@ -1414,7 +1414,8 @@ def init_db():
                 google_play_url TEXT NOT NULL DEFAULT '',
                 app_store_url TEXT NOT NULL DEFAULT '',
                 kp_rating TEXT NOT NULL DEFAULT '',
-                imdb_rating TEXT NOT NULL DEFAULT ''
+                imdb_rating TEXT NOT NULL DEFAULT '',
+                kinochilar_rating TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS plans (
                 id TEXT PRIMARY KEY,
@@ -1617,6 +1618,7 @@ def init_db():
             "app_store_url": "TEXT NOT NULL DEFAULT ''",
             "kp_rating": "TEXT NOT NULL DEFAULT ''",
             "imdb_rating": "TEXT NOT NULL DEFAULT ''",
+            "kinochilar_rating": "TEXT NOT NULL DEFAULT ''",
             "premium": "INTEGER NOT NULL DEFAULT 0",
             "backup_video_url": "TEXT NOT NULL DEFAULT ''",
         }.items():
@@ -4375,11 +4377,11 @@ def admin_content_save():
         except BunnySyncError as error:
             return jsonify({"ok": False, "error": str(error)}), 409
     genre = str(data.get("genre", "")).strip()
-    content_language = ""
-    if content_type == "movie":
-        content_language = str(data.get("movie_language", "")).strip()
-        if content_language not in MOVIE_LANGUAGE_LABELS:
-            content_language = ""
+    content_language = str(
+        data.get("language", data.get("movie_language", ""))
+    ).strip()
+    if content_language not in MOVIE_LANGUAGE_LABELS:
+        content_language = ""
     screenshot_urls = [
         line.strip()
         for line in str(data.get("screenshots", "")).splitlines()
@@ -4444,6 +4446,7 @@ def admin_content_save():
         "app_store_url": str(data.get("app_store_url", "")).strip(),
         "kp_rating": str(data.get("kp_rating", "")).strip(),
         "imdb_rating": str(data.get("imdb_rating", "")).strip(),
+        "kinochilar_rating": str(data.get("kinochilar_rating", "")).strip(),
     }
     try:
         with get_db() as db:
@@ -4457,8 +4460,8 @@ def admin_content_save():
             db.execute("""
             INSERT INTO content (
                 id,type,title,year,genre,summary,language,poster,video_url,backup_video_url,quality,active,sort_order,created_at,min_age,
-                original_title,russian_title,country,release_date,world_premiere,duration,director,writer,producer,"operator",editor,"cast",screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url,kp_rating,imdb_rating
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                original_title,russian_title,country,release_date,world_premiere,duration,director,writer,producer,"operator",editor,"cast",screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url,kp_rating,imdb_rating,kinochilar_rating
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 type=excluded.type,title=excluded.title,year=excluded.year,genre=excluded.genre,summary=excluded.summary,language=excluded.language,
                 poster=COALESCE(NULLIF(excluded.poster,''),content.poster),
@@ -4472,7 +4475,8 @@ def admin_content_save():
                 "operator"=excluded."operator",editor=excluded.editor,"cast"=excluded."cast",screenshots=excluded.screenshots,
                 backdrop=excluded.backdrop,download_url=excluded.download_url,telegram_download_url=excluded.telegram_download_url,
                 google_play_url=excluded.google_play_url,app_store_url=excluded.app_store_url,
-                kp_rating=excluded.kp_rating,imdb_rating=excluded.imdb_rating
+                kp_rating=excluded.kp_rating,imdb_rating=excluded.imdb_rating,
+                kinochilar_rating=excluded.kinochilar_rating
             """, (
                 content_id, content_type, str(data.get("title", "")).strip(),
                 str(data.get("year", "")).strip(), genre,
@@ -4485,7 +4489,7 @@ def admin_content_save():
                 details["director"], details["writer"], details["producer"], details["operator"],
                 details["editor"], details["cast"], details["screenshots"], details["backdrop"],
                 details["download_url"], details["telegram_download_url"], details["google_play_url"], details["app_store_url"],
-                details["kp_rating"], details["imdb_rating"],
+                details["kp_rating"], details["imdb_rating"], details["kinochilar_rating"],
             ))
             sync_job = enqueue_bunny_video_sync(
                 db,

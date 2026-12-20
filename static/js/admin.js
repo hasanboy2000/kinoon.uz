@@ -592,7 +592,6 @@ document.querySelectorAll('.delete-contact-request').forEach(button => {
 
 const contentModal = document.getElementById('contentModal')
 const contentForm = document.getElementById('contentForm')
-const contentType = contentForm?.elements.type
 const contentScreenshots = contentForm?.elements.screenshots
 const contentScreenshotCount = document.getElementById('contentScreenshotCount')
 
@@ -603,11 +602,6 @@ function syncContentScreenshotCount() {
     ? `${count} / 15 ta rasm — 15 tadan oshirmang`
     : `${count} / 15 ta rasm`
   contentScreenshotCount.classList.toggle('over-limit', count > 15)
-}
-
-function syncContentTypeFields() {
-  const isMovie = contentType?.value === 'movie'
-  document.getElementById('contentMovieLanguageField').hidden = !isMovie
 }
 
 document.getElementById('importCatalog')?.addEventListener('click', async () => {
@@ -737,9 +731,7 @@ function openContent(row, type, language) {
   )
   contentForm.elements.id.value = row?.id || ''
   contentForm.elements.type.value = row?.type || type || 'movie'
-  contentForm.elements.movie_language.value = row?.type === 'movie'
-    ? (row.language || '')
-    : (language || '')
+  contentForm.elements.language.value = row?.language || language || ''
   if (row) {
     contentForm.elements.title.value = row.title
     contentForm.elements.year.value = row.year
@@ -759,6 +751,7 @@ function openContent(row, type, language) {
     contentForm.elements.duration.value = row.duration || ''
     contentForm.elements.kp_rating.value = row.kpRating || ''
     contentForm.elements.imdb_rating.value = row.imdbRating || ''
+    contentForm.elements.kinochilar_rating.value = row.kinochilarRating || ''
     contentForm.elements.director.value = row.director || ''
     contentForm.elements.writer.value = row.writer || ''
     contentForm.elements.producer.value = row.producer || ''
@@ -773,7 +766,6 @@ function openContent(row, type, language) {
     contentForm.elements.app_store_url.value = row.appStoreUrl || ''
   }
   syncContentScreenshotCount()
-  syncContentTypeFields()
   updateUploadStatus(
     document.getElementById('contentSaveStatus'),
     document.getElementById('contentUploadProgress'),
@@ -786,7 +778,6 @@ function openContent(row, type, language) {
 document.querySelectorAll('.open-content').forEach(button => {
   button.addEventListener('click', () => openContent(null, button.dataset.type, button.dataset.language))
 })
-contentType?.addEventListener('change', syncContentTypeFields)
 document.getElementById('closeContentModal')?.addEventListener('click', () => contentModal.hidden = true)
 
 contentForm?.addEventListener('submit', async event => {
@@ -961,12 +952,11 @@ contentForm?.addEventListener('submit', async event => {
     if (result.content) appendSavedContentRow(result.content)
     if (isNewContent) {
       const savedType = String(data.get('type') || 'movie')
-      const savedLanguage = String(data.get('movie_language') || '')
+      const savedLanguage = String(data.get('language') || '')
       const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
       contentForm.reset()
       contentForm.elements.type.value = savedType
-      contentForm.elements.movie_language.value = savedLanguage
-      syncContentTypeFields()
+      contentForm.elements.language.value = savedLanguage
       syncContentScreenshotCount()
       updateUploadStatus(
         status,
@@ -1046,6 +1036,7 @@ document.addEventListener('click', event => {
       duration: row.dataset.duration,
       kpRating: row.dataset.kpRating,
       imdbRating: row.dataset.imdbRating,
+      kinochilarRating: row.dataset.kinochilarRating,
       director: row.dataset.director,
       writer: row.dataset.writer,
       producer: row.dataset.producer,
@@ -1124,6 +1115,7 @@ function appendSavedContentRow(item) {
   row.dataset.duration = item.duration || ''
   row.dataset.kpRating = item.kp_rating || ''
   row.dataset.imdbRating = item.imdb_rating || ''
+  row.dataset.kinochilarRating = item.kinochilar_rating || ''
   row.dataset.director = item.director || ''
   row.dataset.writer = item.writer || ''
   row.dataset.producer = item.producer || ''

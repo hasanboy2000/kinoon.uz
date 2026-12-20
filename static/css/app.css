@@ -844,6 +844,16 @@ header nav button:hover,.section-heading button:hover{color:#f5f7fb}
 .detail-copy h1{margin:7px 0 8px;font-size:clamp(28px,4vw,46px);line-height:1.08}
 .detail-copy .detail-tags{font-size:12px;letter-spacing:.04em}
 .detail-copy .detail-summary{max-width:760px;margin-top:12px}
+.detail-facts{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 0}
+.detail-facts span{display:inline-flex;align-items:center;min-height:31px;padding:0 11px;border:1px solid rgba(129,151,168,.16);border-radius:16px;background:rgba(13,18,24,.72);color:#b9c4ce;font-size:11px}
+.detail-facts .detail-fact-language{border-color:rgba(45,211,174,.36);background:#1da96a;color:#07120d;font-weight:850;text-transform:uppercase}
+.detail-score-row{display:flex;align-items:center;gap:8px;margin-top:13px}
+.detail-score{display:grid;grid-template-columns:auto auto;align-items:center;column-gap:6px;min-width:112px;height:44px;padding:7px 10px;border:1px solid #33404b;border-radius:8px;background:rgba(12,16,22,.82);color:#cbd4dc}
+.detail-score b{color:#ffc400;font-size:13px}
+.detail-score strong{color:#fff;font-size:16px}
+.detail-score small{grid-column:1/-1;color:#8796a3;font-size9px;text-transform:uppercase}
+.detail-score-imdb{border-color:#6a5a2e}
+.detail-score-imdb b{min-width:36px;height:20px;display:grid;place-items:center;border-radius:3px;background:#f5c518;color:#111;font-size:10px;font-weight:900}
 .detail-episode-count{margin:0;color:#a6b1bc;font-size:13px}
 .detail-hero-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
 .detail-play{position:static;height:44px;min-width:175px;border:0;border-radius:7px;background:linear-gradient(105deg,var(--cyan),#00B9C1 60%,var(--coral));color:#071014;padding:0 18px;font-weight:800;cursor:pointer}
@@ -888,6 +898,12 @@ header nav button:hover,.section-heading button:hover{color:#f5f7fb}
   .detail-video-wrap{height:auto;aspect-ratio:2/3;min-height:0;max-height:none;border-radius:7px}
   .detail-copy h1{margin:4px 0 6px;font-size:21px}
   .detail-copy .detail-tags{font-size:10px}
+  .detail-facts{gap:4px;margin-top:7px}
+  .detail-facts span{min-height:25px;padding:0 7px;font-size:9px}
+  .detail-score-row{gap:5px;margin-top:8px}
+  .detail-score{min-width:84px;height:38px;padding:5px 7px}
+  .detail-score strong{font-size:13px}
+  .detail-score small{font-size:7px}
   .detail-copy .detail-summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;margin-top:8px;font-size:12px;line-height:1.5}
   .detail-episode-count{font-size:10px}
   .detail-rating{align-items:flex-start;flex-direction:column;gap:5px;margin-top:9px}

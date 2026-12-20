@@ -412,31 +412,81 @@
     <form class="content-modal" id="contentForm">
       <h2 id="contentModalTitle">Yangi kontent</h2>
       <input type="hidden" name="id">
-      <label>Bo'lim</label><select name="type"><option value="movie">Kino</option><option value="serial">Serial</option><option value="anime">Anime</option></select>
-      <label>Nomi</label><input name="title" required>
-      <label>Yil</label><input name="year" placeholder="2026">
-      <div id="contentMinAgeField">
-        <label>Minimal yosh toifasi</label>
-        <select name="min_age"><option value="0">0+ · Umumiy</option><option value="7">7+</option><option value="12">12+</option><option value="16">16+</option><option value="18">18+</option></select>
+      <div class="content-main-grid">
+        <div class="content-field">
+          <label for="contentType">Bo‘lim</label>
+          <select id="contentType" name="type"><option value="movie">Kino</option><option value="serial">Serial</option><option value="anime">Anime</option></select>
+        </div>
+        <div class="content-field">
+          <label for="contentTitle">Nomi</label>
+          <input id="contentTitle" name="title" required>
+        </div>
+        <div class="content-field">
+          <label for="contentYear">Yil</label>
+          <input id="contentYear" name="year" placeholder="2026">
+        </div>
+        <div class="content-field">
+          <label for="contentMinAge">Minimal yosh toifasi</label>
+          <select id="contentMinAge" name="min_age"><option value="0">0+ · Umumiy</option><option value="7">7+</option><option value="12">12+</option><option value="16">16+</option><option value="18">18+</option></select>
+        </div>
+        <div class="content-field">
+          <label for="contentGenre">Janr</label>
+          <input id="contentGenre" name="genre" placeholder="Drama, kriminal">
+        </div>
+        <div class="content-field">
+          <label for="contentLanguage">Til</label>
+          <select id="contentLanguage" name="language">
+            <option value="">Til belgilanmagan</option>
+            <option value="uz">O‘zbekcha</option>
+            <option value="ru">Ruscha</option>
+            <option value="en">Inglizcha</option>
+            <option value="kk">Qozoqcha</option>
+            <option value="tr">Turkcha</option>
+          </select>
+        </div>
+        <div class="content-field">
+          <label for="contentCountry">Mamlakat</label>
+          <input id="contentCountry" name="country" placeholder="Qozog‘iston, O‘zbekiston">
+        </div>
+        <div class="content-field">
+          <label for="contentDuration">Davomiyligi</label>
+          <input id="contentDuration" name="duration" placeholder="20 daqiqa">
+        </div>
+        <div class="content-field">
+          <label for="contentKpRating">KP reytingi (0–10)</label>
+          <input id="contentKpRating" name="kp_rating" type="number" min="0" max="10" step="0.001" placeholder="7.676">
+        </div>
+        <div class="content-field">
+          <label for="contentImdbRating">IMDb reytingi (0–10)</label>
+          <input id="contentImdbRating" name="imdb_rating" type="number" min="0" max="10" step="0.1" placeholder="7.3">
+        </div>
+        <div class="content-field">
+          <label for="contentKinochilarRating">Kinochilar reytingi (0–10)</label>
+          <input id="contentKinochilarRating" name="kinochilar_rating" type="number" min="0" max="10" step="0.1" placeholder="10">
+        </div>
+        <div class="content-field">
+          <label for="contentDirector">Rejissyor</label>
+          <input id="contentDirector" name="director" placeholder="Ism Familiya">
+        </div>
+        <div class="content-field content-field-wide">
+          <label for="contentCast">Aktyorlar (har birini yangi qatordan)</label>
+          <textarea id="contentCast" name="cast" rows="2" placeholder="Aktyor ismi&#10;Yana bir aktyor"></textarea>
+        </div>
+        <div class="content-field content-field-wide">
+          <label for="contentSummary">Qisqacha ma’lumot</label>
+          <textarea id="contentSummary" name="summary" rows="3" maxlength="1000" placeholder="Kontent haqida qisqacha tavsif"></textarea>
+        </div>
       </div>
-      <div id="contentGenreField"><label>Janr</label><input name="genre" placeholder="Fantastika"></div>
-      <label>Qisqacha ma’lumot</label><textarea name="summary" rows="3" maxlength="1000" placeholder="Kontent haqida qisqacha tavsif"></textarea>
       <details class="content-detail-fields">
         <summary>Batafsil ma’lumot, aktyorlar va rasmlar</summary>
         <label>Asl nomi</label><input name="original_title" placeholder="Original title">
         <label>Ruscha nomi</label><input name="russian_title" placeholder="Название">
-        <label>Mamlakat</label><input name="country" placeholder="AQSH, O‘zbekiston">
         <label>Chiqqan sanasi</label><input name="release_date" type="date">
         <label>Jahon premyerasi</label><input name="world_premiere" type="date">
-        <label>Davomiyligi</label><input name="duration" placeholder="2 soat 15 daqiqa">
-        <label>Kinopoisk reytingi (0–10)</label><input name="kp_rating" type="number" min="0" max="10" step="0.1">
-        <label>IMDb reytingi (0–10)</label><input name="imdb_rating" type="number" min="0" max="10" step="0.1">
-        <label>Rejissyor</label><input name="director" placeholder="Ism Familiya">
         <label>Ssenariy muallifi</label><input name="writer" placeholder="Ism Familiya">
         <label>Prodyuser</label><input name="producer" placeholder="Ism Familiya">
         <label>Operator</label><input name="operator" placeholder="Ism Familiya">
         <label>Montajchi</label><input name="editor" placeholder="Ism Familiya">
-        <label>Aktyorlar (har birini yangi qatordan)</label><textarea name="cast" rows="4" placeholder="Aktyor ismi&#10;Yana bir aktyor"></textarea>
         <label>Katta fon rasmi URL</label><input name="backdrop" placeholder="https://.../backdrop.jpg">
         <label>Bevosita yuklab olish havolasi</label><input name="download_url" type="url" placeholder="https://.../video.mp4">
         <label>Telegram botdan yuklash havolasi</label><input name="telegram_download_url" type="url" placeholder="https://t.me/BOT?start=kontent-id">
@@ -447,17 +497,6 @@
         <small>10–15 ta rasm qo‘shishingiz mumkin. Faqat foydalanishga ruxsatingiz bor rasm havolalarini kiriting.</small>
         <small id="contentScreenshotCount" aria-live="polite">0 / 15 ta rasm</small>
       </details>
-      <div id="contentMovieLanguageField" hidden>
-        <label>Kino tili</label>
-        <select name="movie_language">
-          <option value="">Til belgilanmagan</option>
-          <option value="tr">Turkcha</option>
-          <option value="uz">O‘zbekcha</option>
-          <option value="en">Inglizcha</option>
-          <option value="kk">Qozoqcha</option>
-          <option value="ru">Ruscha</option>
-        </select>
-      </div>
       <label>Poster fayli (JPG, PNG, WEBP, AVIF — 10 MB gacha)</label><input name="poster_file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif">
       <small>Poster faylini kompyuterdan tanlang.</small>
       <input name="poster" type="hidden">

@@ -82,7 +82,8 @@ class AuthenticationTests(unittest.TestCase):
                     google_play_url TEXT NOT NULL DEFAULT '',
                     app_store_url TEXT NOT NULL DEFAULT '',
                     kp_rating TEXT NOT NULL DEFAULT '',
-                    imdb_rating TEXT NOT NULL DEFAULT ''
+                    imdb_rating TEXT NOT NULL DEFAULT '',
+                    kinochilar_rating TEXT NOT NULL DEFAULT ''
                 );
                 CREATE TABLE episodes (
                     id TEXT PRIMARY KEY,
@@ -3136,6 +3137,45 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(row["summary"], "Qisqacha tavsif")
         self.assertEqual(zenvio.movie_language_code("English"), "en")
         self.assertEqual(zenvio.movie_language_code("Qozoqcha"), "kk")
+        serial_response = self.client.post(
+            "/admin/content",
+            json={
+                "type": "serial",
+                "title": "O‘zbek seriali",
+                "language": "uz",
+                "active": 1,
+                "sort_order": 0,
+            },
+        )
+        self.assertEqual(serial_response.status_code, 200)
+        with zenvio.get_db() as db:
+            serial = db.execute(
+                "SELECT language FROM content WHERE id=?",
+                (serial_response.get_json()["id"],),
+            ).fetchone()
+        self.assertEqual(serial["language"], "uz")
+
+    def test_content_entry_fields_are_visible_before_optional_details(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        response = self.client.get("/admin")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        optional_details_start = html.index('<details class="content-detail-fields">')
+        for field in (
+            "language",
+            "country",
+            "duration",
+            "kp_rating",
+            "imdb_rating",
+            "kinochilar_rating",
+            "director",
+            "cast",
+        ):
+            field_position = html.index(f'name="{field}"')
+            self.assertLess(field_position, optional_details_start)
 
     def test_new_catalog_content_gets_date_and_edits_keep_original_date(self):
         with self.client.session_transaction() as browser_session:
@@ -3207,6 +3247,7 @@ class AuthenticationTests(unittest.TestCase):
             "duration": "2 soat",
             "kp_rating": "8.1",
             "imdb_rating": "7.9",
+            "kinochilar_rating": "9.5",
             "director": "Rejissyor",
             "writer": "Ssenariy muallifi",
             "producer": "Prodyuser",
@@ -3225,7 +3266,7 @@ class AuthenticationTests(unittest.TestCase):
         content_id = response.get_json()["id"]
         with zenvio.get_db() as db:
             saved = db.execute(
-                'SELECT original_title,russian_title,country,release_date,world_premiere,duration,kp_rating,imdb_rating,director,writer,producer,operator,editor,"cast",screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url FROM content WHERE id=?',
+                'SELECT original_title,russian_title,country,release_date,world_premiere,duration,kp_rating,imdb_rating,kinochilar_rating,director,writer,producer,operator,editor,"cast",screenshots,backdrop,download_url,telegram_download_url,google_play_url,app_store_url FROM content WHERE id=?',
                 (content_id,),
             ).fetchone()
         self.assertEqual(saved["original_title"], "Original title")
@@ -3234,6 +3275,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(saved["release_date"], "2025-11-07")
         self.assertEqual(saved["world_premiere"], "2025-10-25")
         self.assertEqual(saved["kp_rating"], "8.1")
+        self.assertEqual(saved["kinochilar_rating"], "9.5")
         self.assertEqual(saved["cast"], "Birinchi aktyor\nIkkinchi aktyor")
         self.assertEqual(
             saved["screenshots"],
