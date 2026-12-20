@@ -298,6 +298,7 @@ function postAdminFormWithProgress(url, data, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', url)
+    xhr.timeout = 30 * 60 * 1000
     xhr.upload.addEventListener('progress', event => {
       if (event.lengthComputable) {
         onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)))
@@ -306,6 +307,7 @@ function postAdminFormWithProgress(url, data, onProgress) {
     xhr.upload.addEventListener('load', () => onProgress(100))
     xhr.addEventListener('load', () => resolve(xhr))
     xhr.addEventListener('error', () => reject(new Error('Tarmoq xatosi. Internet aloqasini tekshirib qayta urinib ko‘ring.')))
+    xhr.addEventListener('timeout', () => reject(new Error('Yuklash 30 daqiqada tugamadi. Internetni tekshirib, faylni qayta yuboring.')))
     xhr.addEventListener('abort', () => reject(new Error('Yuklash bekor qilindi.')))
     xhr.send(data)
   })
@@ -1785,14 +1787,14 @@ async function saveEpisodeBatch(files) {
       if (result.sync) syncQueued += 1
       if (uploadResult?.processingPending) processingPendingCount += 1
       addSavedEpisodeRow({
-        id: result.id,
+        id: result.episode?.id || result.id,
         contentId,
         contentType,
-        title: entry.title,
-        season: entry.season,
-        episodeNumber: entry.episodeNumber,
-        sortOrder: entry.sortOrder,
-        videoUrl: uploadResult?.videoUrl || ''
+        title: result.episode?.title || entry.title,
+        season: result.episode?.season || entry.season,
+        episodeNumber: result.episode?.episode_number || entry.episodeNumber,
+        sortOrder: result.episode?.sort_order || entry.sortOrder,
+        videoUrl: result.episode?.video_url || uploadResult?.videoUrl || ''
       })
       const providerFallback = uploadFallbackError || uploadResult?.fallbackError
       updateBatchProgress(
@@ -1995,14 +1997,14 @@ episodeForm?.addEventListener('submit', async event => {
         type: selectedContent.dataset.type
       }))
       addSavedEpisodeRow({
-        id: result.id,
+        id: result.episode?.id || result.id,
         contentId: selectedContent.value,
         contentType: selectedContent.dataset.type,
-        title: String(data.get('title') || '').trim(),
-        season: Number(data.get('season')) || 1,
-        episodeNumber: Number(data.get('episode_number')) || 1,
-        sortOrder: Number(data.get('sort_order')) || 0,
-        videoUrl: videoUploadResult?.videoUrl || ''
+        title: result.episode?.title || String(data.get('title') || '').trim(),
+        season: result.episode?.season || Number(data.get('season')) || 1,
+        episodeNumber: result.episode?.episode_number || Number(data.get('episode_number')) || 1,
+        sortOrder: result.episode?.sort_order || Number(data.get('sort_order')) || 0,
+        videoUrl: result.episode?.video_url || videoUploadResult?.videoUrl || ''
       })
     }
     if (data.get('id')) {

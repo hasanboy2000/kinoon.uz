@@ -94,7 +94,19 @@ if (introScreen) {
     window.setTimeout(() => introScreen.remove(), 180)
   }
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  introTimer = window.setTimeout(dismissIntro, prefersReducedMotion ? 120 : 350)
+  let hasSeenIntro = false
+  try {
+    hasSeenIntro = window.sessionStorage.getItem('kinoon-intro-seen') === '1'
+  } catch (_) {}
+  if (!hasSeenIntro) {
+    try {
+      window.sessionStorage.setItem('kinoon-intro-seen', '1')
+    } catch (_) {}
+  }
+  introTimer = window.setTimeout(
+    dismissIntro,
+    hasSeenIntro ? 0 : (prefersReducedMotion ? 120 : 350)
+  )
   document.getElementById('skipIntro')?.addEventListener('click', dismissIntro)
   introScreen.addEventListener('keydown', event => {
     if (event.key === 'Escape') dismissIntro()
@@ -839,7 +851,13 @@ function ensureWatchPlayerLayout() {
     copy.append(icon, text)
     const link = document.createElement('a')
     link.id = 'watchTelegramLink'
-    link.target = '_blank'
+    const isDirectDownload = /^\/media\//i.test(url) || className === 'download'
+    if (isDirectDownload) {
+      link.target = '_self'
+      link.download = ''
+    } else {
+      link.target = '_blank'
+    }
     link.rel = 'noopener noreferrer'
     link.textContent = 'Telegramga ulash'
     banner.append(copy, link)
@@ -1241,10 +1259,18 @@ function showVideoPlaybackMessage(video, message, playbackError) {
   message.hidden = false
 }
 
+let currentDetailDownloadEpisode = null
+
 function showCurrentDetailEpisode(episode) {
   const episodeNumber = Number(episode?.episode_number) || 1
   const label = document.getElementById('detailEpisodeCount')
   if (label) label.textContent = `${episodeNumber}-qism`
+  if (episode) {
+    currentDetailDownloadEpisode = episode
+    if (typeof activeWatchContent !== 'undefined' && activeWatchContent) {
+      renderDetailDownloadLinks(activeWatchContent, window.currentDetailEpisodes || [])
+    }
+  }
 }
 
 function startDetailPlayback() {
@@ -1264,6 +1290,8 @@ function openContentDetail(button) {
   const contentId = button.dataset.contentId || ''
   const title = button.dataset.player || 'Film'
   activeWatchContent = button
+  currentDetailDownloadEpisode = null
+  window.currentDetailEpisodes = []
   if (contentId) {
     const watchHash = `#watch/${encodeURIComponent(contentId)}`
     if (!location.hash.startsWith('#watch/')) {
@@ -1342,15 +1370,21 @@ function openContentDetail(button) {
       })
       const data = await response.json()
       if (response.ok) {
-        favoriteButton.textContent = data.active ? '★' : '☆'
         favoriteButton.classList.toggle('active', data.active)
+        favoriteButton.setAttribute(
+          'aria-label',
+          data.active ? 'Sevimlilardan o‘chirish' : 'Sevimlilarga qo‘shish'
+        )
       }
     }
     fetch(`/api/favorites/status?content_id=${encodeURIComponent(contentId)}`)
       .then(response => response.json())
       .then(data => {
-        favoriteButton.textContent = data.active ? '★' : '☆'
         favoriteButton.classList.toggle('active', data.active)
+        favoriteButton.setAttribute(
+          'aria-label',
+          data.active ? 'Sevimlilardan o‘chirish' : 'Sevimlilarga qo‘shish'
+        )
       })
   }
 
@@ -1405,6 +1439,11 @@ function openContentDetail(button) {
           ...episode,
           video_url: getEpisodeVideoUrl(episode)
         }))
+        window.currentDetailEpisodes = episodes
+        if (!currentDetailDownloadEpisode && episodes.length) {
+          currentDetailDownloadEpisode = episodes[0]
+        }
+        renderDetailDownloadLinks(button, episodes)
         const episodeSignature = JSON.stringify(episodes)
         hasLoadedEpisodes = true
         if (episodeSignature === lastEpisodeSignature) return
@@ -1543,27 +1582,97 @@ function safeImageUrl(value) {
   }
 }
 
-function renderDetailDownloadLinks(button) {
+function renderDetailDownloadLinks(button, episodes = []) {
   const section = document.getElementById('detailDownloadSection')
   const container = document.getElementById('detailDownloadLinks')
   const downloadAction = document.getElementById('detailDownloadAction')
+  const subtitle = document.getElementById('detailDownloadSubtitle')
   if (!section || !container) return
   container.replaceChildren()
+  const episodeLinks = (episodes || []).filter(episode => {
+    const url = String(episode.video_url || episode.backup_video_url || '').trim()
+    return /^https?:\/\/|^\/media\//i.test(url)
+  })
+  if (episodeLinks.length) {
+    const activeEpisode =
+      episodeLinks.find(episode =>
+        String(episode.id) === String(currentDetailDownloadEpisode?.id)
+      ) || episodeLinks[0]
+    currentDetailDownloadEpisode = activeEpisode
+    const activeNumber = Number(activeEpisode?.episode_number) || 1
+    if (subtitle) subtitle.textContent =
+      `Hozir ko‘rilayotgan: ${activeEpisode.season || 1}-mavsum, ${activeNumber}-qism`
+    const url = String(activeEpisode.video_url || activeEpisode.backup_video_url || '').trim()
+    const episodeNumber = Number(activeEpisode.episode_number) || 1
+    const seasonNumber = Number(activeEpisode.season) || 1
+    const link = document.createElement('a')
+    link.className = 'detail-download-link episode-download-link is-current'
+    link.href = /^\/media\//i.test(url)
+      ? `/download/${encodeURI(url.replace(/^\/media\//, '')).replace(/%2F/g, '/')}`
+      : url
+    const isLocalMedia = /^\/media\//i.test(url)
+    if (isLocalMedia) {
+      link.target = '_self'
+      link.download = ''
+    } else {
+      link.target = '_blank'
+    }
+    link.rel = 'noopener noreferrer'
+    link.setAttribute('aria-label', `${activeEpisode.title || `${episodeNumber}-qism`} yuklab olish`)
+    link.innerHTML = `
+      <span class="episode-download-number" style="position:relative;z-index:2">${escapeHtml(String(episodeNumber))}</span>
+      <span class="detail-download-link-copy" style="position:absolute;left:62px;right:48px;top:12px;height:48px;width:auto!important;display:flex;flex-direction:column;justify-content:center;gap:4px;overflow:visible!important">
+        <b style="display:block;width:100%;overflow:visible;white-space:normal;text-overflow:clip;font-size:13px;line-height:16px">${escapeHtml(activeEpisode.title || `${episodeNumber}-qism`)}</b>
+        <small style="display:block;width:100%;overflow:visible;white-space:normal;text-overflow:clip;font-size:9.5px;line-height:12px">${seasonNumber}-mavsum · Hozir ko‘rilmoqda</small>
+      </span>
+      <span class="detail-download-link-arrow" aria-hidden="true" style="position:absolute;right:14px;top:16px;width:40px;height:40px;display:grid!important;place-items:center!important;border-radius:50%;background:rgba(0,208,207,.14);color:#cfffff;font-size:0">
+        <svg viewBox="0 0 24 24" style="width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/></svg>
+      </span>
+    `
+    container.appendChild(link)
+    section.hidden = false
+    if (downloadAction) downloadAction.hidden = false
+  } else {
+  const explicitDownloadUrl = String(button.dataset.downloadUrl || '').trim()
+  const directVideoUrl = String(button.dataset.video || '').trim()
   const links = [
     ['Bevosita yuklash', button.dataset.downloadUrl, 'download', '↓'],
+    ['Videoni yuklab olish', (
+      explicitDownloadUrl
+        ? ''
+        : (/^https?:\/\/|^\/media\//i.test(directVideoUrl) ? directVideoUrl : '')
+    ), 'download', '↓'],
     ['Telegram bot orqali yuklash', button.dataset.telegramDownloadUrl, 'telegram', '✈']
-  ].filter(([, url]) => /^https?:\/\//i.test(String(url || '').trim()))
+  ].filter(([, url]) => /^https?:\/\/|^\/media\//i.test(String(url || '').trim()))
   links.forEach(([label, url, className, icon]) => {
     const link = document.createElement('a')
     link.className = `detail-download-link ${className}`
-    link.href = url
-    link.target = '_blank'
+    const isLocalMedia = /^\/media\//i.test(url)
+    link.href = isLocalMedia
+      ? `/download/${encodeURI(url.replace(/^\/media\//, '')).replace(/%2F/g, '/')}`
+      : url
+    if (isLocalMedia) {
+      link.target = '_self'
+      link.download = ''
+    } else {
+      link.target = '_blank'
+    }
     link.rel = 'noopener noreferrer'
-    link.innerHTML = `<span>${icon}</span><b>${escapeHtml(label)}</b>`
+    link.setAttribute('aria-label', label)
+    link.innerHTML = `
+      <span class="detail-download-link-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/></svg>
+      </span>
+      <span class="detail-download-link-copy"><b>${escapeHtml(label)}</b><small>Video faylini yuklab olish</small></span>
+      <span class="detail-download-link-arrow" aria-hidden="true">↗</span>
+    `
     container.appendChild(link)
   })
   section.hidden = links.length === 0
   if (downloadAction) downloadAction.hidden = links.length === 0
+  if (subtitle) subtitle.textContent =
+    'Videoni bevosita yoki Telegram bot orqali yuklab oling.'
+  }
 
   const appSection = document.getElementById('detailAppSection')
   const appLinks = document.getElementById('detailAppLinks')
@@ -2547,17 +2656,37 @@ async function togglePlayerFullscreen() {
   try {
     if (document.fullscreenElement) {
       await document.exitFullscreen()
+      player.classList.remove('is-mobile-fullscreen')
+      if (screen.orientation?.unlock) screen.orientation.unlock()
     } else if (player.requestFullscreen) {
       await player.requestFullscreen()
+      player.classList.add('is-mobile-fullscreen')
+      if (screen.orientation?.lock) {
+        try { await screen.orientation.lock('landscape') } catch (_) {}
+      }
     } else if (player.webkitRequestFullscreen) {
       player.webkitRequestFullscreen()
+      player.classList.add('is-mobile-fullscreen')
     } else if (typeof video.webkitEnterFullscreen === 'function') {
       video.webkitEnterFullscreen()
+      player.classList.add('is-mobile-fullscreen')
     }
   } catch (_) {}
 }
 
 document.getElementById('expandPlayer').addEventListener('click', togglePlayerFullscreen)
+document.addEventListener('fullscreenchange', () => {
+  const player = document.querySelector('.player-modal')
+  if (!player) return
+  if (document.fullscreenElement === player) {
+    player.classList.add('is-mobile-fullscreen')
+  } else {
+    player.classList.remove('is-mobile-fullscreen')
+    if (screen.orientation?.unlock) {
+      try { screen.orientation.unlock() } catch (_) {}
+    }
+  }
+})
 const playerVideo = document.getElementById('videoPlayer')
 let youtubePlayerPaused = false
 let youtubePlayerMuted = false
@@ -5294,7 +5423,14 @@ function renderVideoReactions(data) {
   if (badSpan) badSpan.textContent = data.bad
   const detailGood = document.querySelector('#detailGood span')
   const detailBad = document.querySelector('#detailBad span')
-  if (detailGood) detailGood.textContent = data.good
+  if (detailGood) {
+    const count = Number(data.good) || 0
+    detailGood.textContent = count >= 1_000_000
+      ? `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1).replace('.0', '')} mln`
+      : count >= 1_000
+        ? `${(count / 1_000).toFixed(count >= 100_000 ? 0 : 1).replace('.0', '')} ming`
+        : String(count)
+  }
   if (detailBad) detailBad.textContent = data.bad
 }
 

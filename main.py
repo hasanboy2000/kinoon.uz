@@ -33,7 +33,7 @@ import boto3
 import jwt
 import requests
 from dotenv import load_dotenv
-from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 from boto3.exceptions import S3UploadFailedError
 from boto3.s3.transfer import TransferConfig
@@ -48,6 +48,8 @@ except ImportError:
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("${{") or "${{" in DATABASE_URL:
+    DATABASE_URL = ""
 TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
 TELEGRAM_BOT_DEFAULT_USERNAME = "kinoonuz_bot"
 TELEGRAM_BOT_DEFAULT_LINK = "https://t.me/kinoonuz_bot?start=_tgr_sZzcC200MWFi"
@@ -246,10 +248,22 @@ def handle_upload_too_large(error):
 
 @app.after_request
 def prevent_dynamic_page_caching(response):
+    if request.path.startswith("/media/") and request.args.get("download") == "1":
+        response.headers["Content-Disposition"] = (
+            f"attachment; filename=\"{Path(request.path.rsplit('/', 1)[-1]).name}\""
+        )
+        response.headers["X-KINOON-Download"] = "attachment"
     if request.path.startswith("/admin"):
-        response.headers["Cache-Control"] = "private, max-age=5, must-revalidate, stale-while-revalidate=30"
+        response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
-    elif request.path == "/" or request.path.startswith("/api/"):
+        response.headers["Expires"] = "0"
+    elif request.path == "/":
+        response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    elif request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
@@ -321,10 +335,23 @@ def get_catalog_revision():
         return 0
 
 
-def bump_catalog_revision():
-    settings = get_settings()
-    settings["catalog_revision"] = get_catalog_revision() + 1
+def bump_catalog_revision(settings=None):
+    if settings is None:
+        settings = get_settings()
+    try:
+        revision = int(settings.get("catalog_revision", 0))
+    except (TypeError, ValueError):
+        revision = 0
+    settings["catalog_revision"] = revision + 1
     save_settings(settings)
+    try:
+        _cached_home.cache_clear()
+    except NameError:
+        pass
+    try:
+        _cached_admin.cache_clear()
+    except NameError:
+        pass
 
 
 @app.get("/api/catalog-version")
@@ -1629,6 +1656,18 @@ def init_db():
                 column_name = f'"{column}"' if column in {"cast", "operator"} else column
                 db.execute(f"ALTER TABLE content ADD COLUMN {column_name} {definition}")
                 content_columns.add(column)
+        application_error_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(application_errors)").fetchall()
+        }
+        for column, definition in {
+            "error_type": "TEXT NOT NULL DEFAULT ''",
+            "level": "TEXT NOT NULL DEFAULT 'error'",
+            "details": "TEXT NOT NULL DEFAULT ''",
+            "path": "TEXT NOT NULL DEFAULT ''",
+            "resolved": "INTEGER NOT NULL DEFAULT 0",
+        }.items():
+            if column not in application_error_columns:
+                db.execute(f"ALTER TABLE application_errors ADD COLUMN {column} {definition}")
         episode_columns = {
             row["name"] for row in db.execute("PRAGMA table_info(episodes)").fetchall()
         }
@@ -2087,7 +2126,7 @@ def sitemap():
 def home():
     authenticated = session.get("authenticated", False)
     auth_error = session.pop("auth_error", "")
-    return _cached_home(get_catalog_revision(), authenticated, auth_error)
+    return _cached_home(get_catalog_revision(), authenticated, auth_error, str(DB_FILE))
 
 
 @app.get("/health")
@@ -2114,7 +2153,8 @@ def watch_route(content_id):
 
 
 @lru_cache(maxsize=16)
-def _cached_home(revision, authenticated, auth_error):
+def _cached_home(revision, authenticated, auth_error, database_file):
+    del database_file
     settings = get_settings()
     now = datetime.utcnow()
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
@@ -2298,11 +2338,12 @@ def _cached_home(revision, authenticated, auth_error):
 def admin():
     if not session.get("admin_authenticated"):
         return render_template("admin_login.html")
-    return _cached_admin(get_catalog_revision())
+    return _cached_admin(get_catalog_revision(), str(DB_FILE))
 
 
 @lru_cache(maxsize=4)
-def _cached_admin(revision):
+def _cached_admin(revision, database_file):
+    del database_file
     del revision
     settings = get_settings()
     with get_db() as db:
@@ -2538,6 +2579,19 @@ def admin_application_errors():
         return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
     try:
         with get_db() as db:
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS application_errors (
+                    id TEXT PRIMARY KEY,
+                    error_type TEXT NOT NULL,
+                    level TEXT NOT NULL DEFAULT 'error',
+                    source TEXT NOT NULL DEFAULT 'server',
+                    message TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    path TEXT NOT NULL DEFAULT '',
+                    resolved INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )"""
+            )
             rows = db.execute(
                 """SELECT id,error_type,level,source,message,details,path,resolved,created_at
                    FROM application_errors
@@ -3080,8 +3134,7 @@ def admin_settings():
             settings["carousel_interval_seconds"] = max(2, min(3600, int(data.get("carousel_interval_seconds", 2) or 2)))
         except (TypeError, ValueError):
             settings["carousel_interval_seconds"] = 2
-    save_settings(settings)
-    bump_catalog_revision()
+    bump_catalog_revision(settings)
     with get_db() as db:
         premium_fields = {
             "1month": ("premium_1month_name", "premium_1month_days", "premium_1month_price"),
@@ -3149,8 +3202,7 @@ def admin_footer_settings():
 
     settings["social_links"] = social_links
     settings["contact_email"] = contact_email
-    save_settings(settings)
-    bump_catalog_revision()
+    bump_catalog_revision(settings)
     return jsonify({"ok": True})
 
 
@@ -4451,6 +4503,8 @@ def admin_content_save():
         "imdb_rating": str(data.get("imdb_rating", "")).strip(),
         "kinochilar_rating": str(data.get("kinochilar_rating", "")).strip(),
     }
+    if not details["download_url"] and video_url:
+        details["download_url"] = video_url
     try:
         with get_db() as db:
             backup_video_url = str(data.get("backup_video_url", "")).strip()
@@ -4568,6 +4622,27 @@ def admin_premium_content_save():
     return jsonify({"ok": True, "count": len(content_ids)})
 
 
+@app.get("/download/<path:filename>")
+def download_uploaded_media(filename):
+    media_root = MEDIA_UPLOAD_DIR.resolve()
+    target = (media_root / filename).resolve()
+    try:
+        target.relative_to(media_root)
+    except ValueError:
+        return jsonify({"ok": False, "error": "Fayl manzili noto‘g‘ri."}), 400
+    if not target.is_file():
+        return jsonify({"ok": False, "error": "Yuklab olinadigan fayl topilmadi."}), 404
+    response = send_file(
+        target,
+        as_attachment=True,
+        download_name=target.name,
+        mimetype=mimetypes.guess_type(target.name)[0] or "application/octet-stream",
+        conditional=True,
+    )
+    response.headers["X-KINOON-Download"] = "attachment"
+    return response
+
+
 @app.get("/media/<path:filename>")
 def uploaded_media(filename):
     if DATABASE_URL:
@@ -4635,8 +4710,24 @@ def uploaded_media(filename):
             response.headers["Content-Length"] = str(end - start + 1)
             if status_code == 206:
                 response.headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+            if request.args.get("download") == "1":
+                response.headers["Content-Disposition"] = (
+                    f"attachment; filename=\"{Path(filename).name}\""
+                )
             return response
-    return send_from_directory(MEDIA_UPLOAD_DIR, filename)
+    if request.args.get("download") == "1":
+        target = MEDIA_UPLOAD_DIR / filename
+        if not target.is_file():
+            return jsonify({"ok": False, "error": "Yuklab olinadigan fayl topilmadi."}), 404
+        return send_file(
+            target,
+            as_attachment=True,
+            download_name=Path(filename).name,
+            mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+            conditional=True,
+        )
+    response = send_from_directory(MEDIA_UPLOAD_DIR, filename)
+    return response
 
 
 @app.post("/admin/media/restore")
@@ -4853,8 +4944,7 @@ def admin_catalog_import():
     settings["catalog_import_completed"] = True
     settings["catalog_import_version"] = 1
     settings["catalog_import_counts"] = imported
-    save_settings(settings)
-    bump_catalog_revision()
+    bump_catalog_revision(settings)
     return jsonify({"ok": True, "imported": imported})
 
 
@@ -4977,6 +5067,20 @@ def admin_episode_save():
             if upload_token:
                 backup_video_url = register_r2_video_upload(db, upload_token)
             video_url = str(data.get("video_url", "")).strip()
+            if video_url:
+                parsed_video_url = urlparse(video_url)
+                is_local_media_url = video_url.startswith("/media/") and not video_url.startswith("//")
+                is_external_video_url = (
+                    parsed_video_url.scheme in ("http", "https")
+                    and bool(parsed_video_url.hostname)
+                    and not parsed_video_url.username
+                    and not parsed_video_url.password
+                )
+                if not (is_local_media_url or is_external_video_url):
+                    return jsonify({
+                        "ok": False,
+                        "error": "Qism video manzili http://, https:// yoki /media/ bo‘lishi kerak",
+                    }), 400
             r2_video_url = video_url if is_r2_video_url(video_url) else ""
             if r2_video_url:
                 backup_video_url = r2_video_url
@@ -5010,6 +5114,13 @@ def admin_episode_save():
                 title,
                 r2_video_url,
             )
+            saved_episode = db.execute(
+                """SELECT id,content_id,title,season,episode_number,
+                          COALESCE(NULLIF(video_url,''),NULLIF(backup_video_url,''),'') AS video_url,
+                          backup_video_url,sort_order
+                   FROM episodes WHERE id=?""",
+                (episode_id,),
+            ).fetchone()
     except CloudStorageError as error:
         return jsonify({"ok": False, "error": str(error)}), 502
     except DATABASE_ERROR_TYPES as error:
@@ -5019,7 +5130,12 @@ def admin_episode_save():
             "error": f"Qism ma’lumotlarini bazaga saqlashda xato: {describe_r2_error(error)}",
         }), 500
     bump_catalog_revision()
-    return jsonify({"ok": True, "id": episode_id, "sync": sync_job})
+    return jsonify({
+        "ok": True,
+        "id": episode_id,
+        "sync": sync_job,
+        "episode": dict(saved_episode) if saved_episode else None,
+    })
 
 
 def normalize_episode_parent_title(value):

@@ -56,6 +56,7 @@
   <meta name="google-adsense-account" content="ca-pub-7202855457849185">
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7202855457849185" crossorigin="anonymous"></script>
   <link rel="canonical" href="https://kinoon.uz/">
+  <link rel="preconnect" href="{{ url_for('static', filename='') }}" crossorigin>
   {% if google_site_verification %}
   <meta name="google-site-verification" content="{{ google_site_verification }}">
   {% endif %}
@@ -64,7 +65,7 @@
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='kinoon-fast-4') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='kinoon-download-arrow-final-20261220') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}
@@ -853,12 +854,23 @@
                 </div>
                 <div class="detail-hero-actions">
                   <button class="detail-play" id="detailPlay" type="button">▶ <span>Tomosha qilish</span></button>
-                  <button class="detail-download-action" id="detailDownloadAction" type="button" hidden>↓ <span>Yuklab olish</span></button>
                   <div class="detail-actions">
-                    <button class="detail-like" aria-label="Sevimlilar">☆</button>
-                    <button class="detail-share" id="shareContent" aria-label="Kino havolasini ulashish">↗</button>
-                    <button class="detail-reaction good" id="detailGood" type="button" aria-label="Zor video">👍 <span>0</span></button>
-                    <button class="detail-reaction bad" id="detailBad" type="button" aria-label="Yomon video">👎 <span>0</span></button>
+                    <button class="detail-reaction good" id="detailGood" type="button" aria-label="Zo‘r video">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.7 21H4.5A1.5 1.5 0 0 1 3 19.5v-7A1.5 1.5 0 0 1 4.5 11H7.7m0 10V11l4.1-7.1c.7-1.2 2.5-.7 2.5.7V9h3.4c1.6 0 2.8 1.4 2.5 3l-1.1 6.2A3 3 0 0 1 16.2 21H7.7Z"/></svg>
+                      <span>0</span>
+                    </button>
+                    <button class="detail-reaction bad" id="detailBad" type="button" aria-label="Yomon video">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.7 3H4.5A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H7.7m0-10v10l4.1 7.1c.7 1.2 2.5.7 2.5-.7V15h3.4c1.6 0 2.8-1.4 2.5-3l-1.1-6.2A3 3 0 0 0 16.2 3H7.7Z"/></svg>
+                    </button>
+                    <button class="detail-share" id="shareContent" aria-label="Kino havolasini ulashish">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.5-4.5M8.2 13.2l7.5 4.5"/></svg>
+                    </button>
+                    <button class="detail-like" aria-label="Sevimlilar">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>
+                    </button>
+                    <button class="detail-download-action" id="detailDownloadAction" type="button" aria-label="Yuklab olish" hidden>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></svg>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -900,7 +912,7 @@
           <section class="detail-download-section" id="detailDownloadSection" hidden>
             <div>
               <h2>Yuklab olish</h2>
-              <p>Videoni bevosita yoki Telegram bot orqali yuklab oling.</p>
+              <p id="detailDownloadSubtitle">Videoni bevosita yoki Telegram bot orqali yuklab oling.</p>
             </div>
             <div class="detail-download-links" id="detailDownloadLinks"></div>
           </section>
@@ -929,6 +941,7 @@
   </div>
 
   <script defer src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script defer src="{{ url_for('static', filename='js/app.js', v='anime-fast-intro-15') }}"></script>
+  <!-- anime-episode-download-fixed-20261220 -->
+  <script defer src="{{ url_for('static', filename='js/app.js', v='anime-download-icon-fixed-20261220') }}"></script>
 </body>
 </html>

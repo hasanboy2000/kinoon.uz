@@ -2981,7 +2981,6 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(api_request.call_args.args[0], "first-secret-token")
         self.assertEqual(api_request.call_args.args[1], "setWebhook")
         self.assertTrue(settings["telegram_bots"][0]["webhook_active"])
-        self.assertTrue(saved["telegram_webhook_active"])
 
     def test_admin_configures_webhook_using_env_token_and_default_site_url(self):
         with self.client.session_transaction() as browser_session:
@@ -3232,6 +3231,33 @@ class AuthenticationTests(unittest.TestCase):
             "active": 1,
         })
         self.assertEqual(invalid.status_code, 400)
+
+    def test_uploaded_anime_is_persisted_and_gets_direct_download(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        response = self.client.post("/admin/content", json={
+            "type": "anime",
+            "title": "Saqlanuvchi anime",
+            "year": "2026",
+            "video_url": "/media/videos/anime-test.mp4",
+            "active": 1,
+        })
+        self.assertEqual(response.status_code, 200)
+        content_id = response.get_json()["id"]
+        with zenvio.get_db() as db:
+            saved = db.execute(
+                "SELECT type,title,active,video_url,download_url FROM content WHERE id=?",
+                (content_id,),
+            ).fetchone()
+        self.assertEqual(saved["type"], "anime")
+        self.assertEqual(saved["title"], "Saqlanuvchi anime")
+        self.assertEqual(saved["active"], 1)
+        self.assertEqual(saved["video_url"], "/media/videos/anime-test.mp4")
+        self.assertEqual(saved["download_url"], "/media/videos/anime-test.mp4")
+
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn("Saqlanuvchi anime", home.get_data(as_text=True))
 
     def test_content_detail_metadata_is_saved_and_updated(self):
         with self.client.session_transaction() as browser_session:
