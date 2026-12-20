@@ -246,7 +246,10 @@ def handle_upload_too_large(error):
 
 @app.after_request
 def prevent_dynamic_page_caching(response):
-    if request.path == "/" or request.path.startswith(("/admin", "/api/")):
+    if request.path.startswith("/admin"):
+        response.headers["Cache-Control"] = "private, max-age=5, must-revalidate, stale-while-revalidate=30"
+        response.headers["Pragma"] = "no-cache"
+    elif request.path == "/" or request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"

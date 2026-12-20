@@ -731,39 +731,46 @@ function openContent(row, type, language) {
   )
   contentForm.elements.id.value = row?.id || ''
   contentForm.elements.type.value = row?.type || type || 'movie'
-  contentForm.elements.language.value = row?.language || language || ''
+  if (contentForm.elements.language) {
+    contentForm.elements.language.value = row?.language || language || ''
+  }
   if (row) {
-    contentForm.elements.title.value = row.title
-    contentForm.elements.year.value = row.year
-    contentForm.elements.min_age.value = row.minAge || '0'
-    contentForm.elements.genre.value = row.genre
-    contentForm.elements.summary.value = row.summary || ''
-    contentForm.elements.poster.value = row.poster
-    contentForm.elements.video_url.value = row.video
-    contentForm.elements.quality.value = row.quality
-    contentForm.elements.sort_order.value = row.sort
-    contentForm.elements.active.value = row.active
-    contentForm.elements.original_title.value = row.originalTitle || ''
-    contentForm.elements.russian_title.value = row.russianTitle || ''
-    contentForm.elements.country.value = row.country || ''
-    contentForm.elements.release_date.value = row.releaseDate || ''
-    contentForm.elements.world_premiere.value = row.worldPremiere || ''
-    contentForm.elements.duration.value = row.duration || ''
-    contentForm.elements.kp_rating.value = row.kpRating || ''
-    contentForm.elements.imdb_rating.value = row.imdbRating || ''
-    contentForm.elements.kinochilar_rating.value = row.kinochilarRating || ''
-    contentForm.elements.director.value = row.director || ''
-    contentForm.elements.writer.value = row.writer || ''
-    contentForm.elements.producer.value = row.producer || ''
-    contentForm.elements.operator.value = row.operator || ''
-    contentForm.elements.editor.value = row.editor || ''
-    contentForm.elements.cast.value = row.cast || ''
-    contentForm.elements.screenshots.value = row.screenshots || ''
-    contentForm.elements.backdrop.value = row.backdrop || ''
-    contentForm.elements.download_url.value = row.downloadUrl || ''
-    contentForm.elements.telegram_download_url.value = row.telegramDownloadUrl || ''
-    contentForm.elements.google_play_url.value = row.googlePlayUrl || ''
-    contentForm.elements.app_store_url.value = row.appStoreUrl || ''
+    const optionalValues = {
+      title: row.title,
+      year: row.year,
+      min_age: row.minAge || '0',
+      genre: row.genre,
+      summary: row.summary || '',
+      poster: row.poster,
+      video_url: row.video,
+      quality: row.quality,
+      sort_order: row.sort,
+      active: row.active,
+      original_title: row.originalTitle || '',
+      russian_title: row.russianTitle || '',
+      country: row.country || '',
+      release_date: row.releaseDate || '',
+      world_premiere: row.worldPremiere || '',
+      duration: row.duration || '',
+      kp_rating: row.kpRating || '',
+      imdb_rating: row.imdbRating || '',
+      kinochilar_rating: row.kinochilarRating || '',
+      director: row.director || '',
+      writer: row.writer || '',
+      producer: row.producer || '',
+      operator: row.operator || '',
+      editor: row.editor || '',
+      cast: row.cast || '',
+      screenshots: row.screenshots || '',
+      backdrop: row.backdrop || '',
+      download_url: row.downloadUrl || '',
+      telegram_download_url: row.telegramDownloadUrl || '',
+      google_play_url: row.googlePlayUrl || '',
+      app_store_url: row.appStoreUrl || ''
+    }
+    Object.entries(optionalValues).forEach(([name, value]) => {
+      if (contentForm.elements[name]) contentForm.elements[name].value = value
+    })
   }
   syncContentScreenshotCount()
   updateUploadStatus(
@@ -773,12 +780,30 @@ function openContent(row, type, language) {
     'idle'
   )
   contentModal.hidden = false
+  contentModal.style.display = 'grid'
+  document.body.style.overflow = 'hidden'
+  window.setTimeout(() => contentForm.querySelector('#contentTitle')?.focus(), 0)
 }
 
 document.querySelectorAll('.open-content').forEach(button => {
   button.addEventListener('click', () => openContent(null, button.dataset.type, button.dataset.language))
 })
-document.getElementById('closeContentModal')?.addEventListener('click', () => contentModal.hidden = true)
+function closeContentModal() {
+  if (!contentModal) return
+  contentModal.hidden = true
+  contentModal.style.display = ''
+  document.body.style.overflow = ''
+}
+
+document.getElementById('closeContentModal')?.addEventListener('click', closeContentModal)
+contentModal?.addEventListener('click', event => {
+  if (event.target === contentModal) closeContentModal()
+})
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && contentModal && !contentModal.hidden) {
+    closeContentModal()
+  }
+})
 
 contentForm?.addEventListener('submit', async event => {
   event.preventDefault()
@@ -966,7 +991,7 @@ contentForm?.addEventListener('submit', async event => {
       )
       contentForm.elements.title.focus()
     } else {
-      contentModal.hidden = true
+      closeContentModal()
     }
     button.disabled = false
   } catch (error) {
