@@ -50,6 +50,15 @@ refreshAdminSession()
 setInterval(refreshAdminSession, adminSessionRefreshIntervalMs)
 
 let adminCatalogRevision = null
+let adminCatalogReloadTimer = null
+
+function scheduleAdminCatalogReload(delayMs = 700) {
+  if (adminCatalogReloadTimer) window.clearTimeout(adminCatalogReloadTimer)
+  adminCatalogReloadTimer = window.setTimeout(() => {
+    adminCatalogReloadTimer = null
+    window.location.reload()
+  }, delayMs)
+}
 
 async function checkAdminCatalogConnection() {
   try {
@@ -83,7 +92,11 @@ if (typeof EventSource === 'function') {
   adminCatalogEvents.addEventListener('catalog-changed', event => {
     try {
       const data = JSON.parse(event.data)
-      adminCatalogRevision = Number(data.revision)
+      const nextRevision = Number(data.revision)
+      if (adminCatalogRevision !== null && nextRevision !== adminCatalogRevision) {
+        scheduleAdminCatalogReload()
+      }
+      adminCatalogRevision = nextRevision
       document.body.dataset.serverConnected = 'true'
     } catch (_) {}
   })
@@ -1818,6 +1831,7 @@ async function saveEpisodeBatch(files) {
       'success'
     )
     prepareNextEpisodeUpload(entries[entries.length - 1].episodeNumber + 1)
+    scheduleAdminCatalogReload(800)
     button.disabled = false
   } catch (error) {
     const reason = error.message || 'Yuklash yoki saqlashda xatolik.'
@@ -2013,6 +2027,7 @@ episodeForm?.addEventListener('submit', async event => {
     } else {
       prepareNextEpisodeUpload(nextEpisodeNumber)
     }
+    scheduleAdminCatalogReload(800)
     button.disabled = false
   } catch (error) {
     const saveError = error.message || 'Qism saqlanmadi.'

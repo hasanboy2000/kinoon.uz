@@ -5662,3 +5662,45 @@ document.getElementById('detailCommentForm')?.addEventListener('submit', async e
     alert(data.error)
   }
 })
+
+let publicCatalogRevision = null
+let publicCatalogReloadTimer = null
+
+async function initializePublicCatalogRevision() {
+  try {
+    const response = await fetchWithTimeout('/api/catalog-version', {cache: 'no-store'}, 10_000)
+    if (!response.ok) return
+    const data = await response.json()
+    publicCatalogRevision = Number(data.revision)
+  } catch (error) {
+    console.error('Katalog versiyasini yuklab bo‘lmadi.', error)
+  }
+}
+
+function schedulePublicCatalogReload(delayMs = 700) {
+  if (publicCatalogReloadTimer) window.clearTimeout(publicCatalogReloadTimer)
+  publicCatalogReloadTimer = window.setTimeout(() => {
+    publicCatalogReloadTimer = null
+    window.location.reload()
+  }, delayMs)
+}
+
+initializePublicCatalogRevision()
+
+if (typeof EventSource === 'function') {
+  const publicCatalogEvents = new EventSource('/api/catalog-events')
+  publicCatalogEvents.addEventListener('catalog-changed', event => {
+    try {
+      const data = JSON.parse(event.data)
+      const nextRevision = Number(data.revision)
+      if (publicCatalogRevision !== null && nextRevision !== publicCatalogRevision) {
+        publicCatalogRevision = nextRevision
+        schedulePublicCatalogReload()
+      } else if (publicCatalogRevision === null) {
+        publicCatalogRevision = nextRevision
+      }
+    } catch (error) {
+      console.error('Katalog yangilanishini qabul qilib bo‘lmadi.', error)
+    }
+  })
+}
