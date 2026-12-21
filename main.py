@@ -2195,44 +2195,73 @@ def _cached_home(revision, authenticated, auth_error, database_file):
                     "episode_number": row["episode_number"] or 1,
                     "has_video": bool(episode_video_url),
                 })
-        view_counts = {
-            row["content_id"]: dict(row)
-            for row in db.execute("""
+        content_metrics = db.execute("""
+            WITH view_counts AS (
                 SELECT v.content_id, COUNT(*) AS total,
                        SUM(CASE WHEN v.viewed_at>=? THEN 1 ELSE 0 END) AS today,
                        SUM(CASE WHEN v.viewed_at>=? THEN 1 ELSE 0 END) AS week,
                        SUM(CASE WHEN v.viewed_at>=? THEN 1 ELSE 0 END) AS month
                 FROM views v
-                JOIN content c ON c.id=v.content_id
-                WHERE c.active=1 AND c.type IN ('movie','serial','anime')
+                JOIN content viewed_content ON viewed_content.id=v.content_id
+                WHERE viewed_content.active=1
+                  AND viewed_content.type IN ('movie','serial','anime')
                 GROUP BY v.content_id
-            """, (today_start, week_start, month_start)).fetchall()
-        }
-        rating_counts = {
-            row["content_id"]: dict(row)
-            for row in db.execute("""
+            ),
+            rating_counts AS (
                 SELECT content_id, COUNT(*) AS rating_count, AVG(rating) AS rating_average
-                FROM content_ratings
-                GROUP BY content_id
-            """).fetchall()
-        }
-        comment_counts = {
-            row["content_id"]: row["total"]
-            for row in db.execute("""
+                FROM content_ratings GROUP BY content_id
+            ),
+            comment_counts AS (
                 SELECT content_id, COUNT(*) AS total
                 FROM comments
                 WHERE content_id IS NOT NULL AND content_id!=''
                 GROUP BY content_id
-            """).fetchall()
-        }
-        good_likes_counts = {
-            row["video_id"]: row["total"]
-            for row in db.execute("""
-                SELECT video_id,COUNT(*) AS total
+            ),
+            good_likes_counts AS (
+                SELECT video_id, COUNT(*) AS total
                 FROM video_reactions
                 WHERE reaction='good'
                 GROUP BY video_id
-            """).fetchall()
+            )
+            SELECT c.id AS content_id,
+                   COALESCE(v.total,0) AS views_total,
+                   COALESCE(v.today,0) AS views_today,
+                   COALESCE(v.week,0) AS views_week,
+                   COALESCE(v.month,0) AS views_month,
+                   COALESCE(r.rating_count,0) AS rating_count,
+                   r.rating_average AS rating_average,
+                   COALESCE(cm.total,0) AS comments_total,
+                   COALESCE(l.total,0) AS good_likes_total
+            FROM content c
+            LEFT JOIN view_counts v ON v.content_id=c.id
+            LEFT JOIN rating_counts r ON r.content_id=c.id
+            LEFT JOIN comment_counts cm ON cm.content_id=c.id
+            LEFT JOIN good_likes_counts l ON l.video_id=c.id
+            WHERE c.active=1 AND c.type IN ('movie','serial','anime')
+        """, (today_start, week_start, month_start)).fetchall()
+        view_counts = {
+            row["content_id"]: {
+                "total": row["views_total"],
+                "today": row["views_today"],
+                "week": row["views_week"],
+                "month": row["views_month"],
+            }
+            for row in content_metrics
+        }
+        rating_counts = {
+            row["content_id"]: {
+                "rating_count": row["rating_count"],
+                "rating_average": row["rating_average"],
+            }
+            for row in content_metrics
+        }
+        comment_counts = {
+            row["content_id"]: row["comments_total"]
+            for row in content_metrics
+        }
+        good_likes_counts = {
+            row["content_id"]: row["good_likes_total"]
+            for row in content_metrics
         }
         serials = [dict(row) for row in db.execute(
             "SELECT * FROM content WHERE type='serial' AND active=1 ORDER BY sort_order,title"
@@ -2382,13 +2411,15 @@ def _cached_admin(revision, database_file):
         contact_rows = [dict(row) for row in db.execute(
             "SELECT * FROM contact_requests ORDER BY created_at DESC"
         ).fetchall()]
-        stats = {
-            "movies": db.execute("SELECT COUNT(*) FROM content WHERE type='movie' AND active=1").fetchone()[0],
-            "serials": db.execute("SELECT COUNT(*) FROM content WHERE type='serial' AND active=1").fetchone()[0],
-            "anime": db.execute("SELECT COUNT(*) FROM content WHERE type='anime' AND active=1").fetchone()[0],
-            "views": db.execute("SELECT COUNT(*) FROM views").fetchone()[0],
-            "comments": db.execute("SELECT COUNT(*) FROM comments").fetchone()[0],
-        }
+        stats = dict(db.execute(
+            """SELECT
+                   COUNT(CASE WHEN type='movie' AND active=1 THEN 1 END) AS movies,
+                   COUNT(CASE WHEN type='serial' AND active=1 THEN 1 END) AS serials,
+                   COUNT(CASE WHEN type='anime' AND active=1 THEN 1 END) AS anime,
+                   (SELECT COUNT(*) FROM views) AS views,
+                   (SELECT COUNT(*) FROM comments) AS comments
+               FROM content"""
+        ).fetchone())
         top_views = [dict(row) for row in db.execute(
             """SELECT COALESCE(c.title,'Nomalum') AS name, COUNT(*) AS total
                FROM views v LEFT JOIN content c ON c.id=v.content_id
@@ -2410,18 +2441,36 @@ def _cached_admin(revision, database_file):
             ((datetime.utcnow() - timedelta(days=6)).isoformat(),),
         ).fetchall()]
 
-        catalog_language_stats = []
-        for code, label in MOVIE_LANGUAGE_LABELS.items():
-            counts = {}
-            for content_type in ("movie", "serial", "anime"):
-                count = db.execute(
-                    """SELECT COUNT(*) FROM content
-                       WHERE type=? AND active=1
-                       AND (language=? OR genre LIKE ?)""",
-                    (content_type, code, f"%{label}%"),
-                ).fetchone()[0]
-                counts[content_type] = count
-            catalog_language_stats.append({"code": code, "label": label, **counts})
+        language_labels = list(MOVIE_LANGUAGE_LABELS.items())
+        language_values = ",".join("(?,?)" for _ in language_labels)
+        language_counts = {
+            row["code"]: dict(row)
+            for row in db.execute(
+                f"""WITH language_labels(code,label) AS (VALUES {language_values})
+                    SELECT labels.code,
+                           COUNT(CASE WHEN c.type='movie' THEN 1 END) AS movie,
+                           COUNT(CASE WHEN c.type='serial' THEN 1 END) AS serial,
+                           COUNT(CASE WHEN c.type='anime' THEN 1 END) AS anime
+                    FROM language_labels labels
+                    LEFT JOIN content c
+                      ON c.active=1
+                     AND c.type IN ('movie','serial','anime')
+                     AND (c.language=labels.code
+                          OR c.genre LIKE '%' || labels.label || '%')
+                    GROUP BY labels.code""",
+                tuple(value for pair in language_labels for value in pair),
+            ).fetchall()
+        }
+        catalog_language_stats = [
+            {
+                "code": code,
+                "label": label,
+                "movie": language_counts.get(code, {}).get("movie", 0),
+                "serial": language_counts.get(code, {}).get("serial", 0),
+                "anime": language_counts.get(code, {}).get("anime", 0),
+            }
+            for code, label in language_labels
+        ]
 
         analytics = {
             "daily_views": daily_views,
@@ -5033,6 +5082,14 @@ def admin_episode_save():
             "error": "Tanlangan serial yoki anime bazada topilmadi. Ro‘yxatni yangilab qayta tanlang.",
         }), 404
     parent_type = str(parent["type"] if hasattr(parent, "keys") else "").strip()
+    if (
+        content_title
+        and normalize_episode_parent_title(parent["title"]) != normalize_episode_parent_title(content_title)
+    ):
+        return jsonify({
+            "ok": False,
+            "error": "Tanlangan kontent yangilangan. Ro‘yxatdan to‘g‘ri kontentni qayta tanlang.",
+        }), 409
     if content_type and parent_type not in {"", content_type}:
         return jsonify({
             "ok": False,

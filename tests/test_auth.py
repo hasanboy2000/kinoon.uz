@@ -1426,6 +1426,36 @@ class AuthenticationTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(count, 0)
 
+    def test_admin_rejects_episode_when_selected_id_and_title_do_not_match(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        with zenvio.get_db() as db:
+            db.executemany(
+                "INSERT INTO content (id,type,title) VALUES (?,?,?)",
+                [
+                    ("solo-leveling", "anime", "Solo Leveling"),
+                    ("other-anime", "anime", "Boshqa anime"),
+                ],
+            )
+
+        response = self.client.post("/admin/episode", json={
+            "content_id": "other-anime",
+            "content_type": "anime",
+            "content_title": "Solo Leveling",
+            "title": "1-qism",
+            "season": 1,
+            "episode_number": 1,
+        })
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Tanlangan kontent yangilangan", response.get_json()["error"])
+        with zenvio.get_db() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM episodes WHERE content_id IN (?,?)",
+                ("solo-leveling", "other-anime"),
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
     def test_admin_episode_save_recovers_stale_id_by_unique_title_and_type(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

@@ -1351,6 +1351,7 @@ deleteConfirmSubmit?.addEventListener('click', async () => {
 const episodeModal = document.getElementById('episodeModal')
 const episodeForm = document.getElementById('episodeForm')
 const episodeContentSelect = episodeForm.elements.content_id
+let episodeContentSelectionRequest = 0
 
 function prepareNextEpisodeUpload(nextEpisodeNumber) {
   episodeForm.elements.id.value = ''
@@ -1479,6 +1480,7 @@ async function refreshEpisodeContentSelection() {
 
 document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
   button.addEventListener('click', async () => {
+    const selectionRequest = ++episodeContentSelectionRequest
     episodeForm.reset()
     episodeForm.dataset.contentId = ''
     episodeForm.dataset.contentType = ''
@@ -1494,6 +1496,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     const status = document.getElementById('episodeSaveStatus')
     const progress = document.getElementById('episodeUploadProgress')
     const saveButton = episodeForm.querySelector('button[type="submit"]')
+    episodeContentSelect.disabled = true
     const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
     document.getElementById('episodeModalTitle').textContent = `${typeLabels[type] || 'Video'} qismi qo‘shish`
     document.getElementById('episodeContentSelectLabel').textContent =
@@ -1522,6 +1525,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     let contentSelectionAvailable = false
     try {
       const contents = await fetchEpisodeContentOptions()
+      if (selectionRequest !== episodeContentSelectionRequest) return
       const selectedOption = replaceEpisodeContentOptions(contents, type, String(selectedContentId || ''))
       if (selectedOption) {
         contentSelectionAvailable = true
@@ -1540,6 +1544,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
         )
       }
     } catch (error) {
+      if (selectionRequest !== episodeContentSelectionRequest) return
       updateUploadStatus(
         status,
         progress,
@@ -1547,7 +1552,10 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
         'error'
       )
     } finally {
-      saveButton.disabled = !contentSelectionAvailable
+      if (selectionRequest === episodeContentSelectionRequest) {
+        episodeContentSelect.disabled = false
+        saveButton.disabled = !contentSelectionAvailable
+      }
     }
   })
 })
@@ -1719,6 +1727,8 @@ async function saveEpisodeBatch(files) {
     return
   }
 
+  const selectionWasDisabled = episodeContentSelect.disabled
+  episodeContentSelect.disabled = true
   button.disabled = true
   let entries = []
   let completed = 0
@@ -1833,6 +1843,7 @@ async function saveEpisodeBatch(files) {
     prepareNextEpisodeUpload(entries[entries.length - 1].episodeNumber + 1)
     scheduleAdminCatalogReload(800)
     button.disabled = false
+    episodeContentSelect.disabled = selectionWasDisabled
   } catch (error) {
     const reason = error.message || 'Yuklash yoki saqlashda xatolik.'
     const partialMessage = completed
@@ -1840,6 +1851,7 @@ async function saveEpisodeBatch(files) {
       : ''
     updateUploadStatus(status, progress, `Xatolik: ${partialMessage}${reason}`, 'error')
     button.disabled = false
+    episodeContentSelect.disabled = selectionWasDisabled
   }
 }
 
@@ -1864,6 +1876,8 @@ episodeForm?.addEventListener('submit', async event => {
   data.set('episode_number', Number(data.get('episode_number')))
   data.set('sort_order', Number(data.get('sort_order')))
   const button = episodeForm.querySelector('button[type="submit"]')
+  const selectionWasDisabled = episodeContentSelect.disabled
+  episodeContentSelect.disabled = true
   button.disabled = true
   updateUploadStatus(
     status,
@@ -2029,6 +2043,7 @@ episodeForm?.addEventListener('submit', async event => {
     }
     scheduleAdminCatalogReload(800)
     button.disabled = false
+    episodeContentSelect.disabled = selectionWasDisabled
   } catch (error) {
     const saveError = error.message || 'Qism saqlanmadi.'
     updateUploadStatus(
@@ -2040,5 +2055,6 @@ episodeForm?.addEventListener('submit', async event => {
       'error'
     )
     button.disabled = false
+    episodeContentSelect.disabled = selectionWasDisabled
   }
 })
