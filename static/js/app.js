@@ -5666,6 +5666,7 @@ document.getElementById('detailCommentForm')?.addEventListener('submit', async e
 let publicCatalogRevision = null
 let publicCatalogReloadTimer = null
 let lastPublicCatalogReloadAt = 0
+let publicReloadingRevision = null
 
 async function initializePublicCatalogRevision() {
   try {
@@ -5686,7 +5687,7 @@ async function checkPublicCatalogRevision() {
     const nextRevision = Number(data.revision)
     if (publicCatalogRevision !== null && nextRevision !== publicCatalogRevision) {
       publicCatalogRevision = nextRevision
-      schedulePublicCatalogReload(300)
+      schedulePublicCatalogReload(300, nextRevision)
     } else if (publicCatalogRevision === null) {
       publicCatalogRevision = nextRevision
     }
@@ -5695,12 +5696,17 @@ async function checkPublicCatalogRevision() {
   }
 }
 
-function schedulePublicCatalogReload(delayMs = 700) {
+function schedulePublicCatalogReload(delayMs = 700, revision = null) {
   if (publicCatalogReloadTimer) window.clearTimeout(publicCatalogReloadTimer)
+  const nextRevision = Number(revision)
+  if (Number.isInteger(nextRevision)) {
+    if (publicReloadingRevision === nextRevision) return
+    publicReloadingRevision = nextRevision
+  }
   publicCatalogReloadTimer = window.setTimeout(() => {
     publicCatalogReloadTimer = null
     const now = Date.now()
-    if (now - lastPublicCatalogReloadAt < 2500) return
+    if (now - lastPublicCatalogReloadAt < 1000) return
     lastPublicCatalogReloadAt = now
     if (document.hidden) {
       window.addEventListener('visibilitychange', () => {
@@ -5723,7 +5729,7 @@ if (typeof EventSource === 'function') {
       const nextRevision = Number(data.revision)
       if (publicCatalogRevision !== null && nextRevision !== publicCatalogRevision) {
         publicCatalogRevision = nextRevision
-        schedulePublicCatalogReload()
+        schedulePublicCatalogReload(300, nextRevision)
       } else if (publicCatalogRevision === null) {
         publicCatalogRevision = nextRevision
       }

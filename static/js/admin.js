@@ -52,14 +52,20 @@ setInterval(refreshAdminSession, adminSessionRefreshIntervalMs)
 let adminCatalogRevision = null
 let adminCatalogReloadTimer = null
 let lastAdminCatalogReloadAt = 0
+let adminReloadingRevision = null
 
-function scheduleAdminCatalogReload(delayMs = 700) {
+function scheduleAdminCatalogReload(delayMs = 700, revision = null) {
   if (adminCatalogReloadTimer) window.clearTimeout(adminCatalogReloadTimer)
+  const nextRevision = Number(revision)
+  if (Number.isInteger(nextRevision)) {
+    if (adminReloadingRevision === nextRevision) return
+    adminReloadingRevision = nextRevision
+  }
   adminCatalogReloadTimer = window.setTimeout(() => {
     adminCatalogReloadTimer = null
     const now = Date.now()
     if (!episodeModal?.hidden || document.querySelector('.content-modal-backdrop:not([hidden])')) return
-    if (now - lastAdminCatalogReloadAt < 2500) return
+    if (now - lastAdminCatalogReloadAt < 1000) return
     lastAdminCatalogReloadAt = now
     window.location.reload()
   }, delayMs)
@@ -99,7 +105,7 @@ if (typeof EventSource === 'function') {
       const data = JSON.parse(event.data)
       const nextRevision = Number(data.revision)
       if (adminCatalogRevision !== null && nextRevision !== adminCatalogRevision) {
-        scheduleAdminCatalogReload()
+        scheduleAdminCatalogReload(300, nextRevision)
       }
       adminCatalogRevision = nextRevision
       document.body.dataset.serverConnected = 'true'
@@ -1449,6 +1455,16 @@ function replaceEpisodeContentOptions(contents, type, selectedId) {
   return selectedOption || null
 }
 
+function setEpisodeContentSelectionVisible(visible) {
+  const selection = document.getElementById('episodeContentSelection')
+  if (selection) selection.hidden = !visible
+  episodeContentSelect.required = visible
+  episodeContentSelect.disabled = !visible
+  if (!visible) {
+    episodeContentSelect.value = episodeForm.dataset.contentId || ''
+  }
+}
+
 function upsertEpisodeContentOption(item) {
   if (!item?.id || !item?.type) return
   const id = String(item.id)
@@ -1522,20 +1538,10 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
 
     const selectedFilter = button.closest('.panel-title')?.querySelector('.episode-content-filter')?.value || ''
     let selectedContentId = button.dataset.contentId || selectedFilter
-    let latest = null
-    const lastCreatedContent = sessionStorage.getItem(lastCreatedContentKey)
-    if (lastCreatedContent) {
-      try {
-        latest = JSON.parse(lastCreatedContent)
-        if (latest.type === type) {
-          if (!selectedContentId) selectedContentId = latest.id
-        }
-      } catch (error) {
-        sessionStorage.removeItem(lastCreatedContentKey)
-        console.error('Yaqinda qo‘shilgan kontent tanlovini o‘qib bo‘lmadi.', error)
-      }
-    }
-
+    const contentSelection = document.getElementById('episodeContentSelection')
+    if (contentSelection) contentSelection.hidden = false
+    episodeContentSelect.disabled = true
+    episodeContentSelect.required = true
     episodeModal.hidden = false
     saveButton.disabled = true
     updateUploadStatus(status, progress, 'Kontent ro‘yxati yangilanmoqda...', 'loading')
@@ -1546,9 +1552,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
       const selectedOption = replaceEpisodeContentOptions(contents, type, String(selectedContentId || ''))
       if (selectedOption) {
         contentSelectionAvailable = true
-        if (String(latest?.id || '') === selectedOption.value) {
-          sessionStorage.removeItem(lastCreatedContentKey)
-        }
+        setEpisodeContentSelectionVisible(!selectedContentId)
         updateUploadStatus(status, progress, '', 'idle')
       } else {
         updateUploadStatus(
@@ -1587,6 +1591,8 @@ document.querySelectorAll('.episode-edit').forEach(button => {
     episodeForm.dataset.contentId = row.dataset.contentId || ''
     episodeForm.dataset.contentType = row.dataset.contentType || ''
     episodeForm.dataset.expectedContentType = row.dataset.contentType || ''
+    episodeContentSelect.value = row.dataset.contentId || ''
+    setEpisodeContentSelectionVisible(false)
     episodeForm.elements.title.value = row.dataset.title
     episodeForm.elements.season.value = row.dataset.season || 1
     episodeForm.elements.episode_number.value = row.dataset.episodeNumber || 1
@@ -1648,6 +1654,7 @@ function addSavedEpisodeRow(episode) {
       episodeForm.dataset.contentTitle =
         [...episodeContentSelect.options].find(option => option.value === episode.contentId)?.textContent?.trim() || ''
       episodeForm.dataset.expectedContentType = episode.contentType
+      setEpisodeContentSelectionVisible(false)
       episodeForm.querySelector('button[type="submit"]').disabled = false
       document.getElementById('episodeModalTitle').textContent =
         `${episode.contentType === 'anime' ? 'Anime' : episode.contentType === 'serial' ? 'Serial' : 'Kino'} qismi qo‘shish`

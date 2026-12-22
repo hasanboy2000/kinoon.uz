@@ -150,6 +150,10 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 .payment-approval-help{margin:8px 12px;color:#969daa;font-size:11px}
 .payments-table{min-width:1000px}
 
+#episodeContentSelection[hidden]{
+  display:none!important
+}
+
 @media(max-width:900px){
   .episode-panel .panel-title{
     align-items:stretch
