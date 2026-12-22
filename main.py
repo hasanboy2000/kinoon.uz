@@ -260,7 +260,7 @@ def prevent_dynamic_page_caching(response):
         response.headers["Expires"] = "0"
     elif request.path == "/":
         response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
-        response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
+        response.headers["Cloudflare-CDN-Cache-Control"] = "private, no-store"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     elif request.path.startswith("/api/"):
@@ -357,6 +357,25 @@ def bump_catalog_revision(settings=None):
 @app.get("/api/catalog-version")
 def catalog_version():
     response = jsonify({"ok": True, "revision": get_catalog_revision()})
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return response
+
+
+@app.get("/api/catalog-status")
+def catalog_status():
+    with get_db() as db:
+        content_count = db.execute(
+            "SELECT COUNT(*) AS count FROM content WHERE active=1"
+        ).fetchone()["count"]
+        episode_count = db.execute(
+            "SELECT COUNT(*) AS count FROM episodes"
+        ).fetchone()["count"]
+    response = jsonify({
+        "ok": True,
+        "revision": get_catalog_revision(),
+        "content_count": content_count,
+        "episode_count": episode_count,
+    })
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return response
 

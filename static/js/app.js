@@ -5664,16 +5664,18 @@ document.getElementById('detailCommentForm')?.addEventListener('submit', async e
 })
 
 let publicCatalogRevision = null
+let publicCatalogStatus = null
 let publicCatalogReloadTimer = null
 let lastPublicCatalogReloadAt = 0
 let publicReloadingRevision = null
 
 async function initializePublicCatalogRevision() {
   try {
-    const response = await fetchWithTimeout('/api/catalog-version', {cache: 'no-store'}, 10_000)
+    const response = await fetchWithTimeout('/api/catalog-status', {cache: 'no-store'}, 10_000)
     if (!response.ok) return
     const data = await response.json()
     publicCatalogRevision = Number(data.revision)
+    publicCatalogStatus = `${data.revision}:${data.content_count}:${data.episode_count}`
   } catch (error) {
     console.error('Katalog versiyasini yuklab bo‘lmadi.', error)
   }
@@ -5681,15 +5683,18 @@ async function initializePublicCatalogRevision() {
 
 async function checkPublicCatalogRevision() {
   try {
-    const response = await fetchWithTimeout('/api/catalog-version', {cache: 'no-store'}, 10_000)
+    const response = await fetchWithTimeout('/api/catalog-status', {cache: 'no-store'}, 10_000)
     if (!response.ok) return
     const data = await response.json()
     const nextRevision = Number(data.revision)
-    if (publicCatalogRevision !== null && nextRevision !== publicCatalogRevision) {
+    const nextStatus = `${data.revision}:${data.content_count}:${data.episode_count}`
+    if (publicCatalogRevision !== null && nextStatus !== publicCatalogStatus) {
       publicCatalogRevision = nextRevision
-      schedulePublicCatalogReload(300, nextRevision)
+      publicCatalogStatus = nextStatus
+      schedulePublicCatalogReload(300, nextStatus)
     } else if (publicCatalogRevision === null) {
       publicCatalogRevision = nextRevision
+      publicCatalogStatus = nextStatus
     }
   } catch (error) {
     console.error('Katalog versiyasini tekshirib bo‘lmadi.', error)
@@ -5698,16 +5703,22 @@ async function checkPublicCatalogRevision() {
 
 function schedulePublicCatalogReload(delayMs = 700, revision = null) {
   if (publicCatalogReloadTimer) window.clearTimeout(publicCatalogReloadTimer)
-  const nextRevision = Number(revision)
-  if (Number.isInteger(nextRevision)) {
-    if (publicReloadingRevision === nextRevision) return
-    publicReloadingRevision = nextRevision
+  const targetStatus = String(revision || '')
+  if (targetStatus) {
+    if (publicReloadingRevision === targetStatus) return
+    publicReloadingRevision = targetStatus
   }
   publicCatalogReloadTimer = window.setTimeout(() => {
     publicCatalogReloadTimer = null
     const now = Date.now()
     if (now - lastPublicCatalogReloadAt < 1000) return
     lastPublicCatalogReloadAt = now
+    if (targetStatus) {
+      try {
+        sessionStorage.setItem('kinoon-pending-catalog-status', targetStatus)
+        sessionStorage.setItem('kinoon-catalog-retry-count', '0')
+      } catch (_) {}
+    }
     if (document.hidden) {
       window.addEventListener('visibilitychange', () => {
         if (!document.hidden) window.location.reload()
@@ -5718,7 +5729,42 @@ function schedulePublicCatalogReload(delayMs = 700, revision = null) {
   }, delayMs)
 }
 
+async function verifyPublicCatalogReload() {
+  let targetStatus = ''
+  let retryCount = 0
+  try {
+    targetStatus = sessionStorage.getItem('kinoon-pending-catalog-status') || ''
+    retryCount = Number(sessionStorage.getItem('kinoon-catalog-retry-count') || 0)
+  } catch (_) {}
+  if (!targetStatus) return
+
+  try {
+    const response = await fetchWithTimeout('/api/catalog-status', {cache: 'no-store'}, 10_000)
+    if (!response.ok) throw new Error('catalog status unavailable')
+    const data = await response.json()
+    const currentStatus = `${data.revision}:${data.content_count}:${data.episode_count}`
+    if (currentStatus === targetStatus) {
+      sessionStorage.removeItem('kinoon-pending-catalog-status')
+      sessionStorage.removeItem('kinoon-catalog-retry-count')
+      return
+    }
+    if (retryCount < 12) {
+      sessionStorage.setItem('kinoon-catalog-retry-count', String(retryCount + 1))
+      window.setTimeout(() => window.location.reload(), 750)
+    } else {
+      sessionStorage.removeItem('kinoon-pending-catalog-status')
+      sessionStorage.removeItem('kinoon-catalog-retry-count')
+    }
+  } catch (_) {
+    if (retryCount < 12) {
+      sessionStorage.setItem('kinoon-catalog-retry-count', String(retryCount + 1))
+      window.setTimeout(() => window.location.reload(), 750)
+    }
+  }
+}
+
 initializePublicCatalogRevision()
+verifyPublicCatalogReload()
 setInterval(checkPublicCatalogRevision, 3_000)
 
 if (typeof EventSource === 'function') {

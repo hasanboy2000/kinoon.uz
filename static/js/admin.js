@@ -50,6 +50,7 @@ refreshAdminSession()
 setInterval(refreshAdminSession, adminSessionRefreshIntervalMs)
 
 let adminCatalogRevision = null
+let adminCatalogStatus = null
 let adminCatalogReloadTimer = null
 let lastAdminCatalogReloadAt = 0
 let adminReloadingRevision = null
@@ -67,13 +68,19 @@ function scheduleAdminCatalogReload(delayMs = 700, revision = null) {
     if (!episodeModal?.hidden || document.querySelector('.content-modal-backdrop:not([hidden])')) return
     if (now - lastAdminCatalogReloadAt < 1000) return
     lastAdminCatalogReloadAt = now
+    if (revision) {
+      try {
+        sessionStorage.setItem('kinoon-pending-admin-revision', String(revision))
+        sessionStorage.setItem('kinoon-admin-retry-count', '0')
+      } catch (_) {}
+    }
     window.location.reload()
   }, delayMs)
 }
 
 async function checkAdminCatalogConnection() {
   try {
-    const response = await fetch('/api/catalog-version', {
+    const response = await fetch('/api/catalog-status', {
       cache: 'no-store',
       credentials: 'same-origin'
     })
@@ -81,15 +88,45 @@ async function checkAdminCatalogConnection() {
     const data = await response.json()
     const revision = Number(data.revision)
     if (!Number.isInteger(revision)) return
+    const nextStatus = `${revision}:${data.content_count}:${data.episode_count}`
     if (adminCatalogRevision === null) {
       adminCatalogRevision = revision
-    } else if (revision !== adminCatalogRevision) {
+      adminCatalogStatus = nextStatus
+    } else if (nextStatus !== adminCatalogStatus) {
       adminCatalogRevision = revision
+      adminCatalogStatus = nextStatus
       document.body.dataset.serverConnected = 'true'
     }
   } catch (_) {
     document.body.dataset.serverConnected = 'false'
   }
+}
+
+async function verifyAdminCatalogReload() {
+  let targetRevision = ''
+  let retryCount = 0
+  try {
+    targetRevision = sessionStorage.getItem('kinoon-pending-admin-revision') || ''
+    retryCount = Number(sessionStorage.getItem('kinoon-admin-retry-count') || 0)
+  } catch (_) {}
+  if (!targetRevision) return
+  try {
+    const response = await fetch('/api/catalog-status', {cache: 'no-store', credentials: 'same-origin'})
+    if (!response.ok) throw new Error('catalog status unavailable')
+    const data = await response.json()
+    if (String(data.revision) === targetRevision) {
+      sessionStorage.removeItem('kinoon-pending-admin-revision')
+      sessionStorage.removeItem('kinoon-admin-retry-count')
+      return
+    }
+    if (retryCount < 12) {
+      sessionStorage.setItem('kinoon-admin-retry-count', String(retryCount + 1))
+      window.setTimeout(() => window.location.reload(), 750)
+    } else {
+      sessionStorage.removeItem('kinoon-pending-admin-revision')
+      sessionStorage.removeItem('kinoon-admin-retry-count')
+    }
+  } catch (_) {}
 }
 
 if (typeof EventSource === 'function') {
@@ -114,6 +151,7 @@ if (typeof EventSource === 'function') {
 }
 
 checkAdminCatalogConnection()
+verifyAdminCatalogReload()
 setInterval(checkAdminCatalogConnection, 5_000)
 
 async function refreshApplicationErrors() {
