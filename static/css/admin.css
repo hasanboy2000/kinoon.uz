@@ -149,6 +149,27 @@ body{margin:0;background:#0B0E14;color:#edf0f5;font-family:Montserrat,Inter,Aria
 
 .payment-approval-help{margin:8px 12px;color:#969daa;font-size:11px}
 .payments-table{min-width:1000px}
+
+@media(max-width:900px){
+  .episode-panel .panel-title{
+    align-items:stretch
+  }
+  .episode-panel .panel-title select{
+    width:100%;
+    min-height:42px;
+  }
+  .episode-panel .panel-title .red-button{
+    width:100%;
+  }
+  .content-modal{
+    width:calc(100vw - 16px);
+    max-height:calc(100dvh - 16px);
+  }
+  .content-modal input,
+  .content-modal select{
+    min-height:44px;
+  }
+}
 .payments-table .payment-user-id,.payments-table td:nth-child(5) strong,.payments-table td:nth-child(6){white-space:nowrap;word-break:normal}
 
 @media(max-width:900px){

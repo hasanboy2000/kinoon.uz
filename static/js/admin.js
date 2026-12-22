@@ -51,11 +51,16 @@ setInterval(refreshAdminSession, adminSessionRefreshIntervalMs)
 
 let adminCatalogRevision = null
 let adminCatalogReloadTimer = null
+let lastAdminCatalogReloadAt = 0
 
 function scheduleAdminCatalogReload(delayMs = 700) {
   if (adminCatalogReloadTimer) window.clearTimeout(adminCatalogReloadTimer)
   adminCatalogReloadTimer = window.setTimeout(() => {
     adminCatalogReloadTimer = null
+    const now = Date.now()
+    if (now - lastAdminCatalogReloadAt < 5000) return
+    if (!episodeModal?.hidden || document.querySelector('.content-modal-backdrop:not([hidden])')) return
+    lastAdminCatalogReloadAt = now
     window.location.reload()
   }, delayMs)
 }
@@ -989,7 +994,10 @@ contentForm?.addEventListener('submit', async event => {
         type: data.get('type')
       }))
     }
-    if (result.content) appendSavedContentRow(result.content)
+    if (result.content) {
+      upsertEpisodeContentOption(result.content)
+      appendSavedContentRow(result.content)
+    }
     if (isNewContent) {
       const savedType = String(data.get('type') || 'movie')
       const savedLanguage = String(data.get('language') || '')
@@ -1448,6 +1456,23 @@ function replaceEpisodeContentOptions(contents, type, selectedId) {
   return selectedOption || null
 }
 
+function upsertEpisodeContentOption(item) {
+  if (!item?.id || !item?.type) return
+  const id = String(item.id)
+  const type = String(item.type)
+  let option = [...episodeContentSelect.options].find(current => String(current.value) === id)
+  if (!option) {
+    option = document.createElement('option')
+    episodeContentSelect.appendChild(option)
+  }
+  option.value = id
+  option.dataset.type = type
+  option.textContent = String(item.title || 'Kontent')
+  if (episodeForm.dataset.expectedContentType === type) {
+    filterEpisodeContentOptions(type)
+  }
+}
+
 async function refreshEpisodeContentSelection() {
   let selectedOption = episodeContentSelect.selectedOptions[0]
   let selected = {
@@ -1841,7 +1866,6 @@ async function saveEpisodeBatch(files) {
       'success'
     )
     prepareNextEpisodeUpload(entries[entries.length - 1].episodeNumber + 1)
-    scheduleAdminCatalogReload(800)
     button.disabled = false
     episodeContentSelect.disabled = selectionWasDisabled
   } catch (error) {
@@ -2041,7 +2065,6 @@ episodeForm?.addEventListener('submit', async event => {
     } else {
       prepareNextEpisodeUpload(nextEpisodeNumber)
     }
-    scheduleAdminCatalogReload(800)
     button.disabled = false
     episodeContentSelect.disabled = selectionWasDisabled
   } catch (error) {

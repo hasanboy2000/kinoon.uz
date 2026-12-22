@@ -5665,6 +5665,7 @@ document.getElementById('detailCommentForm')?.addEventListener('submit', async e
 
 let publicCatalogRevision = null
 let publicCatalogReloadTimer = null
+let lastPublicCatalogReloadAt = 0
 
 async function initializePublicCatalogRevision() {
   try {
@@ -5681,6 +5682,9 @@ function schedulePublicCatalogReload(delayMs = 700) {
   if (publicCatalogReloadTimer) window.clearTimeout(publicCatalogReloadTimer)
   publicCatalogReloadTimer = window.setTimeout(() => {
     publicCatalogReloadTimer = null
+    const now = Date.now()
+    if (now - lastPublicCatalogReloadAt < 5000) return
+    lastPublicCatalogReloadAt = now
     window.location.reload()
   }, delayMs)
 }
