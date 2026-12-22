@@ -2322,6 +2322,15 @@ def _cached_home(revision, authenticated, auth_error, database_file):
         item["rating_count"] = rating.get("rating_count", 0)
         item["rating_average"] = round(rating.get("rating_average") or 0, 1)
         item["comments_count"] = comment_counts.get(item["id"], 0)
+        item["download_managed"] = any(
+            (isinstance(url, str) and url.startswith("/media/") and not url.startswith("//"))
+            or is_r2_video_url(url)
+            for url in (
+                item.get("download_url"),
+                item.get("backup_video_url"),
+                item.get("video_url"),
+            )
+        )
     preferred_order = {
         str(content_id): index
         for index, content_id in enumerate(settings.get("featured_content_ids", []))
@@ -4692,6 +4701,86 @@ def download_uploaded_media(filename):
     return response
 
 
+@app.get("/download-video/<owner_type>/<owner_id>")
+def download_video_resource(owner_type, owner_id):
+    if owner_type == "content":
+        query = """SELECT title,download_url,video_url,backup_video_url
+                   FROM content WHERE id=?"""
+    elif owner_type == "episode":
+        query = """SELECT title,'' AS download_url,video_url,backup_video_url
+                   FROM episodes WHERE id=?"""
+    else:
+        return jsonify({"ok": False, "error": "Video turi noto‘g‘ri."}), 400
+
+    try:
+        with get_db() as db:
+            owner = db.execute(query, (owner_id,)).fetchone()
+            if not owner:
+                return jsonify({"ok": False, "error": "Video topilmadi."}), 404
+
+            for source_url in (
+                owner["download_url"],
+                owner["backup_video_url"],
+                owner["video_url"],
+            ):
+                if (
+                    isinstance(source_url, str)
+                    and source_url.startswith("/media/")
+                    and not source_url.startswith("//")
+                ):
+                    return download_uploaded_media(source_url[len("/media/"):])
+                if not is_r2_video_url(source_url):
+                    continue
+                media = db.execute(
+                    """SELECT storage_key,content_type,byte_size
+                       FROM r2_media_objects WHERE public_url=?""",
+                    (source_url,),
+                ).fetchone()
+                if media:
+                    break
+            else:
+                return jsonify({
+                    "ok": False,
+                    "error": "Yuklab olinadigan video fayli topilmadi.",
+                }), 404
+
+        stored_object = r2_client().get_object(
+            Bucket=R2_BUCKET_NAME,
+            Key=media["storage_key"],
+        )
+    except DATABASE_ERROR_TYPES:
+        app.logger.exception("Downloadable video lookup failed")
+        return jsonify({"ok": False, "error": "Video ma’lumotini olib bo‘lmadi."}), 500
+    except (BotoCoreError, ClientError, OSError):
+        app.logger.exception("Cloud video download failed")
+        return jsonify({"ok": False, "error": "Video faylini yuklab bo‘lmadi."}), 502
+
+    body = stored_object["Body"]
+
+    def stream_object():
+        try:
+            yield from body.iter_chunks(chunk_size=1024 * 1024)
+        finally:
+            body.close()
+
+    extension = Path(media["storage_key"]).suffix
+    filename = secure_filename(owner["title"]) or "video"
+    if extension and not filename.lower().endswith(extension.lower()):
+        filename = f"{filename}{extension}"
+    response = Response(
+        stream_object(),
+        mimetype=stored_object.get("ContentType") or media["content_type"],
+        direct_passthrough=True,
+    )
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response.headers["Content-Length"] = str(
+        stored_object.get("ContentLength") or media["byte_size"]
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-KINOON-Download"] = "attachment"
+    return response
+
+
 @app.get("/media/<path:filename>")
 def uploaded_media(filename):
     if DATABASE_URL:
@@ -5427,6 +5516,18 @@ def list_episodes():
         ):
             episode["video_url"] = ""
             episode["backup_video_url"] = ""
+        if any(
+            (isinstance(url, str) and url.startswith("/media/") and not url.startswith("//"))
+            or is_r2_video_url(url)
+            for url in (episode["video_url"], episode["backup_video_url"])
+        ):
+            episode["download_url"] = url_for(
+                "download_video_resource",
+                owner_type="episode",
+                owner_id=episode["id"],
+            )
+        else:
+            episode["download_url"] = ""
         episode.pop("sync_status", None)
         episodes.append(episode)
     response = jsonify({"ok": True, "episodes": episodes})
