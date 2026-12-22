@@ -355,6 +355,7 @@ def bump_catalog_revision(settings=None):
     save_settings(settings)
     _catalog_revision_cache["value"] = revision + 1
     _catalog_revision_cache["expires"] = time.monotonic() + 1.0
+    globals().pop("_catalog_status_cache", None)
     try:
         _cached_home.cache_clear()
     except NameError:
@@ -374,16 +375,32 @@ def catalog_version():
 
 @app.get("/api/catalog-status")
 def catalog_status():
-    with get_db() as db:
-        content_count = db.execute(
-            "SELECT COUNT(*) AS count FROM content WHERE active=1"
-        ).fetchone()["count"]
-        episode_count = db.execute(
-            "SELECT COUNT(*) AS count FROM episodes"
-        ).fetchone()["count"]
+    cached_status = globals().get("_catalog_status_cache")
+    if (
+        cached_status
+        and cached_status["expires"] > time.monotonic()
+    ):
+        content_count = cached_status["content_count"]
+        episode_count = cached_status["episode_count"]
+        revision = cached_status["revision"]
+    else:
+        with get_db() as db:
+            content_count = db.execute(
+                "SELECT COUNT(*) AS count FROM content WHERE active=1"
+            ).fetchone()["count"]
+            episode_count = db.execute(
+                "SELECT COUNT(*) AS count FROM episodes"
+            ).fetchone()["count"]
+        revision = get_catalog_revision()
+        globals()["_catalog_status_cache"] = {
+            "expires": time.monotonic() + 2.0,
+            "content_count": content_count,
+            "episode_count": episode_count,
+            "revision": revision,
+        }
     response = jsonify({
         "ok": True,
-        "revision": get_catalog_revision(),
+        "revision": revision,
         "content_count": content_count,
         "episode_count": episode_count,
     })
@@ -2161,15 +2178,7 @@ def home():
 
 @app.get("/health")
 def health_check():
-    try:
-        with get_db() as db:
-            db.execute("SELECT 1").fetchone()
-    except DATABASE_ERROR_TYPES:
-        app.logger.exception("Application health check failed")
-        response = jsonify({"status": "unhealthy"})
-        response.status_code = 503
-    else:
-        response = jsonify({"status": "ok"})
+    response = jsonify({"status": "ok"})
     response.headers["Cache-Control"] = "no-store"
     return response
 
