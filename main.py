@@ -327,12 +327,21 @@ def save_settings(settings):
     SETTINGS_FILE.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+_catalog_revision_cache = {"value": None, "expires": 0.0}
+
+
 def get_catalog_revision():
+    now = time.monotonic()
+    if _catalog_revision_cache["expires"] > now:
+        return int(_catalog_revision_cache["value"] or 0)
     settings = get_settings()
     try:
-        return int(settings.get("catalog_revision", 0))
+        revision = int(settings.get("catalog_revision", 0))
     except (TypeError, ValueError):
-        return 0
+        revision = 0
+    _catalog_revision_cache["value"] = revision
+    _catalog_revision_cache["expires"] = now + 1.0
+    return revision
 
 
 def bump_catalog_revision(settings=None):
@@ -344,6 +353,8 @@ def bump_catalog_revision(settings=None):
         revision = 0
     settings["catalog_revision"] = revision + 1
     save_settings(settings)
+    _catalog_revision_cache["value"] = revision + 1
+    _catalog_revision_cache["expires"] = time.monotonic() + 1.0
     try:
         _cached_home.cache_clear()
     except NameError:
