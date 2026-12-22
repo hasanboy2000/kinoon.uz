@@ -59,7 +59,7 @@ function scheduleAdminCatalogReload(delayMs = 700) {
     adminCatalogReloadTimer = null
     const now = Date.now()
     if (!episodeModal?.hidden || document.querySelector('.content-modal-backdrop:not([hidden])')) return
-    if (now - lastAdminCatalogReloadAt < 800) return
+    if (now - lastAdminCatalogReloadAt < 2500) return
     lastAdminCatalogReloadAt = now
     window.location.reload()
   }, delayMs)
@@ -1478,13 +1478,11 @@ async function refreshEpisodeContentSelection() {
 
   const contents = await fetchEpisodeContentOptions()
   const current = contents.find(item =>
-    String(item.id) === selected.id && (!selected.type || item.type === selected.type)
+    String(item.id) === selected.id
   )
-  const titleMatches = contents.filter(item =>
-    item.type === selected.type && String(item.title || '').trim() === selected.title
-  )
-  const matchingContent = current || (titleMatches.length === 1 ? titleMatches[0] : null)
-  replaceEpisodeContentOptions(contents, selected.type, String(matchingContent?.id || ''))
+  const matchingContent = current
+  const actualType = matchingContent?.type || selected.type
+  replaceEpisodeContentOptions(contents, actualType, String(matchingContent?.id || ''))
 
   if (!matchingContent) {
     throw new Error(selected.type === 'anime'
@@ -1502,6 +1500,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     episodeForm.reset()
     episodeForm.dataset.contentId = ''
     episodeForm.dataset.contentType = ''
+    episodeForm.dataset.contentTitle = ''
     episodeForm.dataset.expectedContentType = button.dataset.type || ''
     updateUploadStatus(
       document.getElementById('episodeSaveStatus'),
@@ -1646,6 +1645,8 @@ function addSavedEpisodeRow(episode) {
       episodeContentSelect.value = episode.contentId
       episodeForm.dataset.contentId = episode.contentId
       episodeForm.dataset.contentType = episode.contentType
+      episodeForm.dataset.contentTitle =
+        [...episodeContentSelect.options].find(option => option.value === episode.contentId)?.textContent?.trim() || ''
       episodeForm.dataset.expectedContentType = episode.contentType
       episodeForm.querySelector('button[type="submit"]').disabled = false
       document.getElementById('episodeModalTitle').textContent =

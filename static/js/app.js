@@ -5700,7 +5700,7 @@ function schedulePublicCatalogReload(delayMs = 700) {
   publicCatalogReloadTimer = window.setTimeout(() => {
     publicCatalogReloadTimer = null
     const now = Date.now()
-    if (now - lastPublicCatalogReloadAt < 800) return
+    if (now - lastPublicCatalogReloadAt < 2500) return
     lastPublicCatalogReloadAt = now
     if (document.hidden) {
       window.addEventListener('visibilitychange', () => {
