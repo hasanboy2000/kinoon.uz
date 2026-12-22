@@ -5713,7 +5713,7 @@ function schedulePublicCatalogReload(delayMs = 700) {
 }
 
 initializePublicCatalogRevision()
-setInterval(checkPublicCatalogRevision, 20_000)
+setInterval(checkPublicCatalogRevision, 3_000)
 
 if (typeof EventSource === 'function') {
   const publicCatalogEvents = new EventSource('/api/catalog-events')

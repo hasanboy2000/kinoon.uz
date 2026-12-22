@@ -108,7 +108,7 @@ if (typeof EventSource === 'function') {
 }
 
 checkAdminCatalogConnection()
-setInterval(checkAdminCatalogConnection, 20_000)
+setInterval(checkAdminCatalogConnection, 5_000)
 
 async function refreshApplicationErrors() {
   const list = document.getElementById('applicationErrorList')
@@ -1397,6 +1397,7 @@ episodeContentSelect.addEventListener('change', () => {
   const saveButton = episodeForm.querySelector('button[type="submit"]')
   episodeForm.dataset.contentId = validSelection ? option.value : ''
   episodeForm.dataset.contentType = validSelection ? option.dataset.type : ''
+  episodeForm.dataset.contentTitle = validSelection ? String(option.textContent || '').trim() : ''
   saveButton.disabled = !validSelection
   updateUploadStatus(
     document.getElementById('episodeSaveStatus'),
@@ -1444,6 +1445,7 @@ function replaceEpisodeContentOptions(contents, type, selectedId) {
   episodeContentSelect.value = selectedOption?.value || ''
   episodeForm.dataset.contentId = selectedOption?.value || ''
   episodeForm.dataset.contentType = selectedOption?.dataset.type || ''
+  episodeForm.dataset.contentTitle = selectedOption?.textContent?.trim() || ''
   return selectedOption || null
 }
 
@@ -1467,9 +1469,9 @@ function upsertEpisodeContentOption(item) {
 async function refreshEpisodeContentSelection() {
   let selectedOption = episodeContentSelect.selectedOptions[0]
   let selected = {
-    id: String(selectedOption?.value || episodeForm.dataset.contentId || ''),
-    type: String(selectedOption?.dataset.type || episodeForm.dataset.contentType || ''),
-    title: String(selectedOption?.textContent || '').trim()
+    id: String(episodeForm.dataset.contentId || selectedOption?.value || '').trim(),
+    type: String(episodeForm.dataset.contentType || selectedOption?.dataset.type || '').trim(),
+    title: String(episodeForm.dataset.contentTitle || selectedOption?.textContent || '').trim()
   }
   if (selected.id === 'Tanlang') selected.id = ''
   if (!selected.id) throw new Error('Serial yoki anime tanlanmagan.')

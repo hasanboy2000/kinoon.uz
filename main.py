@@ -5171,14 +5171,6 @@ def admin_episode_save():
             "error": "Tanlangan serial yoki anime bazada topilmadi. Ro‘yxatni yangilab qayta tanlang.",
         }), 404
     parent_type = str(parent["type"] if hasattr(parent, "keys") else "").strip()
-    if (
-        content_title
-        and normalize_episode_parent_title(parent["title"]) != normalize_episode_parent_title(content_title)
-    ):
-        return jsonify({
-            "ok": False,
-            "error": "Tanlangan kontent yangilangan. Ro‘yxatdan to‘g‘ri kontentni qayta tanlang.",
-        }), 409
     if content_type and parent_type not in {"", content_type}:
         return jsonify({
             "ok": False,
