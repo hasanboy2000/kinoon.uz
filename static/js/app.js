@@ -5678,18 +5678,42 @@ async function initializePublicCatalogRevision() {
   }
 }
 
+async function checkPublicCatalogRevision() {
+  try {
+    const response = await fetchWithTimeout('/api/catalog-version', {cache: 'no-store'}, 10_000)
+    if (!response.ok) return
+    const data = await response.json()
+    const nextRevision = Number(data.revision)
+    if (publicCatalogRevision !== null && nextRevision !== publicCatalogRevision) {
+      publicCatalogRevision = nextRevision
+      schedulePublicCatalogReload(300)
+    } else if (publicCatalogRevision === null) {
+      publicCatalogRevision = nextRevision
+    }
+  } catch (error) {
+    console.error('Katalog versiyasini tekshirib bo‘lmadi.', error)
+  }
+}
+
 function schedulePublicCatalogReload(delayMs = 700) {
   if (publicCatalogReloadTimer) window.clearTimeout(publicCatalogReloadTimer)
   publicCatalogReloadTimer = window.setTimeout(() => {
     publicCatalogReloadTimer = null
     const now = Date.now()
-    if (now - lastPublicCatalogReloadAt < 5000) return
+    if (now - lastPublicCatalogReloadAt < 800) return
     lastPublicCatalogReloadAt = now
-    window.location.reload()
+    if (document.hidden) {
+      window.addEventListener('visibilitychange', () => {
+        if (!document.hidden) window.location.reload()
+      }, {once: true})
+    } else {
+      window.location.reload()
+    }
   }, delayMs)
 }
 
 initializePublicCatalogRevision()
+setInterval(checkPublicCatalogRevision, 20_000)
 
 if (typeof EventSource === 'function') {
   const publicCatalogEvents = new EventSource('/api/catalog-events')

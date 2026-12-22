@@ -58,8 +58,8 @@ function scheduleAdminCatalogReload(delayMs = 700) {
   adminCatalogReloadTimer = window.setTimeout(() => {
     adminCatalogReloadTimer = null
     const now = Date.now()
-    if (now - lastAdminCatalogReloadAt < 5000) return
     if (!episodeModal?.hidden || document.querySelector('.content-modal-backdrop:not([hidden])')) return
+    if (now - lastAdminCatalogReloadAt < 800) return
     lastAdminCatalogReloadAt = now
     window.location.reload()
   }, delayMs)
@@ -108,7 +108,7 @@ if (typeof EventSource === 'function') {
 }
 
 checkAdminCatalogConnection()
-setInterval(checkAdminCatalogConnection, 60_000)
+setInterval(checkAdminCatalogConnection, 20_000)
 
 async function refreshApplicationErrors() {
   const list = document.getElementById('applicationErrorList')
@@ -1000,22 +1000,13 @@ contentForm?.addEventListener('submit', async event => {
     }
     if (isNewContent) {
       const savedType = String(data.get('type') || 'movie')
-      const savedLanguage = String(data.get('language') || '')
-      const typeLabels = {anime: 'Anime', serial: 'Serial', movie: 'Kino'}
       contentForm.reset()
       contentForm.elements.type.value = savedType
-      contentForm.elements.language.value = savedLanguage
       syncContentScreenshotCount()
-      updateUploadStatus(
-        status,
-        progress,
-        `${typeLabels[savedType] || 'Kontent'} saqlandi. Yana qo‘shishingiz mumkin.`,
-        'success'
-      )
-      contentForm.elements.title.focus()
-    } else {
       closeContentModal()
     }
+    if (!isNewContent) closeContentModal()
+    scheduleAdminCatalogReload(350)
     button.disabled = false
   } catch (error) {
     const saveError = error.message || "Kontentni saqlab bo'lmadi."
@@ -1866,6 +1857,10 @@ async function saveEpisodeBatch(files) {
       'success'
     )
     prepareNextEpisodeUpload(entries[entries.length - 1].episodeNumber + 1)
+    episodeModal.hidden = true
+    episodeForm.reset()
+    document.body.style.overflow = ''
+    scheduleAdminCatalogReload(350)
     button.disabled = false
     episodeContentSelect.disabled = selectionWasDisabled
   } catch (error) {
@@ -2059,12 +2054,10 @@ episodeForm?.addEventListener('submit', async event => {
         videoUrl: result.episode?.video_url || videoUploadResult?.videoUrl || ''
       })
     }
-    if (data.get('id')) {
-      episodeModal.hidden = true
-      episodeForm.reset()
-    } else {
-      prepareNextEpisodeUpload(nextEpisodeNumber)
-    }
+    episodeModal.hidden = true
+    episodeForm.reset()
+    document.body.style.overflow = ''
+    scheduleAdminCatalogReload(350)
     button.disabled = false
     episodeContentSelect.disabled = selectionWasDisabled
   } catch (error) {
