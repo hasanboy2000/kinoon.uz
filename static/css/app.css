@@ -1342,7 +1342,7 @@ header nav button:hover,.section-heading button:hover{color:#f5f7fb}
 .ai-open-button{flex:none;padding:9px 13px!important;border:1px solid rgba(0,208,207,.38)!important;border-radius:20px!important;background:rgba(0,208,207,.1)!important;color:#c9ffff!important;font-weight:700}
 .explore-tabs{display:flex;width:max-content;max-width:100%;gap:5px;margin:12px auto 16px;padding:4px;overflow-x:auto;border:1px solid #28333c;border-radius:24px;background:#10171d}
 .explore-tabs button{flex:none;min-height:32px;padding:0 13px;border:0;border-radius:18px;background:transparent;color:#aab4c0;font-size:12px}
-.explore-tabs button.active{background:#668f4c;color:white;font-weight:700}
+.explore-tabs button.active{background:#00D0CF;color:#061216;font-weight:700}
 .explore-rail{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;overflow:visible;padding:2px 0 10px}
 .explore-rail .poster{min-width:0}
 .explore-rail .poster-image{height:clamp(170px,22vw,260px)}

@@ -2153,7 +2153,8 @@ def robots():
     return Response(
         "User-agent: *\n"
         "Allow: /\n"
-        "Sitemap: https://kinoon.uz/sitemap.xml\n",
+        "Sitemap: https://kinoonuz.uz/sitemap.xml\n"
+        "Agentmap: https://kinoonuz.uz/.well-known/ard.json\n",
         mimetype="text/plain",
     )
 
@@ -2163,10 +2164,49 @@ def sitemap():
     return Response(
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-        "<url><loc>https://kinoon.uz/</loc></url>"
+        "<url><loc>https://kinoonuz.uz/</loc></url>"
         "</urlset>",
         mimetype="application/xml",
     )
+
+
+@app.get("/llms.txt")
+def llms_txt():
+    return Response(
+        "# KINOON\n\n"
+        "> O‘zbek tilidagi kino, serial va anime katalogi.\n\n"
+        "## Asosiy manbalar\n\n"
+        "- [KINOON bosh sahifasi](https://kinoonuz.uz/): ochiq katalog va sayt bo‘limlari.\n"
+        "- [Sayt xaritasi](https://kinoonuz.uz/sitemap.xml): indekslash uchun ommaviy sahifalar.\n",
+        mimetype="text/plain",
+    )
+
+
+@app.get("/.well-known/ard.json")
+@app.get("/.well-known/ai-catalog.json")
+def agent_resource_discovery():
+    response = jsonify({
+        "specVersion": "1.0",
+        "host": {
+            "displayName": "KINOON",
+            "identifier": "https://kinoonuz.uz/",
+        },
+        "entries": [{
+            "@context": "https://agenticresourcediscovery.org/context/v1",
+            "identifier": "urn:air:kinoonuz.uz:resource:llms",
+            "displayName": "KINOON public site guide",
+            "type": "text/markdown",
+            "url": "https://kinoonuz.uz/llms.txt",
+            "description": "Machine-readable guide to KINOON's public movie, series, and anime catalog.",
+            "representativeQueries": [
+                "What can I find on KINOON?",
+                "Where can I browse movies, series, and anime on KINOON?",
+            ],
+        }],
+    })
+    response.headers["Content-Type"] = "application/ai-catalog+json; charset=utf-8"
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
 
 
 @app.get("/")

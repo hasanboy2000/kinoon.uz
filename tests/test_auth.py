@@ -633,9 +633,29 @@ class AuthenticationTests(unittest.TestCase):
         sitemap = self.client.get("/sitemap.xml")
 
         self.assertEqual(robots.status_code, 200)
-        self.assertIn("Sitemap: https://kinoon.uz/sitemap.xml", robots.get_data(as_text=True))
+        robots_text = robots.get_data(as_text=True)
+        self.assertIn("Sitemap: https://kinoonuz.uz/sitemap.xml", robots_text)
+        self.assertIn("Agentmap: https://kinoonuz.uz/.well-known/ard.json", robots_text)
         self.assertEqual(sitemap.status_code, 200)
-        self.assertIn("<loc>https://kinoon.uz/</loc>", sitemap.get_data(as_text=True))
+        self.assertIn("<loc>https://kinoonuz.uz/</loc>", sitemap.get_data(as_text=True))
+
+    def test_agentic_discovery_resources_are_available(self):
+        llms = self.client.get("/llms.txt")
+
+        self.assertEqual(llms.status_code, 200)
+        llms_text = llms.get_data(as_text=True)
+        self.assertIn("# KINOON", llms_text)
+        self.assertIn("[KINOON bosh sahifasi](https://kinoonuz.uz/)", llms_text)
+
+        ard = self.client.get("/.well-known/ard.json")
+        catalog = self.client.get("/.well-known/ai-catalog.json")
+
+        self.assertEqual(ard.status_code, 200)
+        self.assertEqual(catalog.status_code, 200)
+        self.assertEqual(ard.get_json(), catalog.get_json())
+        self.assertEqual(ard.mimetype, "application/ai-catalog+json")
+        self.assertEqual(ard.get_json()["specVersion"], "1.0")
+        self.assertEqual(len(ard.get_json()["entries"]), 1)
 
     def test_google_site_verification_file_is_served_at_root(self):
         response = self.client.get("/google2454a9a8a8be55ce.html")
@@ -1249,7 +1269,11 @@ class AuthenticationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
+        self.assertIn('<html lang="uz">', page)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
+        self.assertIn('name="description"', page)
+        self.assertIn('rel="canonical" href="https://kinoonuz.uz/"', page)
+        self.assertIn('rel="ard" href="https://kinoonuz.uz/.well-known/ard.json"', page)
         self.assertIn('class="brand-mark"', page)
         self.assertIn("catalog-sse-fallback-20261224", page)
         self.assertIn("js/app.js?v=catalog-sse-fallback-20261224", page)
