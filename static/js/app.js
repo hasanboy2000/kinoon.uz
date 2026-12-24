@@ -5781,7 +5781,10 @@ verifyPublicCatalogReload()
 if (typeof EventSource === 'function') {
   const publicCatalogEvents = new EventSource('/api/catalog-events')
   publicCatalogEvents.onopen = stopPublicCatalogPolling
-  publicCatalogEvents.onerror = startPublicCatalogPolling
+  publicCatalogEvents.onerror = () => {
+    publicCatalogEvents.close()
+    startPublicCatalogPolling()
+  }
   publicCatalogEvents.addEventListener('catalog-changed', event => {
     try {
       const data = JSON.parse(event.data)

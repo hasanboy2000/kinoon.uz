@@ -26,6 +26,10 @@ test('public catalog loads in desktop web view', async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900})
   await page.goto('http://127.0.0.1:5000/', {waitUntil: 'domcontentloaded'})
   await expect(page.locator('body')).toBeVisible()
+  const appScript = page.locator('script[src*="/static/js/app.js"]')
+  const appPreload = page.locator('link[rel="preload"][as="script"]')
+  await expect(appPreload).toHaveAttribute('href', await appScript.getAttribute('src'))
+  await expect(appPreload).toHaveAttribute('fetchpriority', 'high')
   const response = await page.request.get('http://127.0.0.1:5000/api/catalog-version')
   expect(response.ok()).toBeTruthy()
 })
@@ -41,6 +45,20 @@ test('catalog status uses the event stream instead of frequent polling', async (
   await page.waitForTimeout(3500)
 
   expect(statusRequests).toBe(1)
+})
+
+test('catalog event failure falls back without reconnecting repeatedly', async ({page}) => {
+  let eventRequests = 0
+  await page.route('**/api/catalog-events', async route => {
+    eventRequests += 1
+    await route.abort()
+  })
+
+  await page.goto('http://127.0.0.1:5000/', {waitUntil: 'domcontentloaded'})
+  await expect.poll(() => eventRequests).toBe(1)
+  await page.waitForTimeout(3500)
+
+  expect(eventRequests).toBe(1)
 })
 
 test('admin episode selection hides the selected anime dropdown', async ({page}) => {

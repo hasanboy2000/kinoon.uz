@@ -1251,8 +1251,8 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("<title>KINOON — Kino va seriallar</title>", page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("anime-episode-catalog-9", page)
-        self.assertIn("js/app.js?v=anime-episode-catalog-9", page)
+        self.assertIn("catalog-sse-fallback-20261224", page)
+        self.assertIn("js/app.js?v=catalog-sse-fallback-20261224", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -1620,6 +1620,24 @@ class AuthenticationTests(unittest.TestCase):
         )
         self.assertEqual(episodes[2]["video_url"], "")
         self.assertIn("no-store", response.headers["Cache-Control"].lower())
+
+    def test_episode_api_hides_episodes_for_inactive_content(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES (?,?,?,0)",
+                ("inactive-anime", "anime", "Faol bo‘lmagan test anime"),
+            )
+            db.execute(
+                """INSERT INTO episodes
+                   (id,content_id,title,season,episode_number,video_url)
+                   VALUES (?,?,?,?,?,?)""",
+                ("inactive-anime-episode", "inactive-anime", "1-qism", 1, 1, ""),
+            )
+
+        response = self.client.get("/api/episodes?content_id=inactive-anime")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["episodes"], [])
 
     def test_admin_remuxes_transport_stream_uploads_disguised_as_mp4(self):
         with self.client.session_transaction() as browser_session:

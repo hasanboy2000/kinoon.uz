@@ -62,6 +62,7 @@
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   {% if media_origin %}<link rel="preconnect" href="{{ media_origin }}" crossorigin>{% endif %}
+  {% set app_js = url_for('static', filename='js/app.js', v='catalog-sse-fallback-20261224') %}
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
@@ -80,6 +81,7 @@
     @media(max-width:600px){.app{padding-bottom:68px}.app>header{height:58px;padding:0 14px}.premiere-carousel{min-height:390px}}
   </style>
   <link rel="preload" as="style" href="{{ app_css }}" fetchpriority="high" onload="this.onload=null;this.rel='stylesheet'">
+  <link rel="preload" as="script" href="{{ app_js }}" fetchpriority="high">
   <noscript><link rel="stylesheet" href="{{ app_css }}"></noscript>
 </head>
 <body>
@@ -942,6 +944,6 @@
 
   <script defer src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
   <!-- anime-episode-download-fixed-20261220 -->
-  <script defer src="{{ url_for('static', filename='js/app.js', v='catalog-verified-20261222') }}"></script>
+  <script defer src="{{ app_js }}"></script>
 </body>
 </html>

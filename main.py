@@ -2178,6 +2178,12 @@ def home():
 
 @app.get("/health")
 def health_check():
+    try:
+        with get_db() as db:
+            db.execute("SELECT 1")
+    except DATABASE_ERROR_TYPES:
+        app.logger.exception("Health check failed")
+        return jsonify({"status": "unhealthy"}), 503
     response = jsonify({"status": "ok"})
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -5529,14 +5535,16 @@ def list_episodes():
         return jsonify({"ok": False, "error": "Serial yoki anime ID ko‘rsatilmagan"}), 400
     with get_db() as db:
         rows = db.execute(
-            """SELECT id,content_id,title,season,episode_number,
-                      COALESCE(NULLIF(video_url,''),NULLIF(backup_video_url,''),'') AS video_url,
-                      backup_video_url,
+            """SELECT e.id,e.content_id,e.title,e.season,e.episode_number,
+                      COALESCE(NULLIF(e.video_url,''),NULLIF(e.backup_video_url,''),'') AS video_url,
+                      e.backup_video_url,
                       (SELECT j.status FROM video_sync_jobs j
-                       WHERE j.owner_type='episode' AND j.owner_id=episodes.id
+                       WHERE j.owner_type='episode' AND j.owner_id=e.id
                        ORDER BY j.updated_at DESC LIMIT 1) AS sync_status
-               FROM episodes WHERE content_id=?
-               ORDER BY season,episode_number,sort_order,id""",
+               FROM episodes e
+               JOIN content c ON c.id=e.content_id
+               WHERE e.content_id=? AND c.active=1
+               ORDER BY e.season,e.episode_number,e.sort_order,e.id""",
             (content_id,),
         ).fetchall()
     episodes = []
