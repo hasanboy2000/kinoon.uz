@@ -30,6 +30,19 @@ test('public catalog loads in desktop web view', async ({page}) => {
   expect(response.ok()).toBeTruthy()
 })
 
+test('catalog status uses the event stream instead of frequent polling', async ({page}) => {
+  let statusRequests = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/catalog-status') statusRequests += 1
+  })
+
+  await page.goto('http://127.0.0.1:5000/', {waitUntil: 'domcontentloaded'})
+  await expect.poll(() => statusRequests).toBe(1)
+  await page.waitForTimeout(3500)
+
+  expect(statusRequests).toBe(1)
+})
+
 test('admin episode selection hides the selected anime dropdown', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844})
   await page.goto('http://127.0.0.1:5000/admin', {waitUntil: 'domcontentloaded'})

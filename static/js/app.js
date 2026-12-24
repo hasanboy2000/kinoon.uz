@@ -5668,6 +5668,18 @@ let publicCatalogStatus = null
 let publicCatalogReloadTimer = null
 let lastPublicCatalogReloadAt = 0
 let publicReloadingRevision = null
+let publicCatalogPollingTimer = null
+
+function startPublicCatalogPolling() {
+  if (publicCatalogPollingTimer !== null) return
+  publicCatalogPollingTimer = window.setInterval(checkPublicCatalogRevision, 30_000)
+}
+
+function stopPublicCatalogPolling() {
+  if (publicCatalogPollingTimer === null) return
+  window.clearInterval(publicCatalogPollingTimer)
+  publicCatalogPollingTimer = null
+}
 
 async function initializePublicCatalogRevision() {
   try {
@@ -5765,10 +5777,11 @@ async function verifyPublicCatalogReload() {
 
 initializePublicCatalogRevision()
 verifyPublicCatalogReload()
-setInterval(checkPublicCatalogRevision, 3_000)
 
 if (typeof EventSource === 'function') {
   const publicCatalogEvents = new EventSource('/api/catalog-events')
+  publicCatalogEvents.onopen = stopPublicCatalogPolling
+  publicCatalogEvents.onerror = startPublicCatalogPolling
   publicCatalogEvents.addEventListener('catalog-changed', event => {
     try {
       const data = JSON.parse(event.data)
@@ -5783,4 +5796,6 @@ if (typeof EventSource === 'function') {
       console.error('Katalog yangilanishini qabul qilib bo‘lmadi.', error)
     }
   })
+} else {
+  startPublicCatalogPolling()
 }
