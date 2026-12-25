@@ -245,6 +245,17 @@ class AuthenticationTests(unittest.TestCase):
         self.assertNotIn("catalog-code", html)
         self.assertNotIn("data-catalog-code", html)
 
+    def test_homepage_loads_stylesheet_before_first_paint(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertRegex(
+            html,
+            r'<link rel="stylesheet" href="/static/css/app\.css\?v=[^"]+" fetchpriority="high">',
+        )
+        self.assertNotIn('rel="preload" as="style"', html)
+
     def test_admin_page_is_not_cached(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True
@@ -614,6 +625,7 @@ class AuthenticationTests(unittest.TestCase):
         page = self.client.get("/admin")
         page_text = page.get_data(as_text=True)
         self.assertEqual(page.status_code, 200)
+        self.assertIn('name="robots" content="noindex, nofollow, noarchive"', page_text)
         self.assertIn("Barcha videolar", page_text)
         self.assertIn("Sinov kino", page_text)
         self.assertIn("Sinov serial — Birinchi qism", page_text)
@@ -634,8 +646,11 @@ class AuthenticationTests(unittest.TestCase):
 
         self.assertEqual(robots.status_code, 200)
         robots_text = robots.get_data(as_text=True)
+        self.assertIn("Disallow: /admin", robots_text)
+        self.assertIn("Disallow: /upload", robots_text)
         self.assertIn("Sitemap: https://kinoonuz.uz/sitemap.xml", robots_text)
-        self.assertIn("Agentmap: https://kinoonuz.uz/.well-known/ard.json", robots_text)
+        self.assertNotIn("Agentmap:", robots_text)
+        self.assertIn("max-age=3600", robots.headers["Cache-Control"])
         self.assertEqual(sitemap.status_code, 200)
         self.assertIn("<loc>https://kinoonuz.uz/</loc>", sitemap.get_data(as_text=True))
 
@@ -646,6 +661,7 @@ class AuthenticationTests(unittest.TestCase):
         llms_text = llms.get_data(as_text=True)
         self.assertIn("# KINOON", llms_text)
         self.assertIn("[KINOON bosh sahifasi](https://kinoonuz.uz/)", llms_text)
+        self.assertIn("max-age=3600", llms.headers["Cache-Control"])
 
         ard = self.client.get("/.well-known/ard.json")
         catalog = self.client.get("/.well-known/ai-catalog.json")
@@ -656,6 +672,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(ard.mimetype, "application/ai-catalog+json")
         self.assertEqual(ard.get_json()["specVersion"], "1.0")
         self.assertEqual(len(ard.get_json()["entries"]), 1)
+        self.assertEqual(ard.get_json()["entries"][0]["type"], "text/plain")
 
     def test_google_site_verification_file_is_served_at_root(self):
         response = self.client.get("/google2454a9a8a8be55ce.html")

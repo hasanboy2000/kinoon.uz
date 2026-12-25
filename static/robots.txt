@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /upload
+
+Sitemap: https://kinoonuz.uz/sitemap.xml
+Agentmap: https://kinoonuz.uz/.well-known/ard.json

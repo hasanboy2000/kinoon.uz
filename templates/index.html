@@ -68,7 +68,7 @@
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='kinoon-download-arrow-final-20261220') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='kinoon-pagespeed-layout-20261225') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}
@@ -82,9 +82,8 @@
     .premiere-carousel{min-height:280px}
     @media(max-width:600px){.app{padding-bottom:68px}.app>header{height:58px;padding:0 14px}.premiere-carousel{min-height:390px}}
   </style>
-  <link rel="preload" as="style" href="{{ app_css }}" fetchpriority="high" onload="this.onload=null;this.rel='stylesheet'">
+  <link rel="stylesheet" href="{{ app_css }}" fetchpriority="high">
   <link rel="preload" as="script" href="{{ app_js }}" fetchpriority="high">
-  <noscript><link rel="stylesheet" href="{{ app_css }}"></noscript>
 </head>
 <body>
   <section class="intro-screen" id="introScreen" role="dialog" aria-modal="true" aria-label="Kinoon intro">

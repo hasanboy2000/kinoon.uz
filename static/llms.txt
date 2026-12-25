@@ -1,0 +1,8 @@
+# KINOON
+
+> O‘zbek tilidagi kino, serial va anime katalogi.
+
+## Asosiy manbalar
+
+- [KINOON bosh sahifasi](https://kinoonuz.uz/): ochiq katalog va sayt bo‘limlari.
+- [Sayt xaritasi](https://kinoonuz.uz/sitemap.xml): indekslash uchun ommaviy sahifalar.

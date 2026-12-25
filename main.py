@@ -2150,13 +2150,16 @@ def google_site_verification_file():
 
 @app.get("/robots.txt")
 def robots():
-    return Response(
+    response = Response(
         "User-agent: *\n"
         "Allow: /\n"
-        "Sitemap: https://kinoonuz.uz/sitemap.xml\n"
-        "Agentmap: https://kinoonuz.uz/.well-known/ard.json\n",
+        "Disallow: /admin\n"
+        "Disallow: /upload\n"
+        "Sitemap: https://kinoonuz.uz/sitemap.xml\n",
         mimetype="text/plain",
     )
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
 
 
 @app.get("/sitemap.xml")
@@ -2172,7 +2175,7 @@ def sitemap():
 
 @app.get("/llms.txt")
 def llms_txt():
-    return Response(
+    response = Response(
         "# KINOON\n\n"
         "> O‘zbek tilidagi kino, serial va anime katalogi.\n\n"
         "## Asosiy manbalar\n\n"
@@ -2180,6 +2183,8 @@ def llms_txt():
         "- [Sayt xaritasi](https://kinoonuz.uz/sitemap.xml): indekslash uchun ommaviy sahifalar.\n",
         mimetype="text/plain",
     )
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
 
 
 @app.get("/.well-known/ard.json")
@@ -2195,7 +2200,7 @@ def agent_resource_discovery():
             "@context": "https://agenticresourcediscovery.org/context/v1",
             "identifier": "urn:air:kinoonuz.uz:resource:llms",
             "displayName": "KINOON public site guide",
-            "type": "text/markdown",
+            "type": "text/plain",
             "url": "https://kinoonuz.uz/llms.txt",
             "description": "Machine-readable guide to KINOON's public movie, series, and anime catalog.",
             "representativeQueries": [
