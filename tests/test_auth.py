@@ -266,6 +266,18 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
 
+    def test_admin_trailing_slash_redirects_to_private_canonical_route(self):
+        response = self.client.get("/admin/", follow_redirects=False)
+
+        self.assertEqual(response.status_code, 308)
+        self.assertEqual(urlparse(response.headers["Location"]).path, "/admin")
+        page = self.client.get(response.headers["Location"], follow_redirects=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(
+            'name="robots" content="noindex, nofollow, noarchive"',
+            page.get_data(as_text=True),
+        )
+
     def test_admin_panel_uses_telegram_env_config_without_exposing_token(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

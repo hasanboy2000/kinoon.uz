@@ -2462,6 +2462,11 @@ def _cached_home(revision, authenticated, auth_error, database_file):
     )
 
 
+@app.get("/admin/")
+def admin_trailing_slash():
+    return redirect(url_for("admin"), code=308)
+
+
 @app.get("/admin")
 def admin():
     if not session.get("admin_authenticated"):
