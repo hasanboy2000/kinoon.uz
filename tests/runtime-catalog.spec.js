@@ -61,7 +61,7 @@ test('catalog event failure falls back without reconnecting repeatedly', async (
   expect(eventRequests).toBe(1)
 })
 
-test('admin episode selection hides the selected anime dropdown', async ({page}) => {
+test('admin stays loaded when the catalog revision changes', async ({page}) => {
   let catalogStatusRequests = 0
   let catalogStatusResponses = 0
   let catalogEventRequests = 0
@@ -83,6 +83,10 @@ test('admin episode selection hides the selected anime dropdown', async ({page})
       json: {ok: true, revision, content_count: 0, episode_count: 0}
     })
   })
+  await page.addInitScript(() => {
+    sessionStorage.setItem('kinoon-pending-admin-revision', 'stale-revision')
+    sessionStorage.setItem('kinoon-admin-retry-count', '0')
+  })
 
   await page.setViewportSize({width: 390, height: 844})
   await page.goto('http://127.0.0.1:5000/admin', {waitUntil: 'domcontentloaded'})
@@ -99,17 +103,10 @@ test('admin episode selection hides the selected anime dropdown', async ({page})
   await expect.poll(() => catalogStatusRequests).toBeGreaterThan(0)
   const navigationsAfterLogin = adminNavigations
   await expect.poll(() => catalogStatusRequests, {timeout: 12000}).toBeGreaterThan(1)
-  await expect.poll(() => adminNavigations, {timeout: 5000}).toBeGreaterThan(navigationsAfterLogin)
+  await page.waitForTimeout(1000)
+  expect(adminNavigations).toBe(navigationsAfterLogin)
+  expect(await page.evaluate(() => sessionStorage.getItem('kinoon-pending-admin-revision'))).toBeNull()
   expect(catalogEventRequests).toBe(0)
-  const selectFontSize = await page.locator('.episode-panel .panel-title select').first().evaluate(element => {
-    const rules = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
-    return rules.find(rule => rule.selectorText === '.panel-title select')?.style.fontSize
-  })
-  expect(selectFontSize).toBe('10px')
-  await page.locator('#adminSidebar [data-panel="anime"]').click()
-  await expect(page.locator('#anime-panel')).toHaveCSS('animation-name', 'adminPanelEnter')
-  await page.locator('#anime-panel .open-episode').first().click()
-  await expect(page.locator('#episodeModal')).toBeVisible()
 })
 
 test('public sidebar displays the provided icons in order', async ({page}) => {

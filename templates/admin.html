@@ -34,7 +34,7 @@
   <meta name="description" content="KINOON administrator boshqaruv paneli.">
   <title>KINOON — Admin Panel</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-20261225-v7') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-20261225-v10') }}">
 </head>
 <body data-mobile-design="mobile-design-8">
   <aside class="sidebar" id="adminSidebar" aria-label="Admin menyusi">
@@ -567,22 +567,44 @@
   </div>
 
   <div class="content-modal-backdrop" id="episodeModal" hidden>
-    <form class="content-modal" id="episodeForm">
-      <h2 id="episodeModalTitle">Serial / anime qismini qo‘shish</h2>
-      <input type="hidden" name="id">
-      <div id="episodeContentSelection">
-        <label id="episodeContentSelectLabel" for="episodeContentSelect">Serial yoki anime</label>
-        <select id="episodeContentSelect" name="content_id" required><option value="">Tanlang</option>{% for item in content if item.type in ['movie', 'serial', 'anime'] %}<option value="{{ item.id }}" data-type="{{ item.type }}">{{ item.title }}</option>{% endfor %}</select>
+    <form class="content-modal episode-modal" id="episodeForm">
+      <div class="episode-modal-heading">
+        <h2 id="episodeModalTitle">Serial / anime qismini qo‘shish</h2>
+        <button type="button" class="episode-modal-close" id="closeEpisodeModalIcon" aria-label="Oynani yopish">×</button>
       </div>
-      <label>Qism nomi</label><input name="title" placeholder="1-qism" required>
-      <label>Mavsum</label><input name="season" type="number" min="1" value="1"><small>Mavsumlar soniga yuqori chegara yo‘q.</small>
-      <label>Qism raqami</label><input name="episode_number" type="number" min="1" value="1">
-      <label>Qism video fayllari (MP4, WebM, MOV yoki MKV — har biri 5 GB gacha)</label><input name="video_file" type="file" multiple accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
-      <small>Bir nechta fayl tanlasangiz, har biri alohida qism bo‘ladi. Qism nomlari fayl nomidan olinadi, raqamlar avtomatik beriladi va fayllar nomidagi raqamlar bo‘yicha tartiblanadi. 150 yoki undan ko‘p faylni birma-bir yuklaydi.</small>
-      <small>Har bir tanlangan video yuklangach alohida qism sifatida saqlanadi.</small>
-      <label>Yoki video URL (o‘z serveringizdagi MP4 / M3U8)</label><input name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
-      <small>M3U8 uchun video serverida saytingizga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
-      <label>Tartib</label><input name="sort_order" type="number" value="0">
+      <input type="hidden" name="id">
+      <div class="episode-modal-fields">
+        <div class="episode-field episode-field-wide" id="episodeContentSelection">
+          <label id="episodeContentSelectLabel" for="episodeContentSelect">Serialni tanlang</label>
+          <select id="episodeContentSelect" name="content_id" required><option value="">Tanlang</option>{% for item in content if item.type in ['movie', 'serial', 'anime'] %}<option value="{{ item.id }}" data-type="{{ item.type }}">{{ item.title }}</option>{% endfor %}</select>
+        </div>
+        <div class="episode-field episode-field-wide">
+          <label for="episodeTitle">Qism nomi</label>
+          <input id="episodeTitle" name="title" placeholder="Masalan: 1-qism" required>
+        </div>
+        <div class="episode-field">
+          <label for="episodeSeason">Mavsum</label>
+          <input id="episodeSeason" name="season" type="number" min="1" value="1">
+        </div>
+        <div class="episode-field">
+          <label for="episodeNumber">Qism raqami</label>
+          <input id="episodeNumber" name="episode_number" type="number" min="1" value="1">
+        </div>
+        <div class="episode-field episode-field-wide">
+          <label for="episodeVideoFile">Qism video fayllari</label>
+          <input id="episodeVideoFile" name="video_file" type="file" multiple accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
+          <small>Bir nechta fayl tanlasangiz, har biri alohida qism bo‘ladi. Fayllar qism raqami bo‘yicha tartiblanadi. Har biri 5 GB gacha.</small>
+        </div>
+        <div class="episode-field episode-field-wide">
+          <label for="episodeVideoUrl">Yoki video URL (MP4 / M3U8)</label>
+          <input id="episodeVideoUrl" name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
+          <small>M3U8 uchun video serverida saytga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
+        </div>
+        <div class="episode-field">
+          <label for="episodeSortOrder">Tartib</label>
+          <input id="episodeSortOrder" name="sort_order" type="number" value="0">
+        </div>
+      </div>
       <progress id="episodeUploadProgress" class="upload-progress" max="100" value="0" aria-label="Qism videosi yuklanish jarayoni" hidden></progress>
       <p id="episodeSaveStatus" class="upload-status" role="status" aria-live="polite"></p>
       <div class="modal-actions"><button type="button" id="closeEpisodeModal">Bekor qilish</button><button type="submit" class="red-button">Saqlash</button></div>
@@ -607,6 +629,6 @@
   </div>
 
   <script defer src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script defer src="{{ url_for('static', filename='js/admin.js', v='admin-password-20261225') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/admin.js', v='admin-stable-catalog-20261225') }}"></script>
 </body>
 </html>

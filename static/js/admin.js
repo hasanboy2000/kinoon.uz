@@ -53,27 +53,22 @@ let adminCatalogRevision = null
 let adminCatalogStatus = null
 let adminCatalogReloadTimer = null
 let lastAdminCatalogReloadAt = 0
-let adminReloadingRevision = null
 
-function scheduleAdminCatalogReload(delayMs = 700, revision = null) {
+try {
+  sessionStorage.removeItem('kinoon-pending-admin-revision')
+  sessionStorage.removeItem('kinoon-admin-retry-count')
+} catch (error) {
+  console.warn('Eski admin yangilash holatini tozalab bo‘lmadi.', error)
+}
+
+function scheduleAdminCatalogReload(delayMs = 700) {
   if (adminCatalogReloadTimer) window.clearTimeout(adminCatalogReloadTimer)
-  const nextRevision = Number(revision)
-  if (Number.isInteger(nextRevision)) {
-    if (adminReloadingRevision === nextRevision) return
-    adminReloadingRevision = nextRevision
-  }
   adminCatalogReloadTimer = window.setTimeout(() => {
     adminCatalogReloadTimer = null
     const now = Date.now()
     if (!episodeModal?.hidden || document.querySelector('.content-modal-backdrop:not([hidden])')) return
     if (now - lastAdminCatalogReloadAt < 1000) return
     lastAdminCatalogReloadAt = now
-    if (revision) {
-      try {
-        sessionStorage.setItem('kinoon-pending-admin-revision', String(revision))
-        sessionStorage.setItem('kinoon-admin-retry-count', '0')
-      } catch (_) {}
-    }
     window.location.reload()
   }, delayMs)
 }
@@ -96,7 +91,6 @@ async function checkAdminCatalogConnection() {
       adminCatalogRevision = revision
       adminCatalogStatus = nextStatus
       document.body.dataset.serverConnected = 'true'
-      scheduleAdminCatalogReload(300, revision)
     } else if (nextStatus !== adminCatalogStatus) {
       adminCatalogStatus = nextStatus
       document.body.dataset.serverConnected = 'true'
@@ -106,35 +100,7 @@ async function checkAdminCatalogConnection() {
   }
 }
 
-async function verifyAdminCatalogReload() {
-  let targetRevision = ''
-  let retryCount = 0
-  try {
-    targetRevision = sessionStorage.getItem('kinoon-pending-admin-revision') || ''
-    retryCount = Number(sessionStorage.getItem('kinoon-admin-retry-count') || 0)
-  } catch (_) {}
-  if (!targetRevision) return
-  try {
-    const response = await fetch('/api/catalog-status', {cache: 'no-store', credentials: 'same-origin'})
-    if (!response.ok) throw new Error('catalog status unavailable')
-    const data = await response.json()
-    if (String(data.revision) === targetRevision) {
-      sessionStorage.removeItem('kinoon-pending-admin-revision')
-      sessionStorage.removeItem('kinoon-admin-retry-count')
-      return
-    }
-    if (retryCount < 12) {
-      sessionStorage.setItem('kinoon-admin-retry-count', String(retryCount + 1))
-      window.setTimeout(() => window.location.reload(), 750)
-    } else {
-      sessionStorage.removeItem('kinoon-pending-admin-revision')
-      sessionStorage.removeItem('kinoon-admin-retry-count')
-    }
-  } catch (_) {}
-}
-
 checkAdminCatalogConnection()
-verifyAdminCatalogReload()
 setInterval(checkAdminCatalogConnection, 5_000)
 
 async function refreshApplicationErrors() {
@@ -874,6 +840,9 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && contentModal && !contentModal.hidden) {
     closeContentModal()
   }
+  if (event.key === 'Escape' && episodeModal && !episodeModal.hidden) {
+    closeEpisodeModal()
+  }
 })
 
 contentForm?.addEventListener('submit', async event => {
@@ -920,7 +889,7 @@ contentForm?.addEventListener('submit', async event => {
       const {uploadVideoWithFallback} =
         await import('/static/js/video-upload.js?v=bunny-failover-3')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'R2’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -968,7 +937,8 @@ contentForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: true,
-            preferR2: false
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -1588,6 +1558,7 @@ document.querySelectorAll('.open-episode, #openEpisode').forEach(button => {
     episodeContentSelect.disabled = true
     episodeContentSelect.required = true
     episodeModal.hidden = false
+    document.body.style.overflow = 'hidden'
     saveButton.disabled = true
     updateUploadStatus(status, progress, 'Kontent ro‘yxati yangilanmoqda...', 'loading')
     let contentSelectionAvailable = false
@@ -1661,7 +1632,17 @@ document.querySelectorAll('.episode-edit').forEach(button => {
     episodeModal.hidden = false
   })
 })
-document.getElementById('closeEpisodeModal')?.addEventListener('click', () => episodeModal.hidden = true)
+function closeEpisodeModal() {
+  if (!episodeModal) return
+  episodeModal.hidden = true
+  document.body.style.overflow = ''
+}
+
+document.getElementById('closeEpisodeModal')?.addEventListener('click', closeEpisodeModal)
+document.getElementById('closeEpisodeModalIcon')?.addEventListener('click', closeEpisodeModal)
+episodeModal?.addEventListener('click', event => {
+  if (event.target === episodeModal) closeEpisodeModal()
+})
 
 function addSavedEpisodeRow(episode) {
   const panelId = {
@@ -1856,7 +1837,8 @@ async function saveEpisodeBatch(files) {
           },
           {
             waitForProcessing: true,
-            preferR2: false
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', uploadResult.videoUrl)
@@ -1971,7 +1953,7 @@ episodeForm?.addEventListener('submit', async event => {
       const {uploadVideoWithFallback} =
         await import('/static/js/video-upload.js?v=bunny-failover-3')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'R2’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -2019,7 +2001,8 @@ episodeForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: true,
-            preferR2: false
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)

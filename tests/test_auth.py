@@ -290,10 +290,10 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertRegex(page, r'<script defer src="/static/js/error-reporting\.js\?v=1"></script>')
         self.assertRegex(page, r'<script defer src="/static/js/admin\.js\?v=[^"]+"></script>')
-        self.assertIn('href="/static/css/admin.css?v=admin-neon-20261225-v7"', page)
+        self.assertIn('href="/static/css/admin.css?v=admin-neon-20261225-v10"', page)
         self.assertIn('img/admin-icons/movie-tr-turk.webp', page)
         self.assertIn('img/admin-empty-cinema.webp', page)
-        self.assertIn('src="/static/js/admin.js?v=admin-password-20261225"', page)
+        self.assertIn('src="/static/js/admin.js?v=admin-stable-catalog-20261225"', page)
 
     def test_admin_login_uses_small_stylesheet_and_no_prefilled_credentials(self):
         response = self.client.get("/admin")

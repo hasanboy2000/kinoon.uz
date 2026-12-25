@@ -8,7 +8,7 @@
   <meta name="description" content="KINOON video yuklash boshqaruvi.">
   <title>KINOON — Video yuklash</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-20261225-v7') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-20261225-v10') }}">
 </head>
 <body class="bunny-upload-page">
   <header class="bunny-upload-header">
@@ -20,7 +20,7 @@
     <div class="bunny-upload-heading">
       <span class="admin-hero-kicker">KINOONUZ · ADMIN</span>
       <h1>Video yuklash</h1>
-      <p>Video faylini tanlang, yuklash va saqlash jarayonini shu oynada kuzating.</p>
+      <p>Video faylini tanlang, R2’ga yuklash va saqlash jarayonini shu oynada kuzating.</p>
     </div>
     <section class="bunny-upload-card" aria-label="Video yuklash formasi">
       <label class="video-dropzone" for="videoFile">
@@ -104,13 +104,15 @@
             progress.textContent = `${percent}%`;
             progressBar.value = percent;
           },
-          {preferR2: false, waitForProcessing: true}
+          {preferR2: true, queueR2: true, waitForProcessing: false}
         );
 
         status.classList.remove("error");
-        status.textContent = uploadedVideo.processingPending
-          ? `"${file.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi: `
-          : `"${file.name}" yuklandi: `;
+        status.textContent = uploadedVideo.provider === "R2"
+          ? `"${file.name}" R2’ga yuklandi: `
+          : uploadedVideo.processingPending
+            ? `"${file.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi: `
+            : `"${file.name}" yuklandi: `;
         const videoLink = document.createElement("a");
         videoLink.href = uploadedVideo.videoUrl;
         videoLink.target = "_blank";
@@ -138,7 +140,7 @@
         if (!saveResponse.ok || !saved.ok) {
           throw new Error(saved.error || "Video yuklandi, lekin katalogga saqlanmadi.");
         }
-        status.textContent = `"${title}" Bunny’ga yuklandi va admin hamda foydalanuvchi katalogiga saqlandi: `;
+        status.textContent = `"${title}" R2’ga yuklandi va admin hamda foydalanuvchi katalogiga saqlandi: `;
         status.append(videoLink);
         progressBar.value = 100;
         progress.textContent = "100%";
