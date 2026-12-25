@@ -282,6 +282,11 @@ DEFAULT_SETTINGS = {
     "bot_token": "",
     "bot_username": TELEGRAM_BOT_USERNAME or TELEGRAM_BOT_DEFAULT_USERNAME,
     "carousel_interval_seconds": 2,
+    "copyright_notice": "© KINOON. Barcha huquqlar himoyalangan.",
+    "copyright_about": "KINOON — kino, serial va anime kontentlarini onlayn ko‘rish uchun yaratilgan platforma.",
+    "copyright_policy": "KINOON platformaning interfeysi, logotipi, original matnlari va dizayn elementlariga ega. Katalogdagi videolarning huquqlari tegishli ishlab chiqaruvchilar, prodyuserlar, telekanallar va huquq egalariga tegishli.",
+    "copyright_disclaimer": "KINOON kontentni noqonuniy nashr yoki tarqatishni ma’qullamaydi. Huquq egasi mualliflik huquqi buzilganini isbotlagan holda murojaat qabul qilinadi; dalillar tekshirilib, zarur hollarda kontent olib tashlanadi.",
+    "copyright_dmca": "Mualliflik huquqi bilan himoyalangan material bo‘yicha asar nomi, huquq egasi ekanligini tasdiqlovchi ma’lumot, aloqa ma’lumoti va platformadagi aniq kontent havolasini yuboring.",
 }
 if not DATABASE_URL and not SETTINGS_FILE.exists():
     SETTINGS_FILE.write_text(json.dumps({
@@ -1194,6 +1199,47 @@ def verify_password(password, password_hash):
     return hmac.compare_digest(candidate, digest)
 
 
+def get_admin_password_hash():
+    with get_db() as db:
+        row = db.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key=?",
+            ("admin_auth",),
+        ).fetchone()
+    if not row:
+        return ""
+    try:
+        stored_auth = json.loads(row["setting_value"])
+    except json.JSONDecodeError as error:
+        app.logger.exception("Stored admin authentication settings are invalid")
+        raise RuntimeError("Stored admin authentication settings are invalid") from error
+    password_hash = stored_auth.get("password_hash") if isinstance(stored_auth, dict) else None
+    if not isinstance(password_hash, str) or not password_hash:
+        app.logger.error("Stored admin authentication settings have no password hash")
+        raise RuntimeError("Stored admin authentication settings have no password hash")
+    return password_hash
+
+
+def save_admin_password_hash(password_hash):
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO app_settings (setting_key,setting_value) VALUES (?,?)
+               ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value""",
+            ("admin_auth", json.dumps({"password_hash": password_hash})),
+        )
+
+
+def verify_admin_password(password):
+    if not isinstance(password, str):
+        return False
+    stored_hash = get_admin_password_hash()
+    if stored_hash:
+        return verify_password(password, stored_hash)
+    return bool(ADMIN_PASSWORD) and hmac.compare_digest(
+        password.encode("utf-8"),
+        ADMIN_PASSWORD.encode("utf-8"),
+    )
+
+
 def create_unique_public_id(db):
     while True:
         public_id = f"{secrets.randbelow(10000000):07d}"
@@ -2059,12 +2105,20 @@ def complete_provider_login(provider, subject, display_name="", picture_url=""):
         provider, subject, display_name, link_account_id=link_account_id
     )
     account_id = account["id"]
-    if picture_url and not account["avatar"]:
+    current_avatar = str(account["avatar"] or "").strip()
+    google_avatar = google_profile_picture_url(current_avatar)
+    if picture_url and (not current_avatar or google_avatar):
         with get_db() as db:
-            db.execute(
-                "UPDATE accounts SET avatar=? WHERE id=? AND (avatar IS NULL OR avatar='')",
-                (picture_url, account_id),
-            )
+            if google_avatar:
+                db.execute(
+                    "UPDATE accounts SET avatar=? WHERE id=? AND avatar=?",
+                    (picture_url, account_id, current_avatar),
+                )
+            else:
+                db.execute(
+                    "UPDATE accounts SET avatar=? WHERE id=? AND (avatar IS NULL OR avatar='')",
+                    (picture_url, account_id),
+                )
     session.clear()
     session["authenticated"] = True
     session["account_id"] = account_id
@@ -2439,6 +2493,11 @@ def _cached_home(revision, authenticated, auth_error, database_file):
     return render_template(
         "index.html",
         authenticated=authenticated,
+        copyright_notice=settings.get("copyright_notice", DEFAULT_SETTINGS["copyright_notice"]),
+        copyright_about=settings.get("copyright_about", DEFAULT_SETTINGS["copyright_about"]),
+        copyright_policy=settings.get("copyright_policy", DEFAULT_SETTINGS["copyright_policy"]),
+        copyright_disclaimer=settings.get("copyright_disclaimer", DEFAULT_SETTINGS["copyright_disclaimer"]),
+        copyright_dmca=settings.get("copyright_dmca", DEFAULT_SETTINGS["copyright_dmca"]),
         telegram_link=(
             settings.get("telegram_link")
             or (
@@ -2685,17 +2744,51 @@ def _cached_admin(revision, database_file):
 def admin_login():
     data = request.form
     username = data.get("username", "").encode("utf-8")
-    password = data.get("password", "").encode("utf-8")
     if (
         ADMIN_USERNAME
-        and ADMIN_PASSWORD
         and hmac.compare_digest(username, ADMIN_USERNAME.encode("utf-8"))
-        and hmac.compare_digest(password, ADMIN_PASSWORD.encode("utf-8"))
+        and verify_admin_password(data.get("password", ""))
     ):
         session.permanent = True
         session["admin_authenticated"] = True
         return redirect(url_for("admin"))
     return render_template("admin_login.html", error="Login yoki parol noto'g'ri")
+
+
+@app.post("/admin/change-password")
+def admin_change_password():
+    if not session.get("admin_authenticated"):
+        return jsonify({"ok": False, "error": "Admin sessiyasi kerak"}), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = request.form
+    current_password = data.get("current_password", "")
+    new_password = data.get("new_password", "")
+    confirm_password = data.get("confirm_password", "")
+    if not all(isinstance(value, str) for value in (
+        current_password,
+        new_password,
+        confirm_password,
+    )):
+        return jsonify({"ok": False, "error": "Parol maydonlari noto‘g‘ri."}), 400
+    if not verify_admin_password(current_password):
+        return jsonify({"ok": False, "error": "Joriy admin paroli noto‘g‘ri."}), 400
+    if len(new_password) < 12:
+        return jsonify({"ok": False, "error": "Yangi parol kamida 12 ta belgidan iborat bo‘lsin."}), 400
+    if len(new_password) > 256:
+        return jsonify({"ok": False, "error": "Yangi parol 256 belgidan oshmasligi kerak."}), 400
+    new_password_bytes = new_password.encode("utf-8")
+    if not hmac.compare_digest(new_password_bytes, confirm_password.encode("utf-8")):
+        return jsonify({"ok": False, "error": "Yangi parollar bir xil emas."}), 400
+    if hmac.compare_digest(current_password.encode("utf-8"), new_password_bytes):
+        return jsonify({"ok": False, "error": "Yangi parol joriy paroldan farq qilishi kerak."}), 400
+
+    save_admin_password_hash(hash_password(new_password))
+    session.clear()
+    session.permanent = True
+    session["admin_authenticated"] = True
+    return jsonify({"ok": True, "message": "Admin paroli muvaffaqiyatli o‘zgartirildi."})
 
 
 @app.get("/admin/session")
@@ -3355,6 +3448,15 @@ def admin_footer_settings():
 
     settings["social_links"] = social_links
     settings["contact_email"] = contact_email
+    for key in (
+        "copyright_notice",
+        "copyright_about",
+        "copyright_policy",
+        "copyright_disclaimer",
+        "copyright_dmca",
+    ):
+        if key in data:
+            settings[key] = str(data.get(key, "")).strip()
     bump_catalog_revision(settings)
     return jsonify({"ok": True})
 

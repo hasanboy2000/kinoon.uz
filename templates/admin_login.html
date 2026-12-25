@@ -8,7 +8,7 @@
   <meta name="description" content="KINOON administrator tizimiga kirish.">
   <title>KINOON — Admin kirish</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-login.css', v='admin-login-20261225-v2') }}">
 </head>
 <body class="login-page">
   <form class="login-card" method="post" action="/admin/login">
@@ -16,9 +16,9 @@
     <h1>Admin panelga kirish</h1>
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
     <label>Login</label>
-    <input name="username" value="admin" autocomplete="username">
+    <input type="text" name="username" autocomplete="username" required>
     <label>Parol</label>
-    <input type="password" name="password" value="123456" autocomplete="current-password">
+    <input type="password" name="password" autocomplete="current-password" required>
     <button type="submit">Kirish</button>
   </form>
 </body>

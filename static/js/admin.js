@@ -92,8 +92,12 @@ async function checkAdminCatalogConnection() {
     if (adminCatalogRevision === null) {
       adminCatalogRevision = revision
       adminCatalogStatus = nextStatus
-    } else if (nextStatus !== adminCatalogStatus) {
+    } else if (revision !== adminCatalogRevision) {
       adminCatalogRevision = revision
+      adminCatalogStatus = nextStatus
+      document.body.dataset.serverConnected = 'true'
+      scheduleAdminCatalogReload(300, revision)
+    } else if (nextStatus !== adminCatalogStatus) {
       adminCatalogStatus = nextStatus
       document.body.dataset.serverConnected = 'true'
     }
@@ -127,27 +131,6 @@ async function verifyAdminCatalogReload() {
       sessionStorage.removeItem('kinoon-admin-retry-count')
     }
   } catch (_) {}
-}
-
-if (typeof EventSource === 'function') {
-  const adminCatalogEvents = new EventSource('/api/catalog-events')
-  adminCatalogEvents.onopen = () => {
-    document.body.dataset.serverConnected = 'true'
-  }
-  adminCatalogEvents.onerror = () => {
-    document.body.dataset.serverConnected = 'false'
-  }
-  adminCatalogEvents.addEventListener('catalog-changed', event => {
-    try {
-      const data = JSON.parse(event.data)
-      const nextRevision = Number(data.revision)
-      if (adminCatalogRevision !== null && nextRevision !== adminCatalogRevision) {
-        scheduleAdminCatalogReload(300, nextRevision)
-      }
-      adminCatalogRevision = nextRevision
-      document.body.dataset.serverConnected = 'true'
-    } catch (_) {}
-  })
 }
 
 checkAdminCatalogConnection()
@@ -580,6 +563,30 @@ document.getElementById('telegramBotCancel')?.addEventListener('click', resetTel
 document.getElementById('settingsForm')?.addEventListener('submit', event => {
   event.preventDefault()
   saveSettings(event.currentTarget, 'settingsSaveResult')
+})
+document.getElementById('adminPasswordForm')?.addEventListener('submit', async event => {
+  event.preventDefault()
+  const form = event.currentTarget
+  const status = document.getElementById('adminPasswordSaveResult')
+  const button = form.querySelector('button[type="submit"]')
+  button.disabled = true
+  status.textContent = 'Parol o‘zgartirilmoqda...'
+  try {
+    const response = await fetch('/admin/change-password', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      credentials: 'same-origin',
+      body: JSON.stringify(Object.fromEntries(new FormData(form).entries()))
+    })
+    const data = await response.json()
+    if (!response.ok) throw new Error(data.error || 'Admin parolini o‘zgartirib bo‘lmadi.')
+    status.textContent = data.message || 'Admin paroli o‘zgartirildi.'
+    form.reset()
+  } catch (error) {
+    status.textContent = error.message || 'Admin parolini o‘zgartirib bo‘lmadi.'
+  } finally {
+    button.disabled = false
+  }
 })
 document.getElementById('restoreMediaFiles')?.addEventListener('click', async event => {
   const button = event.currentTarget

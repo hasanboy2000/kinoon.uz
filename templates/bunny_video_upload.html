@@ -8,13 +8,13 @@
   <meta name="description" content="KINOON video yuklash boshqaruvi.">
   <title>KINOON — Video yuklash</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='mobile-design-8') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-20261225-v7') }}">
 </head>
 <body class="bunny-upload-page">
   <header class="bunny-upload-header">
     <a class="upload-back" href="{{ url_for('admin') }}" aria-label="Admin panelga qaytish">←</a>
     <div class="bunny-upload-brand">{{ kinoon_logo() }}<span>Video yuklash</span></div>
-    <div class="mini-avatar" aria-label="Admin">A</div>
+    <div class="mini-avatar" aria-label="Admin"><img src="{{ url_for('static', filename='img/admin-icons/users.webp') }}" alt="" decoding="async"></div>
   </header>
   <main class="bunny-upload-shell">
     <div class="bunny-upload-heading">
@@ -30,8 +30,20 @@
         <small>Video faylni tanlash uchun tugmani bosing</small>
         <span class="dropzone-button">▱ &nbsp; Fayl tanlash</span>
       </label>
+      <div class="upload-content-fields">
+        <div class="upload-field">
+          <label class="upload-field-label" for="uploadContentType">Bo‘lim</label>
+          <select class="upload-type-select" id="uploadContentType" required>
+            <option value="movie">Kino</option>
+            <option value="serial">Serial</option>
+            <option value="anime">Anime</option>
+          </select>
+        </div>
+        <div class="upload-field">
       <label class="upload-field-label" for="videoTitle">Video nomi</label>
-      <input class="upload-title-input" id="videoTitle" type="text" maxlength="255" placeholder="Video nomini kiriting" required>
+          <input class="upload-title-input" id="videoTitle" type="text" maxlength="255" placeholder="Masalan: One Piece — 1-qism" required>
+        </div>
+      </div>
       <button id="uploadButton" class="upload-submit-button" type="button">Videoni yuklash <span aria-hidden="true">↗</span></button>
       <div class="upload-progress-card">
         <div class="upload-progress-heading"><b>Yuklash jarayoni</b><span id="progress">0%</span></div>
@@ -49,6 +61,7 @@
 
     const fileInput = document.getElementById("videoFile");
     const titleInput = document.getElementById("videoTitle");
+    const contentTypeSelect = document.getElementById("uploadContentType");
     const uploadButton = document.getElementById("uploadButton");
     const progressBar = document.getElementById("progressBar");
     const progress = document.getElementById("progress");
@@ -57,8 +70,9 @@
     uploadButton.addEventListener("click", async () => {
       const file = fileInput.files[0];
       const title = titleInput.value.trim();
+      const contentType = contentTypeSelect.value;
       if (!file || !title) {
-        status.textContent = "Video va nomini kiriting!";
+        status.textContent = "Video fayli va video nomini kiriting!";
         status.classList.add("error");
         return;
       }
@@ -102,6 +116,29 @@
         videoLink.target = "_blank";
         videoLink.rel = "noopener noreferrer";
         videoLink.textContent = "Videoni ochish";
+        status.append(videoLink);
+
+        status.textContent = `"${title}" katalogga saqlanmoqda...`;
+        const saveResponse = await fetch("/admin/content", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            title,
+            type: contentType,
+            video_url: uploadedVideo.videoUrl,
+            bunny_video_id: uploadedVideo.videoId || "",
+            quality: "HD",
+            active: 1,
+            min_age: 0,
+            sort_order: 0
+          })
+        });
+        const saved = await saveResponse.json().catch(() => ({}));
+        if (!saveResponse.ok || !saved.ok) {
+          throw new Error(saved.error || "Video yuklandi, lekin katalogga saqlanmadi.");
+        }
+        status.textContent = `"${title}" Bunny’ga yuklandi va admin hamda foydalanuvchi katalogiga saqlandi: `;
         status.append(videoLink);
         progressBar.value = 100;
         progress.textContent = "100%";

@@ -58,17 +58,16 @@
   <link rel="canonical" href="https://kinoonuz.uz/">
   <link rel="ard" href="https://kinoonuz.uz/.well-known/ard.json" type="application/ai-catalog+json">
   <link rel="ai-catalog" href="https://kinoonuz.uz/.well-known/ai-catalog.json" type="application/ai-catalog+json">
-  <link rel="preconnect" href="{{ url_for('static', filename='') }}" crossorigin>
   {% if google_site_verification %}
   <meta name="google-site-verification" content="{{ google_site_verification }}">
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   {% if media_origin %}<link rel="preconnect" href="{{ media_origin }}" crossorigin>{% endif %}
-  {% set app_js = url_for('static', filename='js/app.js', v='catalog-sse-fallback-20261224') %}
+  {% set app_js = url_for('static', filename='js/app.js', v='copyright-admin-20261225-v2') %}
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='kinoon-pagespeed-layout-20261225') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='kinoon-sidebar-icon-crops-20261225') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}
@@ -104,25 +103,25 @@
   <div class="app">
     <aside class="desktop-sidebar" aria-label="Asosiy navigatsiya">
       <nav class="desktop-sidebar-nav">
-        <button class="active" type="button" data-section="home"><span aria-hidden="true">⌂</span>Bosh Sahifa</button>
-        <button type="button" data-sidebar-account="favorites"><span aria-hidden="true">♡</span>Sevimlilar</button>
+        <button class="active" type="button" data-section="home"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/01-home.png') }}" alt=""></span>Bosh Sahifa</button>
+        <button type="button" data-sidebar-account="favorites"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/02-favorites.png') }}" alt=""></span>Sevimlilar</button>
         <details class="desktop-sidebar-group" open>
-          <summary><span aria-hidden="true">☷</span>Bo‘limlar <b aria-hidden="true">⌄</b></summary>
+          <summary><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/03-sections.png') }}" alt=""></span>Bo‘limlar <b aria-hidden="true">⌄</b></summary>
           <div class="desktop-sidebar-options">
-            <button type="button" data-section="catalog"><span aria-hidden="true">▤</span>Tarjima kinolar</button>
-            <button type="button" data-section="catalog"><span aria-hidden="true">◎</span>Hind kinolari</button>
-            <button type="button" data-section="catalog" data-language="en"><span aria-hidden="true">◎</span>Ingliz kinolari</button>
-            <button type="button" data-section="serials" data-language="uz"><span aria-hidden="true">▣</span>O‘zbek seriali</button>
-            <button type="button" data-section="serials" data-language="tr"><span aria-hidden="true">▣</span>Turk seriali</button>
-            <button type="button" data-section="serials" data-language="kk"><span aria-hidden="true">▣</span>Qozoq seriali</button>
-            <button type="button" data-section="serials" data-language="ru"><span aria-hidden="true">▣</span>Rus seriali</button>
-            <button type="button" data-section="serials"><span aria-hidden="true">▣</span>Seriallar</button>
-            <button type="button" data-section="anime"><span aria-hidden="true">▧</span>Animelar</button>
-            <button type="button" data-sidebar-action="shorts"><span aria-hidden="true">★</span>Treylerlar</button>
+            <button type="button" data-section="catalog"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/04-translate.png') }}" alt=""></span>Tarjima kinolar</button>
+            <button type="button" data-section="catalog"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/05-india.png') }}" alt=""></span>Hind kinolari</button>
+            <button type="button" data-section="catalog" data-language="en"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/06-uk.png') }}" alt=""></span>Ingliz kinolari</button>
+            <button type="button" data-section="serials" data-language="uz"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/07-uzbek.png') }}" alt=""></span>O‘zbek seriali</button>
+            <button type="button" data-section="serials" data-language="tr"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/08-turkey.png') }}" alt=""></span>Turk seriali</button>
+            <button type="button" data-section="serials" data-language="kk"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/09-kazakhstan.png') }}" alt=""></span>Qozoq seriali</button>
+            <button type="button" data-section="serials" data-language="ru"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/10-russia.png') }}" alt=""></span>Rus seriali</button>
+            <button type="button" data-section="serials"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/11-series.png') }}" alt=""></span>Seriallar</button>
+            <button type="button" data-section="anime"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/12-anime.png') }}" alt=""></span>Animelar</button>
+            <button type="button" data-sidebar-action="shorts"><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/13-trailers.png') }}" alt=""></span>Treylerlar</button>
           </div>
         </details>
-        <button type="button" data-mobile-menu-premieres><span aria-hidden="true">▦</span>Premyeralar</button>
-        <button type="button" data-open-all-collection><span aria-hidden="true">◉</span>Kolleksiyalar <span class="desktop-sidebar-caret">⌄</span></button>
+        <button type="button" data-mobile-menu-premieres><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/14-premieres.png') }}" alt=""></span>Premyeralar</button>
+        <button type="button" data-open-all-collection><span aria-hidden="true"><img src="{{ url_for('static', filename='img/sidebar-icons/15-collections.png') }}" alt=""></span>Kolleksiyalar <span class="desktop-sidebar-caret">⌄</span></button>
       </nav>
       <button class="desktop-sidebar-theme" id="desktopThemeToggle" type="button" aria-pressed="false"><span aria-hidden="true">☼</span>Kunduzgi ko‘rinish</button>
     </aside>
@@ -201,11 +200,12 @@
       <button id="openFavorites">☆ Sevimlilar</button>
       <button id="openHistory">◷ Ko'rishlar tarixi</button>
       <button id="openAccountSettings">⚙ Sozlamalar</button>
+      <button id="openCopyrightInfo">© Mualliflik huquqi</button>
       <button class="logout" id="logoutButton">Chiqish</button>
     </aside>
 
     <main>
-      <section class="content-section home-shelf public-view" data-view="home">
+      <section class="content-section home-shelf public-view active" data-view="home">
         {% if homepage_media %}
         <div class="section-heading premiere-heading"><h2>Premyeralar</h2><span>KINOON tanlovi</span></div>
         <div class="premiere-carousel" id="premiereCarousel" data-carousel-interval="{{ carousel_interval }}">
@@ -215,8 +215,6 @@
           <div class="premiere-dots" id="premiereDots"></div>
         </div>
         <script id="premiereData" type="application/json">{{ homepage_media|tojson }}</script>
-        {% else %}
-        <div class="content-panel empty-promo">Reklama karuselida ko‘rsatish uchun admin paneldan kino, serial yoki anime qo‘shing.</div>
         {% endif %}
 
         <section class="home-shelf content-panel home-collections">
@@ -430,12 +428,18 @@
 
     </main>
 
-    <footer class="site-footer" data-telegram-url="{{ telegram_link }}" data-contact-email="{{ contact_email }}">
+    <footer class="site-footer" data-telegram-url="{{ telegram_link }}" data-contact-email="{{ contact_email }}"
+      data-copyright-notice="{{ copyright_notice }}"
+      data-copyright-about="{{ copyright_about }}"
+      data-copyright-policy="{{ copyright_policy }}"
+      data-copyright-disclaimer="{{ copyright_disclaimer }}"
+      data-copyright-dmca="{{ copyright_dmca }}">
       <div class="footer-main">
         <a class="footer-logo brand brand-home" href="#home" aria-label="KINOON bosh sahifasi">{{ kinoon_logo() }}</a>
         <p class="footer-tagline">O‘zbek tilidagi kino va seriallar uchun onlayn kino teatr.</p>
         <nav class="footer-shortcuts" aria-label="Footer ma’lumotlari">
           <button type="button" data-footer-panel="ads">Reklama</button>
+          <button type="button" data-footer-panel="about">KINOON haqida</button>
           <button type="button" data-footer-panel="dmca">DMCA</button>
           <button type="button" data-footer-panel="terms">Sayt qoidalari</button>
           <button type="button" data-footer-panel="contact">Qayta aloqa</button>
@@ -648,12 +652,20 @@
                   <input id="profileAvatarInput" class="account-file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profileAvatarHelp">
                   <label class="account-avatar-upload" for="profileAvatarInput">Rasm yuklash uchun bosing</label>
                   <small id="profileAvatarHelp">JPG, PNG yoki WEBP · 5 MB gacha</small>
-                  <small id="profileAvatarFileName" aria-live="polite">Google profilingizdagi rasm ishlatiladi</small>
+                  <small id="profileAvatarFileName" aria-live="polite">Google rasm yoki ismning birinchi harfi ko‘rsatiladi</small>
                 </div>
               </div>
               <p class="account-form-status" id="profileSettingsStatus" role="status" aria-live="polite"></p>
               <button class="account-save" id="saveProfileSettings" type="button">Saqlash</button>
             </div>
+            <section class="account-form-card account-copyright-card" id="accountCopyrightSection">
+              <h3>KINOON mualliflik huquqi</h3>
+              <p class="account-copyright-notice">{{ copyright_notice }}</p>
+              <p>{{ copyright_about }}</p>
+              <p>{{ copyright_policy }}</p>
+              <p><strong>Mas’uliyat:</strong> {{ copyright_disclaimer }}</p>
+              <button class="account-save account-save-secondary" type="button" data-footer-panel="dmca">Mualliflik huquqi bo‘yicha murojaat</button>
+            </section>
           </section>
           <section class="account-tab" id="passwordTab" hidden>
             <h2>Parol</h2>

@@ -1,0 +1,21 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--admin-accent:#a24fe8;--admin-muted:#b6a8c6}
+body{margin:0;min-height:100vh;background:#090711;color:#f7f2ff;font-family:Inter,Montserrat,Arial,sans-serif}
+.login-page{position:relative;isolation:isolate;display:grid;min-height:100vh;place-items:center;overflow:hidden;padding:24px;background:radial-gradient(ellipse at 50% 15%,rgba(145,66,222,.24),transparent 42%),#090711}
+.login-page:before{position:absolute;z-index:-1;inset:0;content:"";background:linear-gradient(rgba(9,7,17,.72),rgba(9,7,17,.91)),url("../img/admin-cinema-background.webp") center/cover no-repeat;opacity:.88}
+.login-card{position:relative;width:min(410px,calc(100vw - 32px));padding:32px;border:1px solid rgba(195,137,255,.34);border-radius:22px;background:rgba(20,14,30,.92);box-shadow:0 28px 90px rgba(0,0,0,.58),0 0 55px rgba(142,70,215,.15);backdrop-filter:blur(18px);animation:login-enter .45s ease both}
+.brand{display:flex;align-items:center;min-height:48px;color:#fff;font-size:22px;font-weight:900}
+.brand .brand-mark{display:inline-flex;width:38px;height:26px;flex:none;margin:0 5px 0 0;filter:drop-shadow(0 0 8px rgba(180,104,255,.55))}
+.brand .brand-mark svg{display:block;width:100%;height:100%;overflow:visible}
+.brand .brand-name{color:#f8f8f8;line-height:1;letter-spacing:.025em}
+.brand>b{margin-left:10px;padding-left:10px;border-left:1px solid rgba(195,137,255,.28);color:#c7a4f3;font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.login-card h1{margin:21px 0 18px;font-size:23px;letter-spacing:-.025em}
+.login-card label{display:block;margin:14px 0 7px;color:var(--admin-muted);font-size:12px;font-weight:650}
+.login-card input{width:100%;height:46px;padding:0 13px;border:1px solid rgba(187,132,240,.24);border-radius:11px;background:rgba(8,6,14,.78);color:#fff}
+.login-card input:focus{border-color:#be80ff;outline:2px solid rgba(178,105,242,.2)}
+.login-card button{width:100%;height:46px;margin-top:20px;border:1px solid rgba(222,182,255,.35);border-radius:12px;background:linear-gradient(110deg,#a346ed,#7839cb);box-shadow:0 9px 24px rgba(151,65,226,.28);color:#fff;font-weight:800;cursor:pointer;transition:transform .2s ease,filter .2s ease}
+.login-card button:hover{transform:translateY(-2px);filter:brightness(1.1)}
+.error{padding:10px 12px;border:1px solid rgba(255,125,152,.25);border-radius:10px;background:rgba(167,44,81,.12);color:#ffabbc;font-size:12px}
+@keyframes login-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:600px){.login-page{padding:14px}.login-card{padding:24px}.login-card input{font-size:16px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

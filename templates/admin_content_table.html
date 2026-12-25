@@ -11,7 +11,13 @@
     <td><button class="row-edit" data-id="{{ item.id }}">✎</button> <button class="row-delete" data-id="{{ item.id }}">⊗</button></td>
   </tr>
   {% else %}
-  <tr><td colspan="{{ 8 if show_content_type|default(false) and show_video_link|default(false) else 7 if show_content_type|default(false) or show_video_link|default(false) else 6 }}" class="empty-row">Kontent hali qo'shilmagan.</td></tr>
+  <tr class="admin-empty-state"><td colspan="{{ 8 if show_content_type|default(false) and show_video_link|default(false) else 7 if show_content_type|default(false) or show_video_link|default(false) else 6 }}" class="empty-row">
+    <div class="admin-empty-content">
+      <span class="admin-empty-icon" aria-hidden="true"><img src="{{ url_for('static', filename='img/admin-empty-cinema.webp') }}" alt="" decoding="async"></span>
+      <strong>Kontent hali qo'shilmagan.</strong>
+      <small>Yangi kontent qo‘shilgach, shu yerda ko‘rinadi.</small>
+    </div>
+  </td></tr>
   {% endfor %}
   {% if show_episodes|default(false) %}
     {% for episode in episodes %}

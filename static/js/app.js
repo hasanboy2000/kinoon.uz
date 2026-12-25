@@ -630,7 +630,7 @@ async function openAccountModal(tab = 'favorites') {
     if (!document.getElementById('profileAvatarInput').files.length) {
       document.getElementById('profileAvatarFileName').textContent = data.profile.avatar
         ? 'Joriy profil rasmi'
-        : 'Google profilingizdagi rasm ishlatiladi'
+        : 'Google rasm yoki ismning birinchi harfi ko‘rsatiladi'
     }
   } catch (error) {
     showErrorToast(error.message || 'Profil ma’lumotlarini yuklab bo‘lmadi.')
@@ -669,6 +669,12 @@ function renderAccountHistory(gridId, items) {
 document.getElementById('openFavorites')?.addEventListener('click', () => openAccountModal('favorites'))
 document.getElementById('openHistory')?.addEventListener('click', () => openAccountModal('history'))
 document.getElementById('openAccountSettings')?.addEventListener('click', () => openAccountModal('settings'))
+document.getElementById('openCopyrightInfo')?.addEventListener('click', async () => {
+  await openAccountModal('settings')
+  window.setTimeout(() => {
+    document.getElementById('accountCopyrightSection')?.scrollIntoView({block: 'start', behavior: 'smooth'})
+  }, 50)
+})
 document.getElementById('openProfileEdit')?.addEventListener('click', () => openAccountModal('settings'))
 document.querySelectorAll('[data-account-tab]').forEach(button => {
   button.addEventListener('click', () => openAccountModal(button.dataset.accountTab))
@@ -713,7 +719,7 @@ document.getElementById('saveProfileSettings')?.addEventListener('click', async 
     document.getElementById('profileAvatarInput').value = ''
     document.getElementById('profileAvatarFileName').textContent = avatar
       ? 'Joriy profil rasmi'
-      : 'Google profilingizdagi rasm ishlatiladi'
+      : 'Google rasm yoki ismning birinchi harfi ko‘rsatiladi'
     if (profileAvatarObjectUrl) URL.revokeObjectURL(profileAvatarObjectUrl)
     profileAvatarObjectUrl = ''
     status.textContent = 'Profil ma’lumotlari saqlandi.'
@@ -5118,7 +5124,7 @@ const footerPanelDefinitions = {
   },
   about: {
     title: 'KINOON haqida',
-    text: 'KINOON — kino, serial va anime katalogi. Katalogdagi tashqi video manbalari tegishli provayderlar tomonidan boshqariladi.'
+    text: 'KINOON — turli tillardagi kino, serial va anime kontentlarini bir joyda ko‘rish va boshqarish uchun yaratilgan onlayn platforma. KINOON platformaning interfeysi, logotipi, original matnlari va dizayn elementlari mualliflik huquqi bilan himoyalangan. Videolar, seriallar va animeralarning huquqlari tegishli ishlab chiqaruvchilar, prodyuserlar, telekanallar va huquq egalariga tegishli.'
   },
   help: {
     title: 'Yordam markazi',
@@ -5161,7 +5167,7 @@ const footerPanelDefinitions = {
   },
   dmca: {
     title: 'DMCA va mualliflik huquqi',
-    text: 'Mualliflik huquqi bilan himoyalangan material bo‘yicha murojaatda asar nomi, huquq egasi ekaningizni tasdiqlovchi ma’lumot va tegishli video havolasini yuboring. Murojaat admin panelda ko‘rib chiqish uchun saqlanadi.',
+    text: 'KINOON mualliflik huquqlarini hurmat qiladi va noqonuniy nashr qilingan kontentni ko‘rib chiqish hamda zarur hollarda olib tashlashga majburdir. Murojaatda asar nomi, huquq egasi ekaningizni tasdiqlovchi ma’lumot, sizning to‘liq ismingiz yoki tashkilot nomingiz, aloqa ma’lumoti va platformadagi aniq kontent havolasini ko‘rsating. Buzilgan huquq haqida murojaat noto‘g‘ri yoki yolg‘on bo‘lsa, mas’uliyat murojaat yuborgan shaxsga tegishli bo‘lishi mumkin.',
     actions: [{label: 'DMCA murojaatini yuborish', panel: 'contact'}]
   },
   privacy: {
@@ -5180,9 +5186,24 @@ const footerPanelDefinitions = {
   }
 }
 
+const footerLegalSettings = document.querySelector('.site-footer')?.dataset || {}
+if (footerLegalSettings.copyrightAbout) {
+  footerPanelDefinitions.about.text = footerLegalSettings.copyrightAbout
+}
+if (footerLegalSettings.copyrightPolicy || footerLegalSettings.copyrightDisclaimer) {
+  footerPanelDefinitions.terms.text = [
+    footerLegalSettings.copyrightPolicy,
+    footerLegalSettings.copyrightDisclaimer
+  ].filter(Boolean).join(' ')
+}
+if (footerLegalSettings.copyrightDmca) {
+  footerPanelDefinitions.dmca.text = footerLegalSettings.copyrightDmca
+}
+
 function closeFooterPanel() {
   footerPanelElement.hidden = true
-  document.body.style.overflow = ''
+  const accountModal = document.getElementById('accountModal')
+  document.body.style.overflow = accountModal && !accountModal.hidden ? 'hidden' : ''
 }
 
 function openFooterPanel(panelName) {
@@ -5339,8 +5360,10 @@ document.getElementById('closeFooterPanel').addEventListener('click', closeFoote
 footerPanelElement.addEventListener('click', event => {
   if (event.target === footerPanelElement) closeFooterPanel()
 })
-document.getElementById('footerYear').textContent = String(new Date().getFullYear())
-document.getElementById('catalogHeaderYear').textContent = String(new Date().getFullYear())
+const currentYear = String(new Date().getFullYear())
+document.getElementById('footerYear').textContent = currentYear
+document.getElementById('accountCopyrightYear').textContent = currentYear
+document.getElementById('catalogHeaderYear').textContent = currentYear
 
 document.getElementById('shareContent').addEventListener('click', async () => {
   const url = window.location.href

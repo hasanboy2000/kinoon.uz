@@ -1,4 +1,30 @@
 {% from "_brand_logo.html" import kinoon_logo %}
+{% macro admin_nav_icon(name) -%}
+<svg class="admin-nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  {% if name == 'dashboard' %}<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>
+  {% elif name == 'upload' %}<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+  {% elif name == 'play' %}<rect x="4" y="3" width="16" height="18" rx="3"/><path d="m10 8 5 4-5 4z"/>
+  {% elif name == 'movies' %}<path d="M4 8h16v12H4z"/><path d="m4 8 2-5h16l-2 5"/><path d="m8 3 3 5m3-5 3 5"/>
+  {% elif name == 'videos' %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16m10-16v16M3 8h4m10 0h4M3 16h4m10 0h4"/>
+  {% elif name == 'serials' %}<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6m-6 5h6m-6 5h4"/>
+  {% elif name == 'episodes' %}<path d="M5 5h2m4 0h8M5 12h2m4 0h8M5 19h2m4 0h8"/><path d="M8 3v4m0 3v4m0 3v4"/>
+  {% elif name == 'anime' %}<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/>
+  {% elif name == 'premium' %}<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>
+  {% elif name == 'contacts' %}<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-2 2v-5.2A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h8m-8 3h5"/>
+  {% elif name == 'bot' %}<path d="m21 3-7.2 18-3.6-7.2L3 10.2 21 3Z"/><path d="m10.2 13.8 4.1-4.1"/>
+  {% elif name == 'stats' %}<path d="M4 20V11m5 9V5m5 15v-7m5 7V8"/><path d="M2 20h20"/>
+  {% elif name == 'errors' %}<circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3h.01"/>
+  {% elif name == 'settings' %}<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 0 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 0 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 0 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 0 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 0 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 0 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 0 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 0 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z"/>
+  {% elif name == 'logout' %}<path d="M10 17v3H4V4h6v3"/><path d="M8 12h12m-4-4 4 4-4 4"/>
+  {% elif name == 'more' %}<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>
+  {% elif name == 'menu' %}<path d="M4 6h16M4 12h16M4 18h16"/>
+  {% else %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16m10-16v16"/>
+  {% endif %}
+</svg>
+{%- endmacro %}
+{% macro admin_nav_image(name) -%}
+<img class="admin-nav-image admin-nav-image-{{ name }}" src="{{ url_for('static', filename='img/admin-icons/' ~ name ~ '.webp') }}" alt="" decoding="async">
+{%- endmacro %}
 <!doctype html>
 <html lang="uz">
 <head>
@@ -8,7 +34,7 @@
   <meta name="description" content="KINOON administrator boshqaruv paneli.">
   <title>KINOON — Admin Panel</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-fast-20261220') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-20261225-v7') }}">
 </head>
 <body data-mobile-design="mobile-design-8">
   <aside class="sidebar" id="adminSidebar" aria-label="Admin menyusi">
@@ -18,36 +44,37 @@
       <button type="button" class="mobile-nav-close" id="mobileNavClose" aria-label="Menyuni yopish">×</button>
     </div>
     <nav>
-      <button class="active" title="Boshqaruv paneli" aria-label="Boshqaruv paneli" data-panel="dashboard"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Boshqaruv paneli</span></button>
-      <a href="{{ url_for('bunny_video_upload') }}" title="Video yuklash" aria-label="Video yuklash"><span class="nav-icon" aria-hidden="true">⬆</span><span class="nav-label">Video yuklash</span></a>
-      <button title="Shorts" aria-label="Shorts" data-panel="shorts"><span class="nav-icon" aria-hidden="true">▶</span><span class="nav-label">Shorts</span></button>
-      <button title="Barcha videolar" aria-label="Barcha videolar" data-panel="all-videos"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Barcha videolar</span></button>
+      <button class="active" title="Boshqaruv paneli" aria-label="Boshqaruv paneli" data-panel="dashboard"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('dashboard') }}</span><span class="nav-label">Boshqaruv paneli</span></button>
+      <a href="{{ url_for('bunny_video_upload') }}" title="Video yuklash" aria-label="Video yuklash"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('upload') }}</span><span class="nav-label">Video yuklash</span></a>
+      <button title="Shorts" aria-label="Shorts" data-panel="shorts"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('play') }}</span><span class="nav-label">Shorts</span></button>
+      <button title="Barcha videolar" aria-label="Barcha videolar" data-panel="all-videos"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('videos') }}</span><span class="nav-label">Barcha videolar</span></button>
       {% for section in movie_sections %}
-      <button title="{{ section.label }} kinolari" aria-label="{{ section.label }} kinolari" data-panel="movies-{{ section.code }}" data-title="{{ section.label }} kinolari"><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-label">{{ section.label.split(' ')[0] if section.code != 'other' else 'Boshqa' }}</span></button>
+      {% set section_icon = {'tr': 'movie-tr-turk', 'kk': 'movie-kz', 'uz': 'movie-uz', 'en': 'movie-en', 'ru': 'movie-ru'}.get(section.code, 'translate') %}
+      <button title="{{ section.label }} kinolari" aria-label="{{ section.label }} kinolari" data-panel="movies-{{ section.code }}" data-title="{{ section.label }} kinolari"><span class="nav-icon" aria-hidden="true">{{ admin_nav_image(section_icon) }}</span><span class="nav-label">{{ section.label.split(' ')[0] if section.code != 'other' else 'Boshqa' }}</span></button>
       {% endfor %}
-      <button title="Seriallar" aria-label="Seriallar" data-panel="serials"><span class="nav-icon" aria-hidden="true">◫</span><span class="nav-label">Seriallar</span></button>
-      <button title="Serial qismlari" aria-label="Serial qismlari" data-panel="serial-episodes"><span class="nav-icon" aria-hidden="true">▶</span><span class="nav-label">Serial qismlari</span></button>
-      <button title="Kino qismlari" aria-label="Kino qismlari" data-panel="movie-episodes"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Kino qismlari</span></button>
-      <button title="Anime" aria-label="Anime" data-panel="anime"><span class="nav-icon" aria-hidden="true">♧</span><span class="nav-label">Anime</span></button>
-      <button title="Premium videolar" aria-label="Premium videolar" data-panel="premium"><span class="nav-icon" aria-hidden="true">★</span><span class="nav-label">Premium videolar</span></button>
-      <button title="Murojaatlar" aria-label="Murojaatlar" data-panel="contacts"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">Murojaatlar</span></button>
-      <button title="Telegram bot" aria-label="Telegram bot" data-panel="bot"><span class="nav-icon" aria-hidden="true">✈</span><span class="nav-label">Telegram bot</span></button>
-      <button title="Statistika" aria-label="Statistika" data-panel="stats"><span class="nav-icon" aria-hidden="true">▥</span><span class="nav-label">Statistika</span></button>
-      <button title="Xatoliklar" aria-label="Xatoliklar" data-panel="errors"><span class="nav-icon" aria-hidden="true">!</span><span class="nav-label">Xatoliklar</span></button>
-      <button title="Sozlamalar" aria-label="Sozlamalar" data-panel="settings"><span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-label">Sozlamalar</span></button>
+      <button title="Seriallar" aria-label="Seriallar" data-panel="serials"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('serials') }}</span><span class="nav-label">Seriallar</span></button>
+      <button title="Serial qismlari" aria-label="Serial qismlari" data-panel="serial-episodes"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('episodes') }}</span><span class="nav-label">Serial qismlari</span></button>
+      <button title="Kino qismlari" aria-label="Kino qismlari" data-panel="movie-episodes"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('episodes') }}</span><span class="nav-label">Kino qismlari</span></button>
+      <button title="Anime" aria-label="Anime" data-panel="anime"><span class="nav-icon" aria-hidden="true">{{ admin_nav_image('anime') }}</span><span class="nav-label">Anime</span></button>
+      <button title="Premium videolar" aria-label="Premium videolar" data-panel="premium"><span class="nav-icon" aria-hidden="true">{{ admin_nav_image('premium') }}</span><span class="nav-label">Premium videolar</span></button>
+      <button title="Murojaatlar" aria-label="Murojaatlar" data-panel="contacts"><span class="nav-icon" aria-hidden="true">{{ admin_nav_image('contacts') }}</span><span class="nav-label">Murojaatlar</span></button>
+      <button title="Telegram bot" aria-label="Telegram bot" data-panel="bot"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('bot') }}</span><span class="nav-label">Telegram bot</span></button>
+      <button title="Statistika" aria-label="Statistika" data-panel="stats"><span class="nav-icon" aria-hidden="true">{{ admin_nav_image('stats') }}</span><span class="nav-label">Statistika</span></button>
+      <button title="Xatoliklar" aria-label="Xatoliklar" data-panel="errors"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('errors') }}</span><span class="nav-label">Xatoliklar</span></button>
+      <button title="Sozlamalar" aria-label="Sozlamalar" data-panel="settings"><span class="nav-icon" aria-hidden="true">{{ admin_nav_image('settings') }}</span><span class="nav-label">Sozlamalar</span></button>
     </nav>
-    <form method="post" action="/admin/logout"><button class="logout-link" type="submit" title="Chiqish" aria-label="Chiqish"><span aria-hidden="true">↪</span><span>Chiqish</span></button></form>
+    <form method="post" action="/admin/logout"><button class="logout-link" type="submit" title="Chiqish" aria-label="Chiqish"><span class="nav-icon" aria-hidden="true">{{ admin_nav_image('logout') }}</span><span>Chiqish</span></button></form>
   </aside>
 
   <main class="admin-main">
     <header class="admin-header">
       <div class="admin-header-title">
-        <button type="button" class="mobile-menu-toggle" id="mobileNavToggle" aria-label="Menyuni ochish" aria-controls="adminSidebar" aria-expanded="false"><span aria-hidden="true">☰</span></button>
+        <button type="button" class="mobile-menu-toggle" id="mobileNavToggle" aria-label="Menyuni ochish" aria-controls="adminSidebar" aria-expanded="false"><span aria-hidden="true">{{ admin_nav_icon('menu') }}</span></button>
         <div class="mobile-brand">{{ kinoon_logo() }}<span>ADMIN</span></div>
         <span class="header-divider" aria-hidden="true"></span>
         <h1 id="panelTitle">Boshqaruv paneli</h1>
       </div>
-      <div class="header-tools"><div class="mini-avatar">A</div><div><b>Admin</b><small>Super Admin</small></div></div>
+      <div class="header-tools"><div class="mini-avatar"><img src="{{ url_for('static', filename='img/admin-icons/users.webp') }}" alt="" decoding="async"></div><div><b>Admin</b><small>Super Admin</small></div></div>
     </header>
 
     <section class="admin-panel active" id="dashboard-panel">
@@ -61,16 +88,16 @@
         <div class="admin-hero-art" aria-hidden="true">
           <span class="hero-orbit hero-orbit-one"></span>
           <span class="hero-orbit hero-orbit-two"></span>
-          <span class="hero-play">▶</span>
+          <span class="hero-play">{{ admin_nav_icon('play') }}</span>
           <span class="hero-spark hero-spark-one">✦</span>
           <span class="hero-spark hero-spark-two">✧</span>
         </div>
       </section>
       <div class="stats dashboard-stat-grid">
-        <article><div class="stat-icon movie">▦</div><div><b>Faol kinolar</b><strong>{{ stats.movies }}</strong></div></article>
-        <article><div class="stat-icon anime">◫</div><div><b>Faol seriallar</b><strong>{{ stats.serials }}</strong></div></article>
-        <article><div class="stat-icon users">♧</div><div><b>Faol anime</b><strong>{{ stats.anime }}</strong></div></article>
-        <article><div class="stat-icon views">▱</div><div><b>Jami ko‘rishlar</b><strong>{{ stats.views }}</strong></div></article>
+        <article><div class="stat-icon movie" aria-hidden="true">{{ admin_nav_image('movie-uz') }}</div><div><b>Faol kinolar</b><strong>{{ stats.movies }}</strong></div></article>
+        <article><div class="stat-icon anime" aria-hidden="true">{{ admin_nav_icon('serials') }}</div><div><b>Faol seriallar</b><strong>{{ stats.serials }}</strong></div></article>
+        <article><div class="stat-icon anime" aria-hidden="true">{{ admin_nav_image('anime') }}</div><div><b>Faol anime</b><strong>{{ stats.anime }}</strong></div></article>
+        <article><div class="stat-icon views" aria-hidden="true">{{ admin_nav_image('stats') }}</div><div><b>Jami ko‘rishlar</b><strong>{{ stats.views }}</strong></div></article>
       </div>
       <div class="dashboard-overview">
         <div class="dashboard-primary">
@@ -377,6 +404,20 @@
         </form>
         <p id="settingsSaveResult"></p>
       </div>
+      <div class="panel admin-password-panel">
+        <div class="panel-title"><b>Admin parolini o‘zgartirish</b></div>
+        <form id="adminPasswordForm" class="admin-password-form">
+          <label for="adminCurrentPassword">Joriy parol</label>
+          <input id="adminCurrentPassword" name="current_password" type="password" autocomplete="current-password" maxlength="256" required>
+          <label for="adminNewPassword">Yangi parol</label>
+          <input id="adminNewPassword" name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+          <label for="adminConfirmPassword">Yangi parolni takrorlang</label>
+          <input id="adminConfirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+          <small>Yangi parol kamida 12 ta belgidan iborat bo‘lishi kerak.</small>
+          <button type="submit" class="save-button">Parolni saqlash</button>
+        </form>
+        <p id="adminPasswordSaveResult" role="status" aria-live="polite"></p>
+      </div>
       <div class="panel">
         <div class="panel-title"><b>Ijtimoiy tarmoqlar va murojaat</b></div>
         <form id="footerSettingsForm" class="bot-panel inline-settings">
@@ -391,6 +432,16 @@
           <label>Murojaat uchun qabul qiluvchi email</label>
           <input name="contact_email" type="email" maxlength="254" value="{{ settings.contact_email or '' }}" placeholder="email@example.com">
           <small>Emailga xabar yuborish uchun server muhitida CONTACT_SMTP_HOST, CONTACT_SMTP_USER, CONTACT_SMTP_PASSWORD va CONTACT_EMAIL_FROM sozlang. Maxfiy SMTP parolini admin formaga yoki kodga yozmang. SMTP sozlanmasa, murojaatlar admin panelda saqlanadi.</small>
+          <label>Mualliflik huquqi — qisqa eslatma</label>
+          <textarea name="copyright_notice" rows="2" maxlength="500">{{ settings.copyright_notice or '© KINOON. Barcha huquqlar himoyalangan.' }}</textarea>
+          <label>KINOON haqida</label>
+          <textarea name="copyright_about" rows="3" maxlength="3000">{{ settings.copyright_about or 'KINOON — kino, serial va anime kontentlarini onlayn ko‘rish uchun yaratilgan platforma.' }}</textarea>
+          <label>Katalog va video huquqlari</label>
+          <textarea name="copyright_policy" rows="4" maxlength="5000">{{ settings.copyright_policy or 'KINOON platformaning interfeysi, logotipi, original matnlari va dizayn elementlariga ega. Katalogdagi videolarning huquqlari tegishli ishlab chiqaruvchilar, prodyuserlar, telekanallar va huquq egalariga tegishli.' }}</textarea>
+          <label>Javobgarlik va kontentni olib tashlash</label>
+          <textarea name="copyright_disclaimer" rows="4" maxlength="5000">{{ settings.copyright_disclaimer or 'KINOON kontentni noqonuniy nashr yoki tarqatishni ma’qullamaydi. Huquq egasi mualliflik huquqi buzilganini isbotlagan holda murojaat qabul qilinadi; dalillar tekshirilib, zarur hollarda kontent olib tashlanadi.' }}</textarea>
+          <label>Mualliflik huquqi murojaati matni</label>
+          <textarea name="copyright_dmca" rows="4" maxlength="5000">{{ settings.copyright_dmca or 'Mualliflik huquqi bilan himoyalangan material bo‘yicha asar nomi, huquq egasi ekanligini tasdiqlovchi ma’lumot, aloqa ma’lumoti va platformadagi aniq kontent havolasini yuboring.' }}</textarea>
           <button type="submit" class="save-button">Footer sozlamalarini saqlash</button>
         </form>
         <p id="footerSettingsResult" role="status"></p>
@@ -400,14 +451,14 @@
 
   <div class="mobile-nav-backdrop" id="mobileNavBackdrop" hidden></div>
   <nav class="mobile-bottom-nav" aria-label="Mobil navigatsiya">
-    <button class="active" type="button" data-panel="dashboard" aria-label="Bosh sahifa"><span class="nav-icon" aria-hidden="true">⌂</span><span>Bosh sahifa</span></button>
-    <button type="button" data-panel="all-videos" aria-label="Videolar"><span class="nav-icon" aria-hidden="true">▣</span><span>Videolar</span></button>
-    <button type="button" data-panel="movies-uz" aria-label="O‘zbek kinolari"><span class="nav-icon" aria-hidden="true">▦</span><span>Kinolar</span></button>
-    <button type="button" data-panel="serials" aria-label="Seriallar"><span class="nav-icon" aria-hidden="true">◫</span><span>Seriallar</span></button>
-    <button type="button" data-panel="anime" aria-label="Anime"><span class="nav-icon" aria-hidden="true">♧</span><span>Anime</span></button>
-    <a href="{{ url_for('bunny_video_upload') }}" aria-label="Video yuklash"><span class="nav-icon" aria-hidden="true">⬆</span><span>Yuklash</span></a>
-    <button type="button" data-panel="stats" aria-label="Statistika"><span class="nav-icon" aria-hidden="true">▥</span><span>Statistika</span></button>
-    <button type="button" id="mobileMoreButton" aria-label="Boshqa bo‘limlar" aria-controls="adminSidebar" aria-expanded="false"><span class="nav-icon" aria-hidden="true">•••</span><span>Boshqa</span></button>
+    <button class="active" type="button" data-panel="dashboard" aria-label="Bosh sahifa"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('dashboard') }}</span><span>Bosh sahifa</span></button>
+    <button type="button" data-panel="all-videos" aria-label="Videolar"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('videos') }}</span><span>Videolar</span></button>
+    <button type="button" data-panel="movies-uz" aria-label="O‘zbek kinolari"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('movies') }}</span><span>Kinolar</span></button>
+    <button type="button" data-panel="serials" aria-label="Seriallar"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('serials') }}</span><span>Seriallar</span></button>
+    <button type="button" data-panel="anime" aria-label="Anime"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('anime') }}</span><span>Anime</span></button>
+    <a href="{{ url_for('bunny_video_upload') }}" aria-label="Video yuklash"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('upload') }}</span><span>Yuklash</span></a>
+    <button type="button" data-panel="stats" aria-label="Statistika"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('stats') }}</span><span>Statistika</span></button>
+    <button type="button" id="mobileMoreButton" aria-label="Boshqa bo‘limlar" aria-controls="adminSidebar" aria-expanded="false"><span class="nav-icon" aria-hidden="true">{{ admin_nav_icon('more') }}</span><span>Boshqa</span></button>
   </nav>
 
   <div class="content-modal-backdrop" id="contentModal" hidden>
@@ -555,7 +606,7 @@
     </section>
   </div>
 
-  <script src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script src="{{ url_for('static', filename='js/admin.js', v='catalog-verified-20261222') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/admin.js', v='admin-password-20261225') }}"></script>
 </body>
 </html>

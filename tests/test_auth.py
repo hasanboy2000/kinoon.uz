@@ -220,6 +220,10 @@ class AuthenticationTests(unittest.TestCase):
                     lease_expires_at TEXT NOT NULL DEFAULT '',
                     UNIQUE(owner_type,owner_id,r2_public_url)
                 );
+                CREATE TABLE app_settings (
+                    setting_key TEXT PRIMARY KEY,
+                    setting_value TEXT NOT NULL
+                );
             """)
         zenvio.ensure_account_columns()
         zenvio.app.config["TESTING"] = True
@@ -255,6 +259,24 @@ class AuthenticationTests(unittest.TestCase):
             r'<link rel="stylesheet" href="/static/css/app\.css\?v=[^"]+" fetchpriority="high">',
         )
         self.assertNotIn('rel="preload" as="style"', html)
+        self.assertIn(
+            '<section class="content-section home-shelf public-view active" data-view="home">',
+            html,
+        )
+        self.assertNotIn('rel="preconnect" href="/static/"', html)
+
+    def test_account_settings_displays_kinoon_copyright_and_contact_action(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('id="accountCopyrightSection"', html)
+        self.assertIn('id="accountCopyrightYear"', html)
+        self.assertIn("Barcha huquqlar himoyalangan.", html)
+        self.assertIn(
+            'data-footer-panel="dmca">Mualliflik huquqi bo‘yicha murojaat',
+            html,
+        )
 
     def test_admin_page_is_not_cached(self):
         with self.client.session_transaction() as browser_session:
@@ -265,6 +287,33 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(response.headers["Cloudflare-CDN-Cache-Control"], "no-store")
+        page = response.get_data(as_text=True)
+        self.assertRegex(page, r'<script defer src="/static/js/error-reporting\.js\?v=1"></script>')
+        self.assertRegex(page, r'<script defer src="/static/js/admin\.js\?v=[^"]+"></script>')
+        self.assertIn('href="/static/css/admin.css?v=admin-neon-20261225-v7"', page)
+        self.assertIn('img/admin-icons/movie-tr-turk.webp', page)
+        self.assertIn('img/admin-empty-cinema.webp', page)
+        self.assertIn('src="/static/js/admin.js?v=admin-password-20261225"', page)
+
+    def test_admin_login_uses_small_stylesheet_and_no_prefilled_credentials(self):
+        response = self.client.get("/admin")
+
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn(
+            'href="/static/css/admin-login.css?v=admin-login-20261225-v2"',
+            page,
+        )
+        self.assertNotIn("/static/css/admin.css", page)
+        self.assertNotIn('value="admin"', page)
+        self.assertNotIn('value="123456"', page)
+        self.assertIn('name="username" autocomplete="username" required', page)
+        self.assertIn('name="password" autocomplete="current-password" required', page)
+        css = self.client.get("/static/css/admin-login.css?v=admin-login-20261225-v2")
+        self.assertEqual(css.status_code, 200)
+        self.assertLess(len(css.data), 4096)
+        self.assertIn("max-age=31536000", css.headers["Cache-Control"])
+        css.close()
 
     def test_admin_trailing_slash_redirects_to_private_canonical_route(self):
         response = self.client.get("/admin/", follow_redirects=False)
@@ -488,6 +537,89 @@ class AuthenticationTests(unittest.TestCase):
         with self.client.session_transaction() as browser_session:
             self.assertTrue(browser_session.permanent)
             self.assertTrue(browser_session["admin_authenticated"])
+
+    def test_admin_password_change_requires_current_password_and_updates_login(self):
+        new_password = "Kinoon yangi parol o‘zbekcha"
+        unauthorized = self.client.post(
+            "/admin/change-password",
+            json={
+                "current_password": "initial-admin-password",
+                "new_password": new_password,
+                "confirm_password": new_password,
+            },
+        )
+        self.assertEqual(unauthorized.status_code, 403)
+
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        with (
+            patch.object(zenvio, "ADMIN_USERNAME", "site-admin"),
+            patch.object(zenvio, "ADMIN_PASSWORD", "initial-admin-password"),
+        ):
+            wrong_current = self.client.post(
+                "/admin/change-password",
+                json={
+                    "current_password": "incorrect-password",
+                    "new_password": new_password,
+                    "confirm_password": new_password,
+                },
+            )
+            weak_password = self.client.post(
+                "/admin/change-password",
+                json={
+                    "current_password": "initial-admin-password",
+                    "new_password": "too-short",
+                    "confirm_password": "too-short",
+                },
+            )
+            mismatched_passwords = self.client.post(
+                "/admin/change-password",
+                json={
+                    "current_password": "initial-admin-password",
+                    "new_password": new_password,
+                    "confirm_password": "different new password",
+                },
+            )
+            changed = self.client.post(
+                "/admin/change-password",
+                json={
+                    "current_password": "initial-admin-password",
+                    "new_password": new_password,
+                    "confirm_password": new_password,
+                },
+            )
+            logged_out = self.client.post("/admin/logout")
+            old_login = self.client.post(
+                "/admin/login",
+                data={"username": "site-admin", "password": "initial-admin-password"},
+            )
+            new_login = self.client.post(
+                "/admin/login",
+                data={"username": "site-admin", "password": new_password},
+            )
+
+        self.assertEqual(wrong_current.status_code, 400)
+        self.assertEqual(weak_password.status_code, 400)
+        self.assertEqual(mismatched_passwords.status_code, 400)
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(logged_out.status_code, 302)
+        self.assertEqual(old_login.status_code, 200)
+        self.assertEqual(new_login.status_code, 302)
+        with self.client.session_transaction() as browser_session:
+            self.assertTrue(browser_session["admin_authenticated"])
+        with zenvio.get_db() as db:
+            saved_auth = json.loads(db.execute(
+                "SELECT setting_value FROM app_settings WHERE setting_key=?",
+                ("admin_auth",),
+            ).fetchone()["setting_value"])
+        self.assertTrue(
+            zenvio.verify_password(
+                new_password,
+                saved_auth["password_hash"],
+            )
+        )
+        self.assertNotIn(new_password, saved_auth["password_hash"])
 
     def test_admin_session_refresh_requires_authentication_and_renews_cookie(self):
         unauthorized = self.client.get("/admin/session")
@@ -763,6 +895,36 @@ class AuthenticationTests(unittest.TestCase):
                 (account_id,),
             ).fetchone()
         self.assertEqual(account["avatar"], picture_url)
+        profile_response = self.client.get("/api/subscription")
+        self.assertEqual(profile_response.status_code, 200)
+        self.assertEqual(profile_response.get_json()["avatar"], picture_url)
+
+        updated_picture_url = "https://lh3.googleusercontent.com/a/updated-profile"
+        with zenvio.app.test_request_context("/"):
+            zenvio.complete_provider_login(
+                "Google", "google-user-123", "Google User", updated_picture_url
+            )
+        with zenvio.get_db() as db:
+            account = db.execute(
+                "SELECT avatar FROM accounts WHERE id=?",
+                (account_id,),
+            ).fetchone()
+            db.execute(
+                "UPDATE accounts SET avatar=? WHERE id=?",
+                ("/static/uploads/avatars/custom.png", account_id),
+            )
+        self.assertEqual(account["avatar"], updated_picture_url)
+
+        with zenvio.app.test_request_context("/"):
+            zenvio.complete_provider_login(
+                "Google", "google-user-123", "Google User", picture_url
+            )
+        with zenvio.get_db() as db:
+            account = db.execute(
+                "SELECT avatar FROM accounts WHERE id=?",
+                (account_id,),
+            ).fetchone()
+        self.assertEqual(account["avatar"], "/static/uploads/avatars/custom.png")
         self.assertEqual(
             zenvio.google_profile_picture_url("http://lh3.googleusercontent.com/photo"),
             "",
@@ -871,8 +1033,10 @@ class AuthenticationTests(unittest.TestCase):
         page_html = page.get_data(as_text=True)
         self.assertIn("Video yuklash", page_html)
         self.assertIn('class="bunny-upload-page"', page_html)
-        self.assertIn("mobile-design-8", page_html)
         self.assertIn("video-dropzone", page_html)
+        self.assertIn('id="uploadContentType"', page_html)
+        self.assertIn('id="videoTitle"', page_html)
+        self.assertIn('fetch("/admin/content"', page_html)
         self.assertEqual(admin.status_code, 200)
         admin_html = admin.get_data(as_text=True)
         self.assertIn("/admin/bunny-video-upload", admin_html)
@@ -1208,6 +1372,9 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('class="admin-hero"', html)
         self.assertIn("dashboard-stat-grid", html)
         self.assertIn('class="nav-icon"', html)
+        self.assertIn('class="admin-nav-svg"', html)
+        self.assertIn('class="admin-empty-icon"', html)
+        self.assertIn('id="adminPasswordForm"', html)
         self.assertIn('id="mobileNavToggle"', html)
         self.assertIn('class="mobile-bottom-nav"', html)
 
