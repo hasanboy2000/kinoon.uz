@@ -3952,7 +3952,7 @@ body.light-theme .poster-meta small{color:#64717e}
     border:0;
     border-radius:0;
     box-shadow:none;
-    object-fit:cover;
+    object-fit:contain;
     animation:none!important;
   }
   .player-backdrop:not([hidden]) .player-modal .video-tap-zone{

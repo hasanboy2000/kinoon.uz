@@ -2429,7 +2429,6 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
   video.load()
   playerPanel.scrollTop = 0
   playerModal.hidden = false
-  window.setTimeout(syncMobileLandscapeFullscreen, 120)
   requestAnimationFrame(() => updateWatchSimilarCarousel())
   document.getElementById('videoTapZone').hidden = false
   document.getElementById('videoTouchControls').hidden = false
@@ -2682,52 +2681,6 @@ async function togglePlayerFullscreen() {
 }
 
 document.getElementById('expandPlayer').addEventListener('click', togglePlayerFullscreen)
-let autoLandscapeFullscreen = false
-
-async function syncMobileLandscapeFullscreen() {
-  const player = document.querySelector('.player-modal')
-  if (!player || playerModal.hidden) return
-
-  const isMobile = window.matchMedia('(max-width:1024px), (pointer:coarse)').matches
-  const isLandscape = window.matchMedia('(orientation:landscape)').matches
-  player.classList.toggle('is-mobile-landscape', isMobile && isLandscape)
-
-  if (!isMobile) return
-
-  if (isLandscape) {
-    if (document.fullscreenElement === player) return
-    if (typeof player.requestFullscreen === 'function') {
-      try {
-        await player.requestFullscreen()
-        autoLandscapeFullscreen = true
-      } catch (_) {}
-    } else {
-      const video = document.getElementById('videoPlayer')
-      if (typeof player.webkitRequestFullscreen === 'function') {
-        player.webkitRequestFullscreen()
-        autoLandscapeFullscreen = true
-      } else if (typeof video.webkitEnterFullscreen === 'function') {
-        video.webkitEnterFullscreen()
-        autoLandscapeFullscreen = true
-      }
-    }
-  } else if (autoLandscapeFullscreen && document.fullscreenElement) {
-    try {
-      await document.exitFullscreen()
-    } catch (_) {}
-    autoLandscapeFullscreen = false
-  } else {
-    autoLandscapeFullscreen = false
-  }
-}
-
-window.addEventListener('orientationchange', () => {
-  window.setTimeout(syncMobileLandscapeFullscreen, 120)
-})
-window.addEventListener('resize', () => {
-  window.clearTimeout(window.__kinoonLandscapeResizeTimer)
-  window.__kinoonLandscapeResizeTimer = window.setTimeout(syncMobileLandscapeFullscreen, 120)
-})
 document.addEventListener('fullscreenchange', () => {
   const player = document.querySelector('.player-modal')
   if (!player) return
