@@ -5711,6 +5711,21 @@ async function initializePublicCatalogRevision() {
     const data = await response.json()
     publicCatalogRevision = Number(data.revision)
     publicCatalogStatus = `${data.revision}:${data.content_count}:${data.episode_count}`
+    const hasCatalogCards = Boolean(
+      document.querySelector('[data-video], .premiere-card, [data-content-id]')
+    )
+    if (Number(data.content_count) > 0 && !hasCatalogCards) {
+      try {
+        if (!sessionStorage.getItem('kinoon-content-reload-once')) {
+          sessionStorage.setItem('kinoon-content-reload-once', '1')
+          window.setTimeout(() => window.location.reload(), 300)
+        }
+      } catch (_) {}
+    } else if (Number(data.content_count) === 0) {
+      try {
+        sessionStorage.removeItem('kinoon-content-reload-once')
+      } catch (_) {}
+    }
   } catch (error) {
     console.error('Katalog versiyasini yuklab bo‘lmadi.', error)
   }
@@ -5783,7 +5798,7 @@ async function verifyPublicCatalogReload() {
       sessionStorage.removeItem('kinoon-catalog-retry-count')
       return
     }
-    if (retryCount < 12) {
+    if (retryCount < 3) {
       sessionStorage.setItem('kinoon-catalog-retry-count', String(retryCount + 1))
       window.setTimeout(() => window.location.reload(), 750)
     } else {
@@ -5791,7 +5806,7 @@ async function verifyPublicCatalogReload() {
       sessionStorage.removeItem('kinoon-catalog-retry-count')
     }
   } catch (_) {
-    if (retryCount < 12) {
+    if (retryCount < 3) {
       sessionStorage.setItem('kinoon-catalog-retry-count', String(retryCount + 1))
       window.setTimeout(() => window.location.reload(), 750)
     }
