@@ -2662,20 +2662,23 @@ async function togglePlayerFullscreen() {
   try {
     if (document.fullscreenElement) {
       await document.exitFullscreen()
-      player.classList.remove('is-mobile-fullscreen')
-      if (screen.orientation?.unlock) screen.orientation.unlock()
+      player.classList.remove('is-mobile-fullscreen', 'is-mobile-landscape')
+      playerModal.classList.remove('is-mobile-landscape')
     } else if (player.requestFullscreen) {
       await player.requestFullscreen()
       player.classList.add('is-mobile-fullscreen')
-      if (screen.orientation?.lock) {
-        try { await screen.orientation.lock('landscape') } catch (_) {}
-      }
+      player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+      playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
     } else if (player.webkitRequestFullscreen) {
       player.webkitRequestFullscreen()
       player.classList.add('is-mobile-fullscreen')
+      player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+      playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
     } else if (typeof video.webkitEnterFullscreen === 'function') {
       video.webkitEnterFullscreen()
       player.classList.add('is-mobile-fullscreen')
+      player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+      playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
     }
   } catch (_) {}
 }
@@ -2686,11 +2689,11 @@ document.addEventListener('fullscreenchange', () => {
   if (!player) return
   if (document.fullscreenElement === player) {
     player.classList.add('is-mobile-fullscreen')
+    player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+    playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
   } else {
-    player.classList.remove('is-mobile-fullscreen')
-    if (screen.orientation?.unlock) {
-      try { screen.orientation.unlock() } catch (_) {}
-    }
+    player.classList.remove('is-mobile-fullscreen', 'is-mobile-landscape')
+    playerModal.classList.remove('is-mobile-landscape')
   }
 })
 const playerVideo = document.getElementById('videoPlayer')

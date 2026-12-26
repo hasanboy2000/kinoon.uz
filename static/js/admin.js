@@ -887,9 +887,9 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-failover-3')
+        await import('/static/js/video-upload.js?v=bunny-primary-20261226')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'R2’ga video yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -937,8 +937,8 @@ contentForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: true,
-            preferR2: true,
-            queueR2: true
+            preferR2: false,
+            queueR2: false
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -1791,7 +1791,7 @@ async function saveEpisodeBatch(files) {
     const selectedContent = await refreshEpisodeContentSelection()
     contentId = String(selectedContent.id)
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-failover-3')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-primary-20261226')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1837,8 +1837,8 @@ async function saveEpisodeBatch(files) {
           },
           {
             waitForProcessing: true,
-            preferR2: true,
-            queueR2: true
+            preferR2: false,
+            queueR2: false
           }
         )
         data.set('video_url', uploadResult.videoUrl)
@@ -1951,9 +1951,9 @@ episodeForm?.addEventListener('submit', async event => {
     data.set('content_title', String(refreshedContent.title || ''))
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-failover-3')
+        await import('/static/js/video-upload.js?v=bunny-primary-20261226')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'R2’ga video yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -2001,8 +2001,8 @@ episodeForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: true,
-            preferR2: true,
-            queueR2: true
+            preferR2: false,
+            queueR2: false
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)

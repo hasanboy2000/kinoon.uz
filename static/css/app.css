@@ -3885,7 +3885,7 @@ body.light-theme .poster-meta small{color:#64717e}
   50%{transform:perspective(400px) translateY(-3px) rotateY(7deg)}
 }
 @media screen and (max-width:1024px) and (orientation:landscape){
-  .player-backdrop:not([hidden]){
+  .player-backdrop.is-mobile-landscape:not([hidden]){
     position:fixed;
     inset:0;
     display:block;
@@ -3893,7 +3893,7 @@ body.light-theme .poster-meta small{color:#64717e}
     padding:0;
     background:#000;
   }
-  .player-backdrop:not([hidden]) .player-modal{
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal{
     position:fixed;
     inset:0;
     display:grid;
@@ -3909,7 +3909,7 @@ body.light-theme .poster-meta small{color:#64717e}
     border-radius:0;
     background:#000;
   }
-  .player-backdrop:not([hidden]) .player-modal .player-topbar{
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .player-topbar{
     position:absolute;
     z-index:15;
     inset:0 0 auto;
@@ -3923,9 +3923,9 @@ body.light-theme .poster-meta small{color:#64717e}
     background:linear-gradient(180deg,rgba(0,0,0,.68),transparent);
     pointer-events:none;
   }
-  .player-backdrop:not([hidden]) .player-modal .player-brand,
-  .player-backdrop:not([hidden]) .player-modal .player-search-box{display:none!important}
-  .player-backdrop:not([hidden]) .player-modal .close-player.player-back-button{
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .player-brand,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .player-search-box{display:none!important}
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .close-player.player-back-button{
     width:36px;
     height:36px;
     justify-content:center;
@@ -3936,8 +3936,8 @@ body.light-theme .poster-meta small{color:#64717e}
     font-size:20px;
     pointer-events:auto;
   }
-  .player-backdrop:not([hidden]) .player-modal video,
-  .player-backdrop:not([hidden]) .player-modal .video-embed-host{
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal video,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .video-embed-host{
     position:relative;
     z-index:1;
     grid-column:1;
@@ -3955,24 +3955,24 @@ body.light-theme .poster-meta small{color:#64717e}
     object-fit:contain;
     animation:none!important;
   }
-  .player-backdrop:not([hidden]) .player-modal .video-tap-zone{
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .video-tap-zone{
     z-index:8;
     grid-column:1;
     grid-row:1;
   }
-  .player-backdrop:not([hidden]) .player-modal .video-touch-controls{
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .video-touch-controls{
     z-index:13;
     grid-column:1;
     grid-row:1;
     margin:0 12px max(12px,env(safe-area-inset-bottom));
   }
-  .player-backdrop:not([hidden]) .player-modal .watch-telegram-banner,
-  .player-backdrop:not([hidden]) .player-modal .watch-info,
-  .player-backdrop:not([hidden]) .player-modal .watch-content-details,
-  .player-backdrop:not([hidden]) .player-modal .watch-sidebar,
-  .player-backdrop:not([hidden]) .player-modal .watch-genre-collection-section,
-  .player-backdrop:not([hidden]) .player-modal .watch-similar-section,
-  .player-backdrop:not([hidden]) .player-modal .player-comments{display:none!important}
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .watch-telegram-banner,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .watch-info,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .watch-content-details,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .watch-sidebar,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .watch-genre-collection-section,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .watch-similar-section,
+  .player-backdrop.is-mobile-landscape:not([hidden]) .player-modal .player-comments{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){
   .bottom-nav button span,.mobile-menu-group summary>span,.mobile-menu-heading .brand-mark,

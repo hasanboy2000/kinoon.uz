@@ -4,6 +4,14 @@ import test from 'node:test'
 
 const source = await readFile(new URL('../static/js/video-upload.js', import.meta.url), 'utf8')
 const uploader = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const adminSource = await readFile(new URL('../static/js/admin.js', import.meta.url), 'utf8')
+
+test('admin uploads use Bunny as the primary provider', () => {
+  assert.equal((adminSource.match(/preferR2:\s*true/g) || []).length, 0)
+  assert.equal((adminSource.match(/queueR2:\s*true/g) || []).length, 0)
+  assert.equal((adminSource.match(/preferR2:\s*false/g) || []).length, 3)
+  assert.equal((adminSource.match(/queueR2:\s*false/g) || []).length, 3)
+})
 
 class SuccessfulTusUpload {
   constructor(_file, options) {
