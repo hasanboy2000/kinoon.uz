@@ -3884,7 +3884,7 @@ body.light-theme .poster-meta small{color:#64717e}
   0%,100%{transform:perspective(400px) translateY(0) rotateY(-5deg)}
   50%{transform:perspective(400px) translateY(-3px) rotateY(7deg)}
 }
-@media screen and (max-width:1024px) and (orientation:landscape) and (max-height:700px){
+@media screen and (max-width:1024px) and (orientation:landscape){
   .player-backdrop:not([hidden]){
     position:fixed;
     inset:0;
