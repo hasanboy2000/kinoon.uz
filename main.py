@@ -2218,8 +2218,6 @@ def robots():
 
 @app.get("/sitemap.xml")
 def sitemap():
-    return Response(@app.route("/sitemap.xml")
-def sitemap():
     urls = ["https://kinoonuz.uz/"]
     try:
         with get_db() as db:
