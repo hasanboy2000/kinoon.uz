@@ -887,7 +887,7 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-primary-20261226')
+        await import('/static/js/video-upload.js?v=bunny-primary-20261227')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
@@ -1791,7 +1791,7 @@ async function saveEpisodeBatch(files) {
     const selectedContent = await refreshEpisodeContentSelection()
     contentId = String(selectedContent.id)
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-primary-20261226')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-primary-20261227')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1951,7 +1951,7 @@ episodeForm?.addEventListener('submit', async event => {
     data.set('content_title', String(refreshedContent.title || ''))
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-primary-20261226')
+        await import('/static/js/video-upload.js?v=bunny-primary-20261227')
       const videoTitle = String(data.get('title') || '').trim()
       updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
       try {

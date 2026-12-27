@@ -2218,13 +2218,26 @@ def robots():
 
 @app.get("/sitemap.xml")
 def sitemap():
-    return Response(
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-        "<url><loc>https://kinoonuz.uz/</loc></url>"
-        "</urlset>",
-        mimetype="application/xml",
-    )
+    return Response(@app.route("/sitemap.xml")
+def sitemap():
+    urls = ["https://kinoonuz.uz/"]
+    try:
+        with get_db() as db:
+            rows = db.execute("SELECT id FROM content").fetchall()
+        for row in rows:
+            try:
+                cid = row["id"]
+            except Exception:
+                cid = row[0]
+            urls.append(f"https://kinoonuz.uz/watch/{cid}")
+    except Exception:
+        pass
+    items = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
+    xml = '<?xml version="1.0" encoding="UTF-8"?>'
+    xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+    xml += items + "</urlset>"
+    return Response(xml, mimetype="application/xml")
+        
 
 
 @app.get("/llms.txt")
