@@ -244,6 +244,7 @@ header nav button.active:after { content:''; height:2px; background:var(--red); 
 .player-search-box button{width:25px;height:25px;flex:none;border:0;border-radius:50%;background:var(--cyan);color:#071014;font-size:16px;line-height:1}
 .player-topbar select{margin-left:auto;max-width:min(420px,55%);height:30px;border:1px solid #303641;border-radius:5px;background:#171b22;color:white}
 #qualitySelect{order:4;flex:none;margin-left:0;width:auto;height:30px;padding:0 28px 0 9px;border:1px solid #303641;border-radius:6px;background:#171b22;color:#f5f7fb;font-size:11px;font-weight:800;cursor:pointer}
+.player-upload-btn{order:5;flex:none;width:30px;height:30px;border:1px solid #303641;border-radius:6px;background:#171b22;color:#f5f7fb!important;display:grid;place-items:center;text-decoration:none}.player-upload-btn svg{width:16px;height:16px}.player-upload-btn:hover{border-color:var(--cyan);background:#1b2329}
 .player-title{order:3;max-width:min(360px,32vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f5f7fb;font-size:14px;font-weight:800}
 .player-modal>.site-footer{grid-column:1 / -1;grid-row:5;width:100%;margin:0}
 .player-message{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;padding:12px 16px;border:1px solid #4a3030;border-radius:6px;background:rgba(15,17,21,.94);color:#ffd2d2;text-align:center;font-size:13px}

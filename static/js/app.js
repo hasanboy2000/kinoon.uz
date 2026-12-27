@@ -2507,6 +2507,13 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
       })
     } else {
       video.src = url
+      qualitySelect.replaceChildren()
+      const originalOption = document.createElement('option')
+      originalOption.value = '-1'
+      originalOption.textContent = 'Original sifat'
+      qualitySelect.appendChild(originalOption)
+      qualitySelect.hidden = false
+      qualitySelect.onchange = null
       restorePlaybackTime(video, resumeTime)
       savePlaybackResume('watch', video, true, resumeTime)
     }
@@ -2641,6 +2648,12 @@ document.querySelectorAll('.brand-home').forEach(logo => {
 function stopWatchPlayer(allowRegistrationPrompt = true) {
   stopWatchEpisodesRefresh()
   resetVideoPageTitle()
+  const qualitySelect = document.getElementById('qualitySelect')
+  if (qualitySelect) {
+    qualitySelect.replaceChildren()
+    qualitySelect.hidden = true
+    qualitySelect.onchange = null
+  }
   watchHlsRequest += 1
   const promptForRegistration = allowRegistrationPrompt
     && !isAuthenticated
