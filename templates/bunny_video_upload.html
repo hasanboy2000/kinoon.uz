@@ -8,7 +8,7 @@
   <meta name="description" content="KINOON video yuklash boshqaruvi.">
   <title>KINOON — Video yuklash</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-20261225-v10') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='admin-neon-bunny-20261227') }}">
 </head>
 <body class="bunny-upload-page">
   <header class="bunny-upload-header">
@@ -20,7 +20,7 @@
     <div class="bunny-upload-heading">
       <span class="admin-hero-kicker">KINOONUZ · ADMIN</span>
       <h1>Video yuklash</h1>
-      <p>Video faylini tanlang, R2’ga yuklash va saqlash jarayonini shu oynada kuzating.</p>
+      <p>Video faylini tanlang, Bunny Stream’ga yuklash va saqlash jarayonini shu oynada kuzating.</p>
     </div>
     <section class="bunny-upload-card" aria-label="Video yuklash formasi">
       <label class="video-dropzone" for="videoFile">
@@ -50,14 +50,14 @@
         <progress id="progressBar" value="0" max="100" aria-label="Video yuklanish jarayoni"></progress>
         <p id="uploadStatus" class="upload-status message" role="status" aria-live="polite">Yuklashga tayyor.</p>
       </div>
-      <p class="upload-provider-note">Yuklash davomida sahifani yopmang.</p>
+      <p class="upload-provider-note">Video dastlab Bunny Stream’ga yuklanadi. Yuklash davomida sahifani yopmang.</p>
     </section>
     <a class="upload-back-link" href="{{ url_for('admin') }}">← Admin panelga qaytish</a>
   </main>
   <script type="module">
     import {
       uploadVideoWithFallback
-    } from "{{ url_for('static', filename='js/video-upload.js', v='bunny-failover-3') }}";
+    } from "{{ url_for('static', filename='js/video-upload.js', v='bunny-primary-20261227') }}";
 
     const fileInput = document.getElementById("videoFile");
     const titleInput = document.getElementById("videoTitle");
@@ -104,15 +104,15 @@
             progress.textContent = `${percent}%`;
             progressBar.value = percent;
           },
-          {preferR2: true, queueR2: true, waitForProcessing: false}
+          {preferR2: false, queueR2: false, waitForProcessing: true}
         );
 
         status.classList.remove("error");
         status.textContent = uploadedVideo.provider === "R2"
-          ? `"${file.name}" R2’ga yuklandi: `
+          ? `"${file.name}" zaxira R2 serveriga yuklandi: `
           : uploadedVideo.processingPending
             ? `"${file.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi: `
-            : `"${file.name}" yuklandi: `;
+            : `"${file.name}" Bunny’ga yuklandi: `;
         const videoLink = document.createElement("a");
         videoLink.href = uploadedVideo.videoUrl;
         videoLink.target = "_blank";
@@ -140,7 +140,7 @@
         if (!saveResponse.ok || !saved.ok) {
           throw new Error(saved.error || "Video yuklandi, lekin katalogga saqlanmadi.");
         }
-        status.textContent = `"${title}" R2’ga yuklandi va admin hamda foydalanuvchi katalogiga saqlandi: `;
+        status.textContent = `"${title}" ${uploadedVideo.provider === "R2" ? "zaxira R2 serveriga" : "Bunny’ga"} yuklandi va admin hamda foydalanuvchi katalogiga saqlandi: `;
         status.append(videoLink);
         progressBar.value = 100;
         progress.textContent = "100%";
