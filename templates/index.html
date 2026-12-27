@@ -63,11 +63,11 @@
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   {% if media_origin %}<link rel="preconnect" href="{{ media_origin }}" crossorigin>{% endif %}
-  {% set app_js = url_for('static', filename='js/app.js', v='fixed-mobile-rotation-bunny-primary-20261226') %}
+  {% set app_js = url_for('static', filename='js/app.js', v='upload-quality-20261227') %}
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='mobile-landscape-20261226-v2') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='upload-quality-20261227') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}
@@ -142,6 +142,10 @@
           <input id="catalogSearch" type="search" placeholder="Kino, serial yoki anime qidirish..." autocomplete="off">
           <button class="search-clear" id="clearSearch" type="button" aria-label="Qidiruvni tozalash" hidden>×</button>
         </form>
+        <a class="header-upload-btn" href="/admin/bunny-video-upload" aria-label="Video yuklash" title="Video yuklash">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Yuklash</span>
+        </a>
         <button class="icon-btn">♢</button>
         <button class="avatar" id="profileToggle" type="button"
                 aria-label="{% if authenticated %}Profil{% else %}Kirish yoki ro‘yxatdan o‘tish{% endif %}"
@@ -760,7 +764,7 @@
           <input id="playerCatalogSearch" type="search" placeholder="Kino qidirish..." autocomplete="off">
           <button type="submit" aria-label="Qidirish">⌕</button>
         </form>
-        <strong id="playerTitle" class="sr-only">Film</strong>
+        <strong id="playerTitle" class="player-title">Film</strong>
         <select id="qualitySelect" hidden aria-label="Video sifatini tanlang"></select>
       </div>
       <video id="videoPlayer" controls playsinline preload="metadata"></video>
@@ -883,7 +887,7 @@
                     <button class="detail-like" aria-label="Sevimlilar">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>
                     </button>
-                    <button class="detail-download-action" id="detailDownloadAction" type="button" aria-label="Yuklab olish" hidden>
+                    <button class="detail-download-action" id="detailDownloadAction" type="button" aria-label="Yuklab olish">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></svg>
                     </button>
                   </div>

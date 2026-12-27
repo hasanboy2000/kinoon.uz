@@ -5663,18 +5663,24 @@ def sync_watch_history():
 
 @app.post("/api/comments")
 def add_comment():
-    if not session.get("authenticated"):
-        return jsonify({"ok": False, "error": "Avval tizimga kiring"}), 401
     data = request.get_json(silent=True) or {}
     text = str(data.get("text", "")).strip()
     content_id = str(data.get("content_id", "")).strip()
     video_id = str(data.get("video_id", "")).strip() or content_id
     if not text:
         return jsonify({"ok": False, "error": "Izoh bo'sh bo'lishi mumkin emas"}), 400
+    if not content_id:
+        return jsonify({"ok": False, "error": "Kontent tanlanmagan"}), 400
+    account_id = session.get("account_id") if session.get("authenticated") else None
+    if account_id is None:
+        account_id = session.get("guest_comment_key")
+        if not account_id:
+            account_id = str(uuid.uuid4())
+            session["guest_comment_key"] = account_id
     with get_db() as db:
         db.execute(
             "INSERT INTO comments (id,account_id,content_id,video_id,text,created_at) VALUES (?,?,?,?,?,?)",
-            (str(uuid.uuid4()), session.get("account_id"), content_id, video_id,
+            (str(uuid.uuid4()), account_id, content_id, video_id,
              text, datetime.utcnow().isoformat()),
         )
     return jsonify({"ok": True})

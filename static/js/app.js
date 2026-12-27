@@ -127,6 +127,20 @@ const playbackResumeStorageKey = 'kinoon-playback-resume-v1'
 let activePlaybackMode = ''
 let activePlaybackUsesEmbed = false
 let lastPlaybackResumeSavedAt = 0
+const defaultPageTitle = 'KINOON — Kino va seriallar'
+
+function setVideoPageTitle(title) {
+  const normalizedTitle = String(title || '').trim()
+  document.title = normalizedTitle || defaultPageTitle
+  const playerTitle = document.getElementById('playerTitle')
+  if (playerTitle) playerTitle.textContent = normalizedTitle || 'Film'
+}
+
+function resetVideoPageTitle() {
+  document.title = defaultPageTitle
+  const playerTitle = document.getElementById('playerTitle')
+  if (playerTitle) playerTitle.textContent = 'Film'
+}
 
 function clearPlaybackResume() {
   activePlaybackMode = ''
@@ -1313,6 +1327,7 @@ function openContentDetail(button) {
   const heroBackdrop = document.getElementById('detailHeroBackdrop')
   const backdropElement = document.getElementById('detailBackdrop')
   document.getElementById('detailTitle').textContent = title
+  setVideoPageTitle(title)
   document.getElementById('detailTags').textContent = [
     button.dataset.genre || 'Film',
     'KINOON'
@@ -2379,6 +2394,7 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
   }
   document.getElementById('playerTitle').textContent = title
   document.getElementById('watchVideoTitle').textContent = title
+  setVideoPageTitle(title)
   document.getElementById('watchVideoSummary').textContent = videoSummary ||
     (watchContent ? `${contentTypeName} haqida qo‘shimcha ma’lumot kiritilmagan.` : '')
   document.getElementById('watchVideoMeta').textContent = watchContent
@@ -2586,6 +2602,7 @@ document.addEventListener('error', event => {
 document.getElementById('closeDetail').addEventListener('click', () => {
   stopDetailEpisodesRefresh()
   resetDetailInlinePlayer()
+  resetVideoPageTitle()
   document.getElementById('detailModal').hidden = true
   if (activePlaybackMode === 'detail') clearPlaybackResume()
   if (siteFooter?.parentNode === document.querySelector('.detail-panel')) restoreSiteFooter()
@@ -2623,6 +2640,7 @@ document.querySelectorAll('.brand-home').forEach(logo => {
 })
 function stopWatchPlayer(allowRegistrationPrompt = true) {
   stopWatchEpisodesRefresh()
+  resetVideoPageTitle()
   watchHlsRequest += 1
   const promptForRegistration = allowRegistrationPrompt
     && !isAuthenticated
@@ -2823,7 +2841,7 @@ function configureHlsQuality(hls, HlsConstructor) {
 
     const autoOption = document.createElement('option')
     autoOption.value = '-1'
-    autoOption.textContent = 'Avto sifat'
+    autoOption.textContent = 'Avto'
     qualitySelect.appendChild(autoOption)
     levels.forEach((level, index) => {
       const option = document.createElement('option')
