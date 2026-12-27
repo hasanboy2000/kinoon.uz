@@ -1650,6 +1650,9 @@ function renderDetailDownloadLinks(button, episodes = []) {
     ), 'download', '↓'],
     ['Telegram bot orqali yuklash', button.dataset.telegramDownloadUrl, 'telegram', '✈']
   ].filter(([, url]) => /^https?:\/\/|^\/media\//i.test(String(url || '').trim()))
+  if (!links.length && /^https?:\/\/|^\/media\//i.test(directVideoUrl)) {
+    links.push(['Videoni yuklab olish', directVideoUrl, 'download', '↓'])
+  }
   links.forEach(([label, url, className, icon]) => {
     const link = document.createElement('a')
     link.className = `detail-download-link ${className}`
@@ -5365,8 +5368,8 @@ footerPanelElement.addEventListener('click', event => {
 })
 const currentYear = String(new Date().getFullYear())
 document.getElementById('footerYear').textContent = currentYear
-document.getElementById('accountCopyrightYear').textContent = currentYear
-document.getElementById('catalogHeaderYear').textContent = currentYear
+//document.getElementById('accountCopyrightYear').textContent = currentYear
+//document.getElementById('catalogHeaderYear').textContent = currentYear
 
 document.getElementById('shareContent').addEventListener('click', async () => {
   const url = window.location.href
