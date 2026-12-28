@@ -2222,7 +2222,7 @@ def sitemap():
     try:
         with get_db() as db:
             rows = db.execute("SELECT id FROM content").fetchall()
-            urls.append(str(len(rows)))
+            
         for row in rows:
             try:
                 cid = row["id"]
@@ -2230,7 +2230,7 @@ def sitemap():
                 cid = row[0]
             urls.append(f"https://kinoonuz.uz/watch/{cid}")
     except Exception as e:
-        urls.append(str(e))
+        pass
     items = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
     xml = '<?xml version="1.0" encoding="UTF-8"?>'
     xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
