@@ -2228,7 +2228,7 @@ def sitemap():
             except Exception:
                 cid = row[0]
             urls.append(f"https://kinoonuz.uz/watch/{cid}")
-    except Exception`as e`:
+    except Exception as e:
         urls.append(str(e))
     items = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
     xml = '<?xml version="1.0" encoding="UTF-8"?>'
