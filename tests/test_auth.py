@@ -1028,6 +1028,7 @@ class AuthenticationTests(unittest.TestCase):
 
         page = self.client.get("/admin/bunny-video-upload")
         admin = self.client.get("/admin")
+        home = self.client.get("/")
 
         self.assertEqual(page.status_code, 200)
         page_html = page.get_data(as_text=True)
@@ -1040,6 +1041,10 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(admin.status_code, 200)
         admin_html = admin.get_data(as_text=True)
         self.assertIn("/admin/bunny-video-upload", admin_html)
+        self.assertEqual(home.status_code, 200)
+        home_html = home.get_data(as_text=True)
+        self.assertNotIn('class="header-upload-btn"', home_html)
+        self.assertNotIn('class="player-upload-btn"', home_html)
 
     def test_episode_content_options_returns_fresh_admin_catalog(self):
         response = self.client.get("/admin/episode-content-options")

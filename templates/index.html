@@ -142,10 +142,6 @@
           <input id="catalogSearch" type="search" placeholder="Kino, serial yoki anime qidirish..." autocomplete="off">
           <button class="search-clear" id="clearSearch" type="button" aria-label="Qidiruvni tozalash" hidden>×</button>
         </form>
-        <a class="header-upload-btn" href="/admin/bunny-video-upload" aria-label="Video yuklash" title="Video yuklash">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>Yuklash</span>
-        </a>
         <button class="icon-btn">♢</button>
         <button class="avatar" id="profileToggle" type="button"
                 aria-label="{% if authenticated %}Profil{% else %}Kirish yoki ro‘yxatdan o‘tish{% endif %}"
@@ -766,9 +762,6 @@
         </form>
         <strong id="playerTitle" class="player-title">Film</strong>
         <select id="qualitySelect" hidden aria-label="Video sifatini tanlang"></select>
-        <a class="player-upload-btn" href="/admin/bunny-video-upload" aria-label="Video yuklash" title="Video yuklash">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </a>
       </div>
       <video id="videoPlayer" controls playsinline preload="metadata"></video>
       <div id="videoEmbedHost" class="video-embed-host" hidden></div>
