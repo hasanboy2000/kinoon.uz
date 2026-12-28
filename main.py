@@ -2222,6 +2222,7 @@ def sitemap():
     try:
         with get_db() as db:
             rows = db.execute("SELECT id FROM content").fetchall()
+            urls.append(str(len(rows)))
         for row in rows:
             try:
                 cid = row["id"]
