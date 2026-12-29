@@ -20,7 +20,7 @@
     <div class="bunny-upload-heading">
       <span class="admin-hero-kicker">KINOONUZ · ADMIN</span>
       <h1>Video yuklash</h1>
-      <p>Video faylini tanlang, Bunny Stream’ga yuklash va saqlash jarayonini shu oynada kuzating.</p>
+      <p>Video faylini tanlang, avval R2’ga yuklanadi; zarur formatlar Bunny Stream’ga navbat bilan uzatiladi.</p>
     </div>
     <section class="bunny-upload-card" aria-label="Video yuklash formasi">
       <label class="video-dropzone" for="videoFile">
@@ -50,14 +50,14 @@
         <progress id="progressBar" value="0" max="100" aria-label="Video yuklanish jarayoni"></progress>
         <p id="uploadStatus" class="upload-status message" role="status" aria-live="polite">Yuklashga tayyor.</p>
       </div>
-      <p class="upload-provider-note">Video dastlab Bunny Stream’ga yuklanadi. Yuklash davomida sahifani yopmang.</p>
+      <p class="upload-provider-note">Video avval R2’ga yuklanadi. Yuklash davomida sahifani yopmang.</p>
     </section>
     <a class="upload-back-link" href="{{ url_for('admin') }}">← Admin panelga qaytish</a>
   </main>
   <script type="module">
     import {
       uploadVideoWithFallback
-    } from "{{ url_for('static', filename='js/video-upload.js', v='bunny-primary-20261227') }}";
+    } from "{{ url_for('static', filename='js/video-upload.js', v='r2-primary-20261228') }}";
 
     const fileInput = document.getElementById("videoFile");
     const titleInput = document.getElementById("videoTitle");
@@ -104,12 +104,12 @@
             progress.textContent = `${percent}%`;
             progressBar.value = percent;
           },
-          {preferR2: false, queueR2: false, waitForProcessing: true}
+          {preferR2: true, queueR2: true, waitForProcessing: true}
         );
 
         status.classList.remove("error");
         status.textContent = uploadedVideo.provider === "R2"
-          ? `"${file.name}" zaxira R2 serveriga yuklandi: `
+          ? `"${file.name}" R2’ga yuklandi: `
           : uploadedVideo.processingPending
             ? `"${file.name}" Bunny’ga yuklandi, tayyorligi tekshirilmay qoldi: `
             : `"${file.name}" Bunny’ga yuklandi: `;
@@ -129,7 +129,7 @@
             title,
             type: contentType,
             video_url: uploadedVideo.videoUrl,
-            bunny_video_id: uploadedVideo.videoId || "",
+            bunny_video_id: uploadedVideo.bunnyVideoId || uploadedVideo.videoId || "",
             quality: "HD",
             active: 1,
             min_age: 0,
@@ -140,7 +140,7 @@
         if (!saveResponse.ok || !saved.ok) {
           throw new Error(saved.error || "Video yuklandi, lekin katalogga saqlanmadi.");
         }
-        status.textContent = `"${title}" ${uploadedVideo.provider === "R2" ? "zaxira R2 serveriga" : "Bunny’ga"} yuklandi va admin hamda foydalanuvchi katalogiga saqlandi: `;
+        status.textContent = `"${title}" ${uploadedVideo.provider === "R2" ? "R2’ga" : "Bunny’ga"} yuklandi va admin hamda foydalanuvchi katalogiga saqlandi: `;
         status.append(videoLink);
         progressBar.value = 100;
         progress.textContent = "100%";

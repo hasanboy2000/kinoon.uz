@@ -887,9 +887,9 @@ contentForm?.addEventListener('submit', async event => {
   try {
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-primary-20261227')
+        await import('/static/js/video-upload.js?v=r2-primary-20261228')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'R2’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -911,7 +911,7 @@ contentForm?.addEventListener('submit', async event => {
           reason => updateUploadStatus(
             status,
             progress,
-            `"${videoFile.name}" Bunny’da xato. R2’ga zaxira yuklanmoqda...`,
+            `"${videoFile.name}" R2’da xato. Bunny’ga zaxira yuklanmoqda...`,
             'loading',
             0
           ),
@@ -937,8 +937,8 @@ contentForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: true,
-            preferR2: false,
-            queueR2: false
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)
@@ -1791,7 +1791,7 @@ async function saveEpisodeBatch(files) {
     const selectedContent = await refreshEpisodeContentSelection()
     contentId = String(selectedContent.id)
     const {buildEpisodeBatch} = await import('/static/js/episode-bulk-upload.js?v=episode-bulk-1')
-    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=bunny-primary-20261227')
+    const {uploadVideoWithFallback} = await import('/static/js/video-upload.js?v=r2-primary-20261228')
     entries = buildEpisodeBatch(files, {
       season: Number(episodeForm.elements.season.value) || 1,
       firstEpisode: Number(episodeForm.elements.episode_number.value) || 1,
@@ -1829,7 +1829,7 @@ async function saveEpisodeBatch(files) {
           entry.title,
           percent => updateBatchProgress(percent, `"${entry.file.name}" yuklanmoqda: ${percent}%`),
           percent => updateBatchProgress(percent, `"${entry.file.name}" yuklanmoqda: ${percent}%`),
-          reason => updateBatchProgress(0, `"${entry.file.name}" Bunny’da xato. R2’ga zaxira yuklanmoqda...`),
+          reason => updateBatchProgress(0, `"${entry.file.name}" R2’da xato. Bunny’ga zaxira yuklanmoqda...`),
           (percent, error) => {
             if (error) {
               updateBatchProgress(percent, `"${entry.file.name}" qayta ishlashda xato: ${error.message}`)
@@ -1837,8 +1837,8 @@ async function saveEpisodeBatch(files) {
           },
           {
             waitForProcessing: true,
-            preferR2: false,
-            queueR2: false
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', uploadResult.videoUrl)
@@ -1951,9 +1951,9 @@ episodeForm?.addEventListener('submit', async event => {
     data.set('content_title', String(refreshedContent.title || ''))
     if (videoFile) {
       const {uploadVideoWithFallback} =
-        await import('/static/js/video-upload.js?v=bunny-primary-20261227')
+        await import('/static/js/video-upload.js?v=r2-primary-20261228')
       const videoTitle = String(data.get('title') || '').trim()
-      updateUploadStatus(status, progress, 'Bunny’ga video yuklanmoqda: 0%', 'loading', 0)
+      updateUploadStatus(status, progress, 'R2’ga video yuklanmoqda: 0%', 'loading', 0)
       try {
         videoUploadResult = await uploadVideoWithFallback(
           videoFile,
@@ -1975,7 +1975,7 @@ episodeForm?.addEventListener('submit', async event => {
           reason => updateUploadStatus(
             status,
             progress,
-            `"${videoFile.name}" Bunny’da xato. R2’ga zaxira yuklanmoqda...`,
+            `"${videoFile.name}" R2’da xato. Bunny’ga zaxira yuklanmoqda...`,
             'loading',
             0
           ),
@@ -2001,8 +2001,8 @@ episodeForm?.addEventListener('submit', async event => {
           },
           {
             waitForProcessing: true,
-            preferR2: false,
-            queueR2: false
+            preferR2: true,
+            queueR2: true
           }
         )
         data.set('video_url', videoUploadResult.videoUrl)

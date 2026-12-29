@@ -62,8 +62,9 @@ R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
 R2_BUCKET_NAME = os.environ.get("R2_BUCKET_NAME", "").strip()
 R2_PUBLIC_URL = os.environ.get("R2_PUBLIC_URL", "").strip().rstrip("/")
+R2_ACCOUNT_ID_FORMAT_VALID = bool(re.fullmatch(r"[0-9a-fA-F]{32}", R2_ACCOUNT_ID))
 R2_CONFIGURED = all((
-    R2_ACCOUNT_ID,
+    R2_ACCOUNT_ID_FORMAT_VALID,
     R2_ACCESS_KEY_ID,
     R2_SECRET_ACCESS_KEY,
     R2_BUCKET_NAME,
@@ -2918,6 +2919,25 @@ def bunny_video_upload():
     if not session.get("admin_authenticated"):
         return redirect(url_for("admin"))
     return render_template("bunny_video_upload.html")
+
+
+@app.get("/admin/storage-status")
+def admin_storage_status():
+    if not session.get("admin_authenticated"):
+        return jsonify({"error": "Admin sifatida tizimga kiring"}), 401
+    return jsonify({
+        "ok": True,
+        "r2": {
+            "configured": R2_CONFIGURED,
+            "accountIdFormatValid": R2_ACCOUNT_ID_FORMAT_VALID,
+            "bucketConfigured": bool(R2_BUCKET_NAME),
+            "publicUrlConfigured": bool(R2_PUBLIC_URL),
+        },
+        "bunny": {
+            "configured": bool(BUNNY_LIBRARY_ID and BUNNY_API_KEY),
+            "libraryId": BUNNY_LIBRARY_ID,
+        },
+    })
 
 
 @app.post("/admin/create-r2-video-upload")

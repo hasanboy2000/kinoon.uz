@@ -364,7 +364,6 @@ export async function uploadVideoWithFallback(
       const videoUrl = await uploadAndRegisterVideoWithR2(file, onR2Progress)
       return {videoUrl, provider: 'R2'}
     } catch (r2Error) {
-      if (r2Error.status === 401 || r2Error.status === 403) throw r2Error
       const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
       onBunnyFailure?.(r2Message)
       try {
@@ -387,7 +386,6 @@ export async function uploadVideoWithFallback(
         result.fallbackError = r2Message
         return result
       } catch (bunnyError) {
-        if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
         const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
         const error = new Error(
           `R2 yuklashida xato: ${r2Message}. Bunny zaxirasida ham xato: ${bunnyMessage}`
@@ -417,7 +415,6 @@ export async function uploadVideoWithFallback(
     }
     return result
   } catch (bunnyError) {
-    if (bunnyError.status === 401 || bunnyError.status === 403) throw bunnyError
     const bunnyMessage = bunnyError instanceof Error ? bunnyError.message : String(bunnyError)
     onBunnyFailure?.(bunnyMessage)
     if (queueR2 || requiresTranscoding) {
@@ -437,7 +434,6 @@ export async function uploadVideoWithFallback(
         fallbackError: bunnyMessage
       }
     } catch (r2Error) {
-      if (r2Error.status === 401 || r2Error.status === 403) throw r2Error
       const r2Message = r2Error instanceof Error ? r2Error.message : String(r2Error)
       const error = new Error(
         `Bunny yuklashda xato: ${bunnyMessage}. R2 zaxira yuklashi ham ishlamadi: ${r2Message}`
