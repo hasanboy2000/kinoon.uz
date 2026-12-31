@@ -26,7 +26,7 @@ test('public catalog loads in desktop web view', async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900})
   await page.goto('http://127.0.0.1:5000/', {waitUntil: 'domcontentloaded'})
   await expect(page.locator('body')).toBeVisible()
-  const appScript = page.locator('script[src*="/static/js/app.js"]')
+  const appScript = page.locator('script[src*="/static/img/app.js"]')
   const appPreload = page.locator('link[rel="preload"][as="script"]')
   await expect(appPreload).toHaveAttribute('href', await appScript.getAttribute('src'))
   await expect(appPreload).toHaveAttribute('fetchpriority', 'high')

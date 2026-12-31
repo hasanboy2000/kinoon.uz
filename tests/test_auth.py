@@ -249,6 +249,29 @@ class AuthenticationTests(unittest.TestCase):
         self.assertNotIn("catalog-code", html)
         self.assertNotIn("data-catalog-code", html)
 
+    def test_watch_player_uses_custom_controls_without_overflow_menu(self):
+        response = self.client.get("/")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn(
+            'controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture',
+            html,
+        )
+        self.assertIn(
+            'id="detailInlineVideo" controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture',
+            html,
+        )
+        self.assertNotIn('id="videoPlayer" controls ', html)
+        self.assertNotIn('id="detailInlineVideo" controls ', html)
+        self.assertIn('id="videoSeek" type="range"', html)
+        self.assertIn('id="detailInlineSeek" type="range"', html)
+        self.assertIn('id="detailInlinePlay"', html)
+        self.assertIn('id="videoVolume" type="range" min="0" max="1"', html)
+        self.assertIn('id="detailInlineVolume" type="range" min="0" max="1"', html)
+        self.assertNotIn('id="videoQualityToggle"', html)
+        self.assertNotIn('id="detailInlineQualityToggle"', html)
+
     def test_homepage_loads_stylesheet_before_first_paint(self):
         response = self.client.get("/")
 
@@ -1038,6 +1061,7 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('id="uploadContentType"', page_html)
         self.assertIn('id="videoTitle"', page_html)
         self.assertIn('fetch("/admin/content"', page_html)
+        self.assertNotIn('videoLink.target = "_blank"', page_html)
         self.assertEqual(admin.status_code, 200)
         admin_html = admin.get_data(as_text=True)
         self.assertIn("/admin/bunny-video-upload", admin_html)
@@ -1476,8 +1500,9 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('rel="canonical" href="https://kinoonuz.uz/"', page)
         self.assertIn('rel="ard" href="https://kinoonuz.uz/.well-known/ard.json"', page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("catalog-sse-fallback-20261224", page)
-        self.assertIn("js/app.js?v=catalog-sse-fallback-20261224", page)
+        self.assertIn("player-controls-20261231-v7", page)
+        self.assertIn("img/app.js?v=player-controls-20261231-v7", page)
+        self.assertIn("css/app.css?v=player-controls-20261231-v7", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -3531,6 +3556,62 @@ class AuthenticationTests(unittest.TestCase):
         home = self.client.get("/")
         self.assertEqual(home.status_code, 200)
         self.assertIn("Saqlanuvchi anime", home.get_data(as_text=True))
+
+    def test_r2_video_download_streams_as_attachment(self):
+        public_url = "https://media.example.com/content/videos/download-test.mp4"
+        with zenvio.get_db() as db:
+            db.execute("""
+                CREATE TABLE r2_media_objects (
+                    path TEXT PRIMARY KEY,
+                    storage_key TEXT NOT NULL UNIQUE,
+                    public_url TEXT NOT NULL UNIQUE,
+                    content_type TEXT NOT NULL,
+                    byte_size INTEGER NOT NULL
+                )
+            """)
+            db.execute(
+                "INSERT INTO content (id,type,title,video_url) VALUES (?,?,?,?)",
+                ("r2-download", "movie", "Download video", public_url),
+            )
+            db.execute(
+                """INSERT INTO r2_media_objects
+                   (path,storage_key,public_url,content_type,byte_size)
+                   VALUES (?,?,?,?,?)""",
+                (
+                    "content/videos/download-test.mp4",
+                    "content/videos/download-test.mp4",
+                    public_url,
+                    "video/mp4",
+                    5,
+                ),
+            )
+
+        body = Mock()
+        body.iter_chunks.return_value = [b"video"]
+        cloud_client = Mock()
+        cloud_client.get_object.return_value = {
+            "Body": body,
+            "ContentType": "video/mp4",
+            "ContentLength": 5,
+        }
+        with (
+            patch.object(zenvio, "R2_PUBLIC_URL", "https://media.example.com"),
+            patch.object(zenvio, "R2_BUCKET_NAME", "test-bucket"),
+            patch.object(zenvio, "r2_client", return_value=cloud_client),
+        ):
+            response = self.client.get(
+                "/download-video/content/r2-download",
+                buffered=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, b"video")
+        self.assertTrue(response.headers["Content-Disposition"].startswith("attachment;"))
+        self.assertEqual(response.headers["X-KINOON-Download"], "attachment")
+        cloud_client.get_object.assert_called_once_with(
+            Bucket="test-bucket",
+            Key="content/videos/download-test.mp4",
+        )
 
     def test_content_detail_metadata_is_saved_and_updated(self):
         with self.client.session_transaction() as browser_session:

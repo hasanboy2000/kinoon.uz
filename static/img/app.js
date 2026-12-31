@@ -1172,7 +1172,7 @@ function resetDetailInlinePlayer() {
   if (startButton) startButton.hidden = false
   const message = document.getElementById('detailInlineMessage')
   if (message) message.hidden = true
-  document.getElementById('detailInlineStage')?.classList.remove('is-playing')
+  document.getElementById('detailInlineStage')?.classList.remove('is-playing', 'has-custom-video')
 }
 
 async function playDetailVideo(title, url, contentId, poster = '', episodeId = '', resumeTime = 0) {
@@ -1216,7 +1216,9 @@ async function playDetailVideo(title, url, contentId, poster = '', episodeId = '
     const frame = document.createElement('iframe')
     frame.src = embedUrl || bunnyEmbedUrl
     frame.title = embedUrl ? `${title} — rasmiy YouTube video` : `${title} — Bunny Stream`
-    frame.allow = 'autoplay; encrypted-media; picture-in-picture; web-share'
+    frame.allow = bunnyEmbedUrl
+      ? 'autoplay; encrypted-media; fullscreen'
+      : 'autoplay; encrypted-media; picture-in-picture; web-share'
     frame.allowFullscreen = true
     frame.referrerPolicy = 'strict-origin-when-cross-origin'
     embedHost.appendChild(frame)
@@ -1224,6 +1226,7 @@ async function playDetailVideo(title, url, contentId, poster = '', episodeId = '
     return
   }
 
+  stage.classList.add('has-custom-video')
   video.hidden = false
   if (url.toLowerCase().includes('.m3u8') && !supportsNativeHls(video)) {
     savePlaybackResume('detail', video, true, resumeTime)
@@ -1603,6 +1606,30 @@ function safeImageUrl(value) {
   }
 }
 
+function getVideoDownloadEndpoint(url, ownerType, ownerId) {
+  const mediaOriginLink = document.querySelector('link[rel="preconnect"][href]')
+  if (!mediaOriginLink || !ownerId || !/\/content\/videos\//i.test(url)) return ''
+  try {
+    const sourceUrl = new URL(url, location.origin)
+    const mediaOrigin = new URL(mediaOriginLink.href, location.origin)
+    if (sourceUrl.origin !== mediaOrigin.origin) return ''
+    return `/download-video/${ownerType}/${encodeURIComponent(ownerId)}`
+  } catch {
+    return ''
+  }
+}
+
+function configureVideoDownloadLink(link, rawUrl, ownerType, ownerId) {
+  const url = String(rawUrl || '').trim()
+  const isLocalMedia = /^\/media\//i.test(url)
+  const downloadEndpoint = getVideoDownloadEndpoint(url, ownerType, ownerId)
+  link.href = isLocalMedia
+    ? `/download/${encodeURI(url.replace(/^\/media\//, '')).replace(/%2F/g, '/')}`
+    : downloadEndpoint || url
+  link.target = '_self'
+  if (isLocalMedia || downloadEndpoint) link.download = ''
+}
+
 function renderDetailDownloadLinks(button, episodes = []) {
   const section = document.getElementById('detailDownloadSection')
   const container = document.getElementById('detailDownloadLinks')
@@ -1628,16 +1655,7 @@ function renderDetailDownloadLinks(button, episodes = []) {
     const seasonNumber = Number(activeEpisode.season) || 1
     const link = document.createElement('a')
     link.className = 'detail-download-link episode-download-link is-current'
-    link.href = /^\/media\//i.test(url)
-      ? `/download/${encodeURI(url.replace(/^\/media\//, '')).replace(/%2F/g, '/')}`
-      : url
-    const isLocalMedia = /^\/media\//i.test(url)
-    if (isLocalMedia) {
-      link.target = '_self'
-      link.download = ''
-    } else {
-      link.target = '_blank'
-    }
+    configureVideoDownloadLink(link, url, 'episode', activeEpisode.id)
     link.rel = 'noopener noreferrer'
     link.setAttribute('aria-label', `${activeEpisode.title || `${episodeNumber}-qism`} yuklab olish`)
     link.innerHTML = `
@@ -1645,9 +1663,6 @@ function renderDetailDownloadLinks(button, episodes = []) {
       <span class="detail-download-link-copy" style="position:absolute;left:62px;right:48px;top:12px;height:48px;width:auto!important;display:flex;flex-direction:column;justify-content:center;gap:4px;overflow:visible!important">
         <b style="display:block;width:100%;overflow:visible;white-space:normal;text-overflow:clip;font-size:13px;line-height:16px">${escapeHtml(activeEpisode.title || `${episodeNumber}-qism`)}</b>
         <small style="display:block;width:100%;overflow:visible;white-space:normal;text-overflow:clip;font-size:9.5px;line-height:12px">${seasonNumber}-mavsum · Hozir ko‘rilmoqda</small>
-      </span>
-      <span class="detail-download-link-arrow" aria-hidden="true" style="position:absolute;right:14px;top:16px;width:40px;height:40px;display:grid!important;place-items:center!important;border-radius:50%;background:rgba(0,208,207,.14);color:#cfffff;font-size:0">
-        <svg viewBox="0 0 24 24" style="width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/></svg>
       </span>
     `
     container.appendChild(link)
@@ -1671,16 +1686,7 @@ function renderDetailDownloadLinks(button, episodes = []) {
   links.forEach(([label, url, className, icon]) => {
     const link = document.createElement('a')
     link.className = `detail-download-link ${className}`
-    const isLocalMedia = /^\/media\//i.test(url)
-    link.href = isLocalMedia
-      ? `/download/${encodeURI(url.replace(/^\/media\//, '')).replace(/%2F/g, '/')}`
-      : url
-    if (isLocalMedia) {
-      link.target = '_self'
-      link.download = ''
-    } else {
-      link.target = '_blank'
-    }
+    configureVideoDownloadLink(link, url, 'content', button.dataset.contentId)
     link.rel = 'noopener noreferrer'
     link.setAttribute('aria-label', label)
     link.innerHTML = `
@@ -1688,7 +1694,6 @@ function renderDetailDownloadLinks(button, episodes = []) {
         <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"/></svg>
       </span>
       <span class="detail-download-link-copy"><b>${escapeHtml(label)}</b><small>Video faylini yuklab olish</small></span>
-      <span class="detail-download-link-arrow" aria-hidden="true">↗</span>
     `
     container.appendChild(link)
   })
@@ -2009,6 +2014,7 @@ function getBunnyEmbedUrl(rawUrl) {
     if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'player.mediadelivery.net') return ''
     if (!/^\/embed\/[A-Za-z0-9_-]+\/[A-Za-z0-9-]+\/?$/.test(url.pathname)) return ''
     url.searchParams.set('autoplay', 'false')
+    url.searchParams.set('showSpeed', 'false')
     return url.href
   } catch (error) {
     return ''
@@ -2413,13 +2419,11 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
   if (watchContent) buildWatchRecommendations(watchContent)
   const video = document.getElementById('videoPlayer')
   const embedHost = document.getElementById('videoEmbedHost')
-  const qualitySelect = document.getElementById('qualitySelect')
   const playerMessage = document.getElementById('playerMessage')
   const youtubeEmbedUrl = getYouTubeEmbedUrl(url)
   const bunnyEmbedUrl = getBunnyEmbedUrl(url)
   const embedUrl = youtubeEmbedUrl || bunnyEmbedUrl
   playerMessage.hidden = true
-  qualitySelect.hidden = true
   video.preload = 'metadata'
   if ('preservesPitch' in video) video.preservesPitch = true
   if (poster) video.poster = poster
@@ -2461,7 +2465,9 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
     const frame = document.createElement('iframe')
     frame.src = embedUrl
     frame.title = isBunnyEmbed ? `${title} — Bunny Stream` : `${title} — rasmiy YouTube video`
-    frame.allow = 'autoplay; encrypted-media; picture-in-picture; web-share'
+    frame.allow = isBunnyEmbed
+      ? 'autoplay; encrypted-media; fullscreen'
+      : 'autoplay; encrypted-media; picture-in-picture; web-share'
     frame.allowFullscreen = true
     frame.referrerPolicy = 'strict-origin-when-cross-origin'
     embedHost.appendChild(frame)
@@ -2469,6 +2475,8 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
       youtubeEmbedFrame = frame
       youtubePlayerPaused = true
       youtubePlayerMuted = false
+      youtubePlayerVolume = lastUnmutedPlayerVolume
+      syncPlayerVolumeControls()
     } else {
       document.getElementById('videoTapZone').hidden = true
       document.getElementById('videoTouchControls').hidden = true
@@ -2496,7 +2504,6 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
         lowLatencyMode: true,
         capLevelToPlayerSize: false
       })
-      configureHlsQuality(hlsInstance, HlsConstructor)
       hlsInstance.loadSource(url)
       hlsInstance.attachMedia(video)
       restorePlaybackTime(video, resumeTime)
@@ -2507,13 +2514,6 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
       })
     } else {
       video.src = url
-      qualitySelect.replaceChildren()
-      const originalOption = document.createElement('option')
-      originalOption.value = '-1'
-      originalOption.textContent = 'Original sifat'
-      qualitySelect.appendChild(originalOption)
-      qualitySelect.hidden = false
-      qualitySelect.onchange = null
       restorePlaybackTime(video, resumeTime)
       savePlaybackResume('watch', video, true, resumeTime)
     }
@@ -2648,12 +2648,6 @@ document.querySelectorAll('.brand-home').forEach(logo => {
 function stopWatchPlayer(allowRegistrationPrompt = true) {
   stopWatchEpisodesRefresh()
   resetVideoPageTitle()
-  const qualitySelect = document.getElementById('qualitySelect')
-  if (qualitySelect) {
-    qualitySelect.replaceChildren()
-    qualitySelect.hidden = true
-    qualitySelect.onchange = null
-  }
   watchHlsRequest += 1
   const promptForRegistration = allowRegistrationPrompt
     && !isAuthenticated
@@ -2731,8 +2725,14 @@ document.addEventListener('fullscreenchange', () => {
   }
 })
 const playerVideo = document.getElementById('videoPlayer')
+const detailInlineVideoForControls = document.getElementById('detailInlineVideo')
+const detailInlineVolumeSlider = document.getElementById('detailInlineVolume')
+const detailInlineMuteButton = document.getElementById('detailInlineMute')
 let youtubePlayerPaused = false
 let youtubePlayerMuted = false
+let youtubePlayerVolume = 0.7
+let lastUnmutedPlayerVolume = 0.7
+let lastUnmutedDetailVolume = 0.7
 let youtubeEmbedFrame = null
 
 function sendYouTubeCommand(func, args = '') {
@@ -2752,6 +2752,7 @@ function syncTouchPlayIcon() {
   const button = document.getElementById('videoTouchPlay')
   const tapIcon = document.getElementById('videoTapIcon')
   if (button) button.textContent = icon
+  if (button) button.setAttribute('aria-label', isPaused ? 'Videoni davom ettirish' : 'Videoni to‘xtatish')
   if (tapIcon) tapIcon.textContent = icon
 }
 
@@ -2784,16 +2785,23 @@ function toggleActiveVideo() {
 function toggleActiveMute() {
   if (youtubeEmbedFrame) {
     youtubePlayerMuted = !youtubePlayerMuted
-    sendYouTubeCommand(youtubePlayerMuted ? 'mute' : 'unMute')
+    if (youtubePlayerMuted) {
+      sendYouTubeCommand('mute')
+    } else {
+      sendYouTubeCommand('unMute')
+      sendYouTubeCommand('setVolume', Math.round(youtubePlayerVolume * 100))
+    }
   } else {
     if (playerVideo.muted || playerVideo.volume === 0) {
       playerVideo.muted = false
-      if (playerVideo.volume === 0) playerVideo.volume = 0.7
+      if (playerVideo.volume === 0) playerVideo.volume = lastUnmutedPlayerVolume
     } else {
+      lastUnmutedPlayerVolume = playerVideo.volume
       playerVideo.muted = true
     }
   }
   syncTouchMuteIcon()
+  syncPlayerVolumeControls()
 }
 
 function syncTouchMuteIcon() {
@@ -2801,18 +2809,186 @@ function syncTouchMuteIcon() {
     ? youtubePlayerMuted
     : playerVideo.muted || playerVideo.volume === 0
   const icon = muted ? '🔇' : '🔊'
-  document.getElementById('videoTouchMute')?.replaceChildren(document.createTextNode(icon))
+  const muteButton = document.getElementById('videoTouchMute')
+  muteButton?.replaceChildren(document.createTextNode(icon))
+  if (muteButton) muteButton.setAttribute('aria-label', muted ? 'Ovozni yoqish' : 'Ovozni o‘chirish')
 }
 
 function syncPlayerVolumeControls() {
-  const isMuted = playerVideo.muted || playerVideo.volume === 0
+  const muted = youtubeEmbedFrame
+    ? youtubePlayerMuted
+    : playerVideo.muted || playerVideo.volume === 0
+  const volume = youtubeEmbedFrame ? youtubePlayerVolume : playerVideo.volume
+  const volumeSlider = document.getElementById('videoVolume')
+  if (volumeSlider) {
+    volumeSlider.value = muted ? '0' : String(volume)
+    volumeSlider.setAttribute('aria-valuetext', `${Math.round((muted ? 0 : volume) * 100)}%`)
+  }
+  syncTouchMuteIcon()
 }
 
-playerVideo.controls = true
-playerVideo.addEventListener('volumechange', syncPlayerVolumeControls)
+function syncDetailInlineVolumeControls() {
+  const muted = detailInlineVideoForControls.muted || detailInlineVideoForControls.volume === 0
+  const volume = detailInlineVideoForControls.volume
+  if (detailInlineVolumeSlider) {
+    detailInlineVolumeSlider.value = muted ? '0' : String(volume)
+    detailInlineVolumeSlider.setAttribute('aria-valuetext', `${Math.round((muted ? 0 : volume) * 100)}%`)
+  }
+  if (detailInlineMuteButton) {
+    detailInlineMuteButton.textContent = muted ? '🔇' : '🔊'
+    detailInlineMuteButton.setAttribute('aria-label', muted ? 'Ovozni yoqish' : 'Ovozni o‘chirish')
+  }
+}
+
+function formatPlayerTime(value) {
+  const totalSeconds = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = String(totalSeconds % 60).padStart(2, '0')
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+    : `${minutes}:${seconds}`
+}
+
+function bindPlayerProgress(video, range, currentLabel, durationLabel) {
+  const sync = () => {
+    const duration = Number.isFinite(video.duration) ? video.duration : 0
+    const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0
+    const max = Number(range.max) || 1000
+    range.disabled = duration <= 0
+    range.value = duration > 0
+      ? String(Math.round((currentTime / duration) * max))
+      : '0'
+    range.setAttribute(
+      'aria-valuetext',
+      `${formatPlayerTime(currentTime)} / ${formatPlayerTime(duration)}`
+    )
+    currentLabel.textContent = formatPlayerTime(currentTime)
+    durationLabel.textContent = formatPlayerTime(duration)
+  }
+  const seek = () => {
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return
+    video.currentTime = (Number(range.value) / (Number(range.max) || 1000)) * video.duration
+  }
+
+  range.addEventListener('input', seek)
+  video.addEventListener('timeupdate', sync)
+  video.addEventListener('durationchange', sync)
+  video.addEventListener('loadedmetadata', sync)
+  sync()
+  return sync
+}
+
+function syncDetailInlinePlayIcon() {
+  const isPaused = detailInlineVideoForControls.paused
+  const button = document.getElementById('detailInlinePlay')
+  if (!button) return
+  button.textContent = isPaused ? '▶' : 'Ⅱ'
+  button.setAttribute('aria-label', isPaused ? 'Videoni davom ettirish' : 'Videoni to‘xtatish')
+}
+
+function toggleDetailInlinePlayback() {
+  if (detailInlineVideoForControls.paused) {
+    const message = document.getElementById('detailInlineMessage')
+    message.hidden = true
+    detailInlineVideoForControls.play().catch(error => {
+      showVideoPlaybackMessage(detailInlineVideoForControls, message, error)
+    })
+  } else {
+    detailInlineVideoForControls.pause()
+  }
+}
+
+async function toggleDetailInlineFullscreen() {
+  const stage = document.getElementById('detailInlineStage')
+  try {
+    if (document.fullscreenElement === stage) {
+      await document.exitFullscreen()
+    } else if (stage.requestFullscreen) {
+      await stage.requestFullscreen()
+    } else if (stage.webkitRequestFullscreen) {
+      stage.webkitRequestFullscreen()
+    } else if (typeof detailInlineVideoForControls.webkitEnterFullscreen === 'function') {
+      detailInlineVideoForControls.webkitEnterFullscreen()
+    }
+  } catch (error) {
+    const message = document.getElementById('detailInlineMessage')
+    message.textContent = 'To‘liq ekran rejimini ochib bo‘lmadi.'
+    message.hidden = false
+    console.error('Inline video fullscreen request failed.', error)
+  }
+}
+
+playerVideo.setAttribute('controlslist', 'nodownload noplaybackrate noremoteplayback')
+playerVideo.disablePictureInPicture = true
+playerVideo.controls = false
+detailInlineVideoForControls.setAttribute('controlslist', 'nodownload noplaybackrate noremoteplayback')
+detailInlineVideoForControls.disablePictureInPicture = true
+detailInlineVideoForControls.controls = false
+bindPlayerProgress(
+  playerVideo,
+  document.getElementById('videoSeek'),
+  document.getElementById('videoCurrentTime'),
+  document.getElementById('videoDuration')
+)
+bindPlayerProgress(
+  detailInlineVideoForControls,
+  document.getElementById('detailInlineSeek'),
+  document.getElementById('detailInlineCurrentTime'),
+  document.getElementById('detailInlineDuration')
+)
+detailInlineVideoForControls.addEventListener('volumechange', () => {
+  if (!detailInlineVideoForControls.muted && detailInlineVideoForControls.volume > 0) {
+    lastUnmutedDetailVolume = detailInlineVideoForControls.volume
+  }
+  syncDetailInlineVolumeControls()
+})
+detailInlineVideoForControls.addEventListener('play', syncDetailInlinePlayIcon)
+detailInlineVideoForControls.addEventListener('pause', syncDetailInlinePlayIcon)
+document.getElementById('detailInlinePlay')?.addEventListener('click', toggleDetailInlinePlayback)
+document.getElementById('detailInlineFullscreen')?.addEventListener('click', toggleDetailInlineFullscreen)
+syncDetailInlinePlayIcon()
+detailInlineVolumeSlider?.addEventListener('input', event => {
+  const volume = Number(event.currentTarget.value)
+  if (volume > 0) lastUnmutedDetailVolume = volume
+  detailInlineVideoForControls.volume = volume
+  detailInlineVideoForControls.muted = volume === 0
+  syncDetailInlineVolumeControls()
+})
+detailInlineMuteButton?.addEventListener('click', () => {
+  if (detailInlineVideoForControls.muted || detailInlineVideoForControls.volume === 0) {
+    detailInlineVideoForControls.muted = false
+    if (detailInlineVideoForControls.volume === 0) {
+      detailInlineVideoForControls.volume = lastUnmutedDetailVolume
+    }
+  } else {
+    lastUnmutedDetailVolume = detailInlineVideoForControls.volume
+    detailInlineVideoForControls.muted = true
+  }
+  syncDetailInlineVolumeControls()
+})
+syncDetailInlineVolumeControls()
+playerVideo.addEventListener('volumechange', () => {
+  if (!playerVideo.muted && playerVideo.volume > 0) lastUnmutedPlayerVolume = playerVideo.volume
+  syncPlayerVolumeControls()
+})
 playerVideo.addEventListener('play', syncTouchPlayIcon)
 playerVideo.addEventListener('pause', syncTouchPlayIcon)
 syncPlayerVolumeControls()
+document.getElementById('videoVolume')?.addEventListener('input', event => {
+  const volume = Number(event.currentTarget.value)
+  if (youtubeEmbedFrame) {
+    youtubePlayerVolume = volume
+    youtubePlayerMuted = volume === 0
+    sendYouTubeCommand(volume === 0 ? 'mute' : 'unMute')
+    if (volume > 0) sendYouTubeCommand('setVolume', Math.round(volume * 100))
+  } else {
+    if (volume > 0) lastUnmutedPlayerVolume = volume
+    playerVideo.volume = volume
+    playerVideo.muted = volume === 0
+  }
+  syncPlayerVolumeControls()
+})
 document.getElementById('videoTapZone')?.addEventListener('click', toggleActiveVideo)
 document.getElementById('videoTouchPlay')?.addEventListener('click', toggleActiveVideo)
 document.getElementById('videoTouchMute')?.addEventListener('click', toggleActiveMute)
@@ -2840,44 +3016,6 @@ document.addEventListener('keydown', event => {
 
 let hlsInstance = null
 let watchHlsRequest = 0
-const qualitySelect = document.getElementById('qualitySelect')
-
-function configureHlsQuality(hls, HlsConstructor) {
-  let qualitySignature = ''
-  const updateQualityOptions = () => {
-    const levels = hls.levels || []
-    const signature = levels.map(level => `${level.height}:${level.bitrate}`).join(',')
-    if (signature === qualitySignature) return
-    qualitySignature = signature
-    const previousValue = qualitySelect.value
-    qualitySelect.replaceChildren()
-
-    const autoOption = document.createElement('option')
-    autoOption.value = '-1'
-    autoOption.textContent = 'Avto'
-    qualitySelect.appendChild(autoOption)
-    levels.forEach((level, index) => {
-      const option = document.createElement('option')
-      option.value = String(index)
-      option.textContent = level.height
-        ? `${level.height}p`
-        : `${Math.round(level.bitrate / 1000)} kb/s`
-      qualitySelect.appendChild(option)
-    })
-    qualitySelect.hidden = levels.length < 2
-    qualitySelect.value = [...qualitySelect.options].some(option => option.value === previousValue)
-      ? previousValue
-      : '-1'
-  }
-
-  hls.on(HlsConstructor.Events.LEVELS_UPDATED, updateQualityOptions)
-  hls.on(HlsConstructor.Events.MANIFEST_PARSED, updateQualityOptions)
-  updateQualityOptions()
-  qualitySelect.onchange = () => {
-    if (hlsInstance === hls) hls.currentLevel = Number(qualitySelect.value)
-  }
-}
-
 document.querySelectorAll('[data-section]').forEach(button => {
   button.addEventListener('click', () => {
     closeMobileMenu()

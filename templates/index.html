@@ -63,11 +63,11 @@
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   {% if media_origin %}<link rel="preconnect" href="{{ media_origin }}" crossorigin>{% endif %}
-  {% set app_js = url_for('static', filename='js/app.js', v='upload-quality-20261227-v2') %}
+  {% set app_js = url_for('static', filename='img/app.js', v='player-controls-20261231-v7') %}
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='upload-quality-20261227-v2') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='player-controls-20261231-v7') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}
@@ -761,17 +761,27 @@
           <button type="submit" aria-label="Qidirish">⌕</button>
         </form>
         <strong id="playerTitle" class="player-title">Film</strong>
-        <select id="qualitySelect" hidden aria-label="Video sifatini tanlang"></select>
       </div>
-      <video id="videoPlayer" controls playsinline preload="metadata"></video>
+      <video id="videoPlayer" controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture playsinline preload="metadata"></video>
       <div id="videoEmbedHost" class="video-embed-host" hidden></div>
       <button id="videoTapZone" class="video-tap-zone" type="button" aria-label="Pauza yoki davom ettirish" hidden>
         <span id="videoTapIcon">Ⅱ</span>
       </button>
       <div id="videoTouchControls" class="video-touch-controls" hidden>
-        <button id="videoTouchPlay" type="button" aria-label="Pauza yoki davom ettirish">Ⅱ</button>
-        <button id="videoTouchMute" type="button" aria-label="Ovozni o‘chirish">🔊</button>
-        <button id="videoTouchFullscreen" type="button" aria-label="To‘liq ekran">⛶</button>
+        <div class="video-progress-control">
+          <span id="videoCurrentTime">0:00</span>
+          <input id="videoSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Video vaqtini o‘zgartirish" disabled>
+          <span id="videoDuration">0:00</span>
+        </div>
+        <div class="video-control-actions">
+          <label class="video-volume-control" for="videoVolume" aria-label="Video ovozi">
+            <span aria-hidden="true">🔊</span>
+            <input id="videoVolume" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Video ovoz balandligi">
+          </label>
+          <button id="videoTouchPlay" type="button" aria-label="Pauza yoki davom ettirish">Ⅱ</button>
+          <button id="videoTouchMute" type="button" aria-label="Ovozni o‘chirish">🔊</button>
+          <button id="videoTouchFullscreen" type="button" aria-label="To‘liq ekran">⛶</button>
+        </div>
       </div>
       <p id="playerMessage" class="player-message" role="status" hidden></p>
       <section class="watch-telegram-banner" id="watchTelegramBanner" hidden>
@@ -914,8 +924,21 @@
           <section class="detail-inline-section" id="detailInlineSection">
             <h2>Tomosha qilish</h2>
             <div class="detail-inline-stage" id="detailInlineStage">
-              <video id="detailInlineVideo" controls playsinline preload="metadata" hidden></video>
+              <video id="detailInlineVideo" controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture playsinline preload="metadata" hidden></video>
               <div id="detailInlineEmbed" class="detail-inline-embed" hidden></div>
+              <div id="detailInlineControls" class="detail-inline-controls">
+                <div class="detail-inline-progress">
+                  <span id="detailInlineCurrentTime">0:00</span>
+                  <input id="detailInlineSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Video vaqtini o‘zgartirish" disabled>
+                  <span id="detailInlineDuration">0:00</span>
+                </div>
+                <div class="detail-inline-volume-controls">
+                  <button id="detailInlinePlay" type="button" aria-label="Videoni to‘xtatish">Ⅱ</button>
+                  <button id="detailInlineMute" type="button" aria-label="Ovozni o‘chirish">🔊</button>
+                  <input id="detailInlineVolume" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Video ovoz balandligi">
+                  <button id="detailInlineFullscreen" type="button" aria-label="To‘liq ekran">⛶</button>
+                </div>
+              </div>
               <button id="detailInlineStart" class="detail-inline-start" type="button">
                 <img id="detailInlinePoster" alt="" hidden>
                 <span class="detail-inline-play-icon" aria-hidden="true">▶</span>
