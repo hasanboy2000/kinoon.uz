@@ -8,6 +8,17 @@ async function fetchWithTimeout(resource, options = {}, timeoutMs = 15_000) {
   }
 }
 
+let appVersionChanged = false
+try {
+  const appScript = document.querySelector('script[src*="/static/img/app.js"]')
+  const appVersion = appScript ? new URL(appScript.src).searchParams.get('v') : ''
+  const previousAppVersion = window.sessionStorage.getItem('kinoon-app-version') || ''
+  appVersionChanged = Boolean(previousAppVersion && appVersion && previousAppVersion !== appVersion)
+  if (appVersion) window.sessionStorage.setItem('kinoon-app-version', appVersion)
+} catch (error) {
+  console.error('Ilova versiyasini saqlab bo‘lmadi.', error)
+}
+
 let hlsLibraryPromise = null
 
 function loadHlsLibrary() {
@@ -234,6 +245,7 @@ function openAuthModal(afterWatch = false) {
 document.getElementById('closeAuthModal')?.addEventListener('click', () => {
   authModal.hidden = true
   document.body.style.overflow = ''
+  schedulePendingPublicCatalogReloadCheck()
 })
 document.querySelectorAll('[data-reaction]').forEach(button => {
   button.addEventListener('click', () => toggleVideoReaction(button.dataset.reaction))
@@ -2615,6 +2627,7 @@ document.getElementById('closeDetail').addEventListener('click', () => {
   if (siteFooter?.parentNode === document.querySelector('.detail-panel')) restoreSiteFooter()
   document.body.style.overflow = ''
   if (location.hash.startsWith('#watch/')) location.hash = contentReturnHash
+  schedulePendingPublicCatalogReloadCheck()
 })
 
 document.getElementById('detailModal').addEventListener('click', event => {
@@ -2676,10 +2689,16 @@ function stopWatchPlayer(allowRegistrationPrompt = true) {
   youtubeEmbedFrame = null
   anonymousPlaybackStartedAt = 0
   anonymousPlaybackQualified = false
+  if (location.hash.startsWith('#watch/')) {
+    const returnHash = contentReturnHash.startsWith('#watch/') ? '#home' : contentReturnHash
+    history.replaceState(history.state, '', returnHash)
+    lastSectionHash = returnHash
+  }
   if (promptForRegistration) {
     registrationPromptShown = true
     openAuthModal(true)
   }
+  schedulePendingPublicCatalogReloadCheck()
 }
 
 document.getElementById('closePlayer').addEventListener('click', () => stopWatchPlayer())
@@ -5200,6 +5219,8 @@ document.getElementById('playerSearchForm')?.addEventListener('submit', event =>
 })
 
 function routeFromHash() {
+  const isInitialRoute = !initialHashRouteProcessed
+  initialHashRouteProcessed = true
   const route = location.hash.slice(1)
   if (route.startsWith('watch/')) {
     let contentId
@@ -5219,6 +5240,17 @@ function routeFromHash() {
     if (!item) {
       const catalogItem = searchItems.find(entry => String(entry.id) === contentId)
       if (catalogItem) item = contentTrigger(catalogItem)
+    }
+
+    if (isInitialRoute && suppressInitialWatchRoute) {
+      const section = item
+        ? ({movie: 'catalog', serial: 'serials', anime: 'anime'})[item.dataset.contentType] || 'catalog'
+        : 'home'
+      contentReturnHash = `#${section}`
+      lastSectionHash = contentReturnHash
+      history.replaceState(history.state, '', contentReturnHash)
+      showPublicView(section)
+      return
     }
 
     if (item) {
@@ -5273,6 +5305,9 @@ function routeFromHash() {
 }
 
 window.addEventListener('hashchange', routeFromHash)
+let initialHashRouteProcessed = false
+const navigationAtStartup = performance.getEntriesByType('navigation')[0]
+const suppressInitialWatchRoute = appVersionChanged || navigationAtStartup?.type === 'reload'
 
 const footerPanelElement = document.getElementById('footerPanel')
 const footerPanelContent = document.getElementById('footerPanelContent')
@@ -5867,6 +5902,32 @@ let publicCatalogReloadTimer = null
 let lastPublicCatalogReloadAt = 0
 let publicReloadingRevision = null
 let publicCatalogPollingTimer = null
+let pendingPublicCatalogReload = false
+
+function isPublicSurfaceOpen() {
+  return [
+    playerModal,
+    document.getElementById('detailModal'),
+    authModal,
+    document.getElementById('accountCreatedModal')
+  ].some(surface => surface && !surface.hidden)
+}
+
+function reloadPublicCatalogWhenSafe() {
+  if (isPublicSurfaceOpen()) {
+    pendingPublicCatalogReload = true
+    return
+  }
+  pendingPublicCatalogReload = false
+  window.location.reload()
+}
+
+function schedulePendingPublicCatalogReloadCheck() {
+  if (!pendingPublicCatalogReload) return
+  window.setTimeout(() => {
+    if (pendingPublicCatalogReload) reloadPublicCatalogWhenSafe()
+  }, 0)
+}
 
 function startPublicCatalogPolling() {
   if (publicCatalogPollingTimer !== null) return
@@ -5946,10 +6007,10 @@ function schedulePublicCatalogReload(delayMs = 700, revision = null) {
     }
     if (document.hidden) {
       window.addEventListener('visibilitychange', () => {
-        if (!document.hidden) window.location.reload()
+        if (!document.hidden) reloadPublicCatalogWhenSafe()
       }, {once: true})
     } else {
-      window.location.reload()
+      reloadPublicCatalogWhenSafe()
     }
   }, delayMs)
 }
@@ -5968,7 +6029,7 @@ async function verifyPublicCatalogReload() {
     if (!response.ok) throw new Error('catalog status unavailable')
     const data = await response.json()
     const currentStatus = `${data.revision}:${data.content_count}:${data.episode_count}`
-    if (currentStatus === targetStatus) {
+    if (currentStatus === targetStatus || String(data.revision) === targetStatus) {
       sessionStorage.removeItem('kinoon-pending-catalog-status')
       sessionStorage.removeItem('kinoon-catalog-retry-count')
       return

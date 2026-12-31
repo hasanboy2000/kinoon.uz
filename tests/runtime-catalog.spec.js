@@ -141,3 +141,83 @@ test('public sidebar displays the provided icons in order', async ({page}) => {
     )
   ).toBe(true)
 })
+
+test('catalog updates wait for an open video surface to close', async ({page}) => {
+  const baseUrl = process.env.KINOON_BASE_URL || 'http://127.0.0.1:5000'
+  let statusRevision = 1
+  let documentNavigations = 0
+  page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      documentNavigations += 1
+    }
+  })
+  await page.route('**/api/catalog-status', route => route.fulfill({
+    json: {ok: true, revision: statusRevision, content_count: 0, episode_count: 0}
+  }))
+  await page.addInitScript(() => {
+    class MockEventSource extends EventTarget {
+      constructor() {
+        super()
+        window.__catalogEventStream = this
+        window.setTimeout(() => this.onopen?.(new Event('open')), 0)
+      }
+
+      close() {}
+    }
+    window.EventSource = MockEventSource
+  })
+
+  await page.goto(`${baseUrl}/`, {waitUntil: 'domcontentloaded'})
+  await page.waitForResponse(response => new URL(response.url()).pathname === '/api/catalog-status')
+  await page.waitForTimeout(100)
+  await page.evaluate(() => {
+    history.replaceState(history.state, '', '#watch/test-video')
+    document.getElementById('playerModal').hidden = false
+    const event = new Event('catalog-changed')
+    Object.defineProperty(event, 'data', {
+      value: JSON.stringify({revision: 2})
+    })
+    window.__catalogEventStream.dispatchEvent(event)
+  })
+  statusRevision = 2
+  await page.waitForTimeout(500)
+  expect(documentNavigations).toBe(1)
+
+  await page.locator('#closePlayer').click()
+  await expect.poll(() => documentNavigations).toBe(2)
+  await expect(page.locator('#playerModal')).toBeHidden()
+  await expect(page).not.toHaveURL(/#watch\//)
+})
+
+test('watch route does not reopen automatically after a page reload', async ({page}) => {
+  const baseUrl = process.env.KINOON_BASE_URL || 'http://127.0.0.1:5000'
+  await page.goto(`${baseUrl}/#home`, {waitUntil: 'domcontentloaded'})
+  const firstVideo = page.locator('[data-player][data-content-id]').first()
+  if (await firstVideo.count() === 0) test.skip(true, 'No public video is available in this test database')
+
+  const contentId = await firstVideo.getAttribute('data-content-id')
+  await page.evaluate(id => {
+    location.hash = `#watch/${encodeURIComponent(id)}`
+  }, contentId)
+  await expect(page.locator('#detailModal')).toBeVisible()
+
+  await page.reload({waitUntil: 'domcontentloaded'})
+  await expect(page.locator('#detailModal')).toBeHidden()
+  await expect(page).not.toHaveURL(/#watch\//)
+})
+
+test('new app version does not auto-open a saved watch route', async ({page}) => {
+  const baseUrl = process.env.KINOON_BASE_URL || 'http://127.0.0.1:5000'
+  await page.goto(`${baseUrl}/#home`, {waitUntil: 'domcontentloaded'})
+  const firstVideo = page.locator('[data-player][data-content-id]').first()
+  if (await firstVideo.count() === 0) test.skip(true, 'No public video is available in this test database')
+
+  const contentId = await firstVideo.getAttribute('data-content-id')
+  const updatedUrl = new URL(`${baseUrl}/?app-version-test=2`)
+  updatedUrl.hash = `watch/${encodeURIComponent(contentId)}`
+  await page.evaluate(() => sessionStorage.setItem('kinoon-app-version', 'previous-version'))
+  await page.goto(updatedUrl.toString(), {waitUntil: 'domcontentloaded'})
+
+  await expect(page.locator('#detailModal')).toBeHidden()
+  await expect(page).not.toHaveURL(/#watch\//)
+})
