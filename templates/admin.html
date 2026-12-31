@@ -573,6 +573,7 @@
         <button type="button" class="episode-modal-close" id="closeEpisodeModalIcon" aria-label="Oynani yopish">×</button>
       </div>
       <input type="hidden" name="id">
+      <input type="hidden" name="video_url">
       <div class="episode-modal-fields">
         <div class="episode-field episode-field-wide" id="episodeContentSelection">
           <label id="episodeContentSelectLabel" for="episodeContentSelect">Serialni tanlang</label>
@@ -593,12 +594,7 @@
         <div class="episode-field episode-field-wide">
           <label for="episodeVideoFile">Qism video fayllari</label>
           <input id="episodeVideoFile" name="video_file" type="file" multiple accept=".mp4,.webm,.mov,.mkv,video/mp4,video/webm,video/quicktime,video/x-matroska">
-          <small>Bir nechta fayl tanlasangiz, har biri alohida qism bo‘ladi. Fayllar qism raqami bo‘yicha tartiblanadi. Har biri 5 GB gacha.</small>
-        </div>
-        <div class="episode-field episode-field-wide">
-          <label for="episodeVideoUrl">Yoki video URL (MP4 / M3U8)</label>
-          <input id="episodeVideoUrl" name="video_url" inputmode="url" autocomplete="url" placeholder="https://video.example.com/episode.m3u8">
-          <small>M3U8 uchun video serverida saytga CORS ruxsati yoqilgan bo‘lishi kerak.</small>
+          <small>Video faylini kompyuterdan tanlang. Bir nechta fayl tanlasangiz, har biri alohida qism bo‘ladi va raqami bo‘yicha tartiblanadi. Har biri 5 GB gacha.</small>
         </div>
         <div class="episode-field">
           <label for="episodeSortOrder">Tartib</label>
@@ -629,6 +625,6 @@
   </div>
 
   <script defer src="{{ url_for('static', filename='js/error-reporting.js', v='1') }}"></script>
-  <script defer src="{{ url_for('static', filename='js/admin.js', v='admin-r2-primary-20261228') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/admin.js', v='admin-episode-file-20261231-v1') }}"></script>
 </body>
 </html>

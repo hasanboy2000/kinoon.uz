@@ -266,7 +266,9 @@ class AuthenticationTests(unittest.TestCase):
         self.assertNotIn('id="detailInlineVideo" controls ', html)
         self.assertIn('id="videoSeek" type="range"', html)
         self.assertIn('id="detailInlineSeek" type="range"', html)
-        self.assertIn('id="detailInlinePlay"', html)
+        self.assertIn('id="detailInlineCenterPlay"', html)
+        self.assertIn('id="detailInlineFullscreen"', html)
+        self.assertLess(html.index('id="detailInlineStage"'), html.index('id="detailInlineControls"'))
         self.assertIn('id="videoVolume" type="range" min="0" max="1"', html)
         self.assertIn('id="detailInlineVolume" type="range" min="0" max="1"', html)
         self.assertNotIn('id="videoQualityToggle"', html)
@@ -1500,9 +1502,9 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('rel="canonical" href="https://kinoonuz.uz/"', page)
         self.assertIn('rel="ard" href="https://kinoonuz.uz/.well-known/ard.json"', page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("player-controls-20261231-v8", page)
-        self.assertIn("img/app.js?v=player-controls-20261231-v8", page)
-        self.assertIn("css/app.css?v=player-controls-20261231-v7", page)
+        self.assertIn("player-controls-20261231-v9", page)
+        self.assertIn("img/app.js?v=player-controls-20261231-v9", page)
+        self.assertIn("css/app.css?v=player-controls-20261231-v8", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -1655,6 +1657,20 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('aria-label=', html)
         self.assertIn('class="episode-delete"', html)
         self.assertIn('id="episodeModalTitle"', html)
+
+    def test_admin_episode_form_uses_file_upload_instead_of_url_input(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        form_start = html.index('<form class="content-modal episode-modal" id="episodeForm">')
+        form_end = html.index("</form>", form_start)
+        episode_form = html[form_start:form_end]
+        self.assertIn('id="episodeVideoFile"', episode_form)
+        self.assertIn('type="hidden" name="video_url"', episode_form)
+        self.assertNotIn("episodeVideoUrl", episode_form)
 
     def test_admin_cannot_save_episode_for_missing_parent(self):
         with self.client.session_transaction() as browser_session:

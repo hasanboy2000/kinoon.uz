@@ -1768,14 +1768,9 @@ async function saveEpisodeBatch(files) {
   const progress = document.getElementById('episodeUploadProgress')
   const button = episodeForm.querySelector('button[type="submit"]')
   let contentId = episodeContentSelect.value
-  const videoUrl = String(episodeForm.elements.video_url.value || '').trim()
   const oversizedFile = files.find(file => file.size > 5 * 1024 ** 3)
   if (oversizedFile) {
     updateUploadStatus(status, progress, `Xatolik: ${oversizedFile.name} fayli 5 GB dan oshmasligi kerak.`, 'error')
-    return
-  }
-  if (videoUrl) {
-    updateUploadStatus(status, progress, 'Bir nechta qism qo‘shishda video URL emas, video fayllarni tanlang.', 'error')
     return
   }
 

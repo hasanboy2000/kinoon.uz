@@ -221,3 +221,49 @@ test('new app version does not auto-open a saved watch route', async ({page}) =>
   await expect(page.locator('#detailModal')).toBeHidden()
   await expect(page).not.toHaveURL(/#watch\//)
 })
+
+test('mobile inline player centers play and keeps seeking below the video', async ({page}) => {
+  const baseUrl = process.env.KINOON_BASE_URL || 'http://127.0.0.1:5000'
+  await page.setViewportSize({width: 390, height: 844})
+  await page.goto(`${baseUrl}/#home`, {waitUntil: 'domcontentloaded'})
+  await expect(page.locator('#detailInlineControls')).toBeHidden()
+  expect(await page.locator('#detailInlineControls').evaluate(element =>
+    element.previousElementSibling?.id
+  )).toBe('detailInlineStage')
+
+  await page.evaluate(() => {
+    const detailModal = document.getElementById('detailModal')
+    const stage = document.getElementById('detailInlineStage')
+    const video = document.getElementById('detailInlineVideo')
+    document.getElementById('detailInlineFullscreen').hidden = false
+    detailModal.hidden = false
+    stage.classList.add('is-playing', 'has-custom-video')
+    video.hidden = false
+    let paused = true
+    Object.defineProperty(video, 'paused', {configurable: true, get: () => paused})
+    video.play = () => {
+      paused = false
+      video.dispatchEvent(new Event('play'))
+      return Promise.resolve()
+    }
+    video.pause = () => {
+      paused = true
+      video.dispatchEvent(new Event('pause'))
+    }
+    stage.requestFullscreen = () => {
+      window.__fullscreenRequests = (window.__fullscreenRequests || 0) + 1
+      return Promise.resolve()
+    }
+    video.dispatchEvent(new Event('pause'))
+  })
+
+  const centerPlay = page.locator('#detailInlineCenterPlay')
+  await expect(centerPlay).toBeVisible()
+  await expect(page.locator('#detailInlineControls')).toBeVisible()
+  await page.locator('#detailInlineVideo').click({position: {x: 12, y: 12}})
+  await expect(centerPlay).toBeHidden()
+  await page.locator('#detailInlineVideo').click({position: {x: 12, y: 12}})
+  await expect(centerPlay).toBeVisible()
+  await page.locator('#detailInlineFullscreen').click()
+  await expect.poll(() => page.evaluate(() => window.__fullscreenRequests)).toBe(1)
+})

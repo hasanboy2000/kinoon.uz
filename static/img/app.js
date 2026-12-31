@@ -1182,6 +1182,10 @@ function resetDetailInlinePlayer() {
   if (embedHost) embedHost.hidden = true
   const startButton = document.getElementById('detailInlineStart')
   if (startButton) startButton.hidden = false
+  const centerPlayButton = document.getElementById('detailInlineCenterPlay')
+  if (centerPlayButton) centerPlayButton.hidden = true
+  const fullscreenButton = document.getElementById('detailInlineFullscreen')
+  if (fullscreenButton) fullscreenButton.hidden = true
   const message = document.getElementById('detailInlineMessage')
   if (message) message.hidden = true
   document.getElementById('detailInlineStage')?.classList.remove('is-playing', 'has-custom-video')
@@ -1240,6 +1244,9 @@ async function playDetailVideo(title, url, contentId, poster = '', episodeId = '
 
   stage.classList.add('has-custom-video')
   video.hidden = false
+  const fullscreenButton = document.getElementById('detailInlineFullscreen')
+  if (fullscreenButton) fullscreenButton.hidden = false
+  syncDetailInlinePlayIcon()
   if (url.toLowerCase().includes('.m3u8') && !supportsNativeHls(video)) {
     savePlaybackResume('detail', video, true, resumeTime)
     let HlsConstructor
@@ -2900,10 +2907,14 @@ function bindPlayerProgress(video, range, currentLabel, durationLabel) {
 
 function syncDetailInlinePlayIcon() {
   const isPaused = detailInlineVideoForControls.paused
-  const button = document.getElementById('detailInlinePlay')
-  if (!button) return
-  button.textContent = isPaused ? '▶' : 'Ⅱ'
-  button.setAttribute('aria-label', isPaused ? 'Videoni davom ettirish' : 'Videoni to‘xtatish')
+  const centerButton = document.getElementById('detailInlineCenterPlay')
+  const stage = document.getElementById('detailInlineStage')
+  const label = isPaused ? 'Videoni davom ettirish' : 'Videoni to‘xtatish'
+  if (centerButton) {
+    centerButton.textContent = isPaused ? '▶' : 'Ⅱ'
+    centerButton.setAttribute('aria-label', label)
+    centerButton.hidden = !isPaused || !stage?.classList.contains('has-custom-video')
+  }
 }
 
 function toggleDetailInlinePlayback() {
@@ -2920,15 +2931,19 @@ function toggleDetailInlinePlayback() {
 
 async function toggleDetailInlineFullscreen() {
   const stage = document.getElementById('detailInlineStage')
+  const video = detailInlineVideoForControls
   try {
     if (document.fullscreenElement === stage) {
       await document.exitFullscreen()
-    } else if (stage.requestFullscreen) {
-      await stage.requestFullscreen()
-    } else if (stage.webkitRequestFullscreen) {
-      stage.webkitRequestFullscreen()
-    } else if (typeof detailInlineVideoForControls.webkitEnterFullscreen === 'function') {
-      detailInlineVideoForControls.webkitEnterFullscreen()
+    } else if (
+      window.matchMedia('(max-width: 700px)').matches &&
+      typeof video.webkitEnterFullscreen === 'function'
+    ) {
+      video.webkitEnterFullscreen()
+    } else {
+      const requestFullscreen = stage.requestFullscreen || stage.webkitRequestFullscreen
+      if (!requestFullscreen) throw new Error('Fullscreen API is not supported')
+      await requestFullscreen.call(stage)
     }
   } catch (error) {
     const message = document.getElementById('detailInlineMessage')
@@ -2964,8 +2979,9 @@ detailInlineVideoForControls.addEventListener('volumechange', () => {
 })
 detailInlineVideoForControls.addEventListener('play', syncDetailInlinePlayIcon)
 detailInlineVideoForControls.addEventListener('pause', syncDetailInlinePlayIcon)
-document.getElementById('detailInlinePlay')?.addEventListener('click', toggleDetailInlinePlayback)
+document.getElementById('detailInlineCenterPlay')?.addEventListener('click', toggleDetailInlinePlayback)
 document.getElementById('detailInlineFullscreen')?.addEventListener('click', toggleDetailInlineFullscreen)
+detailInlineVideoForControls.addEventListener('click', toggleDetailInlinePlayback)
 syncDetailInlinePlayIcon()
 detailInlineVolumeSlider?.addEventListener('input', event => {
   const volume = Number(event.currentTarget.value)
