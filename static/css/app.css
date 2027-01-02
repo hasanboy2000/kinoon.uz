@@ -860,9 +860,18 @@ header nav button:hover,.section-heading button:hover{color:#f5f7fb}
 .detail-comment-form button{height:40px;padding:0 16px;border:0;border-radius:7px;background:var(--cyan);color:#071113;font-weight:750}
 .detail-comment-list{display:grid;gap:8px}
 .detail-comment-list:empty{display:none}
-.detail-comment-list .comment-item{padding:10px 12px;border:1px solid #232d37;border-radius:7px;background:#10151c}
-.detail-comment-list .comment-item p{margin:0 0 5px;color:#e4e9ef;font-size:13px;line-height:1.55}
-.detail-comment-list .comment-item small{color:#86939f;font-size:10px}
+.comment-item{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid rgba(0,142,255,.55);border-radius:14px;background:radial-gradient(ellipse at 100% 0,rgba(0,94,186,.14),transparent 44%),linear-gradient(145deg,#101827,#080d16);box-shadow:inset 0 0 18px rgba(0,113,255,.08),0 0 14px rgba(0,113,255,.1)}
+.comment-avatar{width:48px;height:48px;flex:0 0 48px;overflow:hidden;border:2px solid #168dff;border-radius:50%;background:#10233b;box-shadow:0 0 12px rgba(0,126,255,.34)}
+.comment-avatar img{display:block;width:100%;height:100%;object-fit:cover}
+.comment-avatar-fallback{display:grid;width:100%;height:100%;place-items:center;background:linear-gradient(135deg,#087f87,#26374a);color:#e8ffff;font-size:13px;font-weight:800}
+.comment-content{min-width:0;flex:1}
+.comment-header{display:flex;align-items:center;gap:8px;margin:1px 0 8px}
+.comment-identity{display:flex;align-items:baseline;gap:8px;min-width:0;flex-wrap:wrap}
+.comment-author{color:#f2f6ff;font-size:14px;font-weight:750}
+.comment-handle,.comment-age{color:#9baac0;font-size:12px}
+.comment-text{margin:0;color:#e4e9ef;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.player-comments .comment-item{margin:8px 0}
+@media(max-width:600px){.comment-item{gap:9px;padding:11px 12px}.comment-avatar{width:40px;height:40px;flex-basis:40px}.comment-author,.comment-text{font-size:13px}.comment-handle,.comment-age{font-size:10px}}
 .episode-seasons{display:flex;gap:7px;overflow-x:auto;margin:0 0 10px;padding-bottom:3px}
 .episode-season-tab{flex:none;padding:7px 12px;border:1px solid #303b45;border-radius:20px;background:#111720;color:#aeb8c2;font-size:11px}
 .episode-season-tab.active{border-color:var(--cyan);background:rgba(0,208,207,.12);color:#bfffff}

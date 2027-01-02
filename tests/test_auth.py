@@ -315,10 +315,10 @@ class AuthenticationTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertRegex(page, r'<script defer src="/static/js/error-reporting\.js\?v=1"></script>')
         self.assertRegex(page, r'<script defer src="/static/js/admin\.js\?v=[^"]+"></script>')
-        self.assertIn('href="/static/css/admin.css?v=admin-neon-20261225-v10"', page)
+        self.assertIn('href="/static/css/admin.css?v=admin-responsive-20270102-v11"', page)
         self.assertIn('img/admin-icons/movie-tr-turk.webp', page)
         self.assertIn('img/admin-empty-cinema.webp', page)
-        self.assertIn('src="/static/js/admin.js?v=admin-stable-catalog-20261225"', page)
+        self.assertIn('src="/static/js/admin.js?v=admin-episode-file-20261231-v1"', page)
 
     def test_admin_login_uses_small_stylesheet_and_no_prefilled_credentials(self):
         response = self.client.get("/admin")
@@ -916,9 +916,10 @@ class AuthenticationTests(unittest.TestCase):
             account_id = browser_session["account_id"]
         with zenvio.get_db() as db:
             account = db.execute(
-                "SELECT avatar FROM accounts WHERE id=?",
+                "SELECT display_name,avatar FROM accounts WHERE id=?",
                 (account_id,),
             ).fetchone()
+        self.assertEqual(account["display_name"], "Google User")
         self.assertEqual(account["avatar"], picture_url)
         profile_response = self.client.get("/api/subscription")
         self.assertEqual(profile_response.status_code, 200)
@@ -1502,9 +1503,9 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('rel="canonical" href="https://kinoonuz.uz/"', page)
         self.assertIn('rel="ard" href="https://kinoonuz.uz/.well-known/ard.json"', page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("player-controls-20261231-v9", page)
-        self.assertIn("img/app.js?v=player-controls-20261231-v9", page)
-        self.assertIn("css/app.css?v=player-controls-20261231-v8", page)
+        self.assertIn("player-controls-20270102-v14", page)
+        self.assertIn("img/app.js?v=player-controls-20270102-v14", page)
+        self.assertIn("css/app.css?v=player-controls-20270102-v13", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -3769,28 +3770,63 @@ class AuthenticationTests(unittest.TestCase):
         })
         self.assertEqual(too_many_screenshots.status_code, 400)
 
-    def test_video_comments_require_login_and_are_listed_for_the_content(self):
+    def test_video_comments_are_publicly_posted_and_listed_for_the_content(self):
         with zenvio.get_db() as db:
             db.execute(
                 "INSERT INTO content (id,type,title,active) VALUES ('comment-movie','movie','Izohli kino',1)"
             )
-        guest_response = self.client.post("/api/comments", json={
-            "content_id": "comment-movie",
-            "text": "Yaxshi kino",
-        })
-        self.assertEqual(guest_response.status_code, 401)
-
-        with self.client.session_transaction() as browser_session:
-            browser_session["authenticated"] = True
         response = self.client.post("/api/comments", json={
             "content_id": "comment-movie",
+            "video_id": "comment-video",
             "text": "Yaxshi kino",
         })
         self.assertEqual(response.status_code, 200)
-        comments = self.client.get(
-            "/api/comments?content_id=comment-movie&video_id=comment-movie"
-        ).get_json()["comments"]
+        public_response = zenvio.app.test_client().get(
+            "/api/comments?content_id=comment-movie&video_id=comment-video"
+        )
+        self.assertIn("no-store", public_response.headers["Cache-Control"])
+        comments = public_response.get_json()["comments"]
         self.assertEqual([comment["text"] for comment in comments], ["Yaxshi kino"])
+
+    def test_video_comments_include_registered_commenter_profile_for_everyone(self):
+        picture_url = "https://lh3.googleusercontent.com/a/commenter-profile"
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES ('profile-comment-movie','movie','Profil izohli kino',1)"
+            )
+            db.execute(
+                """INSERT INTO accounts
+                   (id,public_id,provider,subscription_status,created_at,display_name,avatar)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (
+                    "profile-comment-account",
+                    "1234567",
+                    "Google",
+                    "trial",
+                    "2027-01-02T00:00:00",
+                    "Google User",
+                    picture_url,
+                ),
+            )
+        with self.client.session_transaction() as browser_session:
+            browser_session["authenticated"] = True
+            browser_session["account_id"] = "profile-comment-account"
+            browser_session["provider"] = "Google"
+        response = self.client.post("/api/comments", json={
+            "content_id": "profile-comment-movie",
+            "video_id": "profile-comment-movie",
+            "text": "Profil rasmi bilan izoh",
+        })
+        self.assertEqual(response.status_code, 200)
+
+        public_response = zenvio.app.test_client().get(
+            "/api/comments?content_id=profile-comment-movie&video_id=profile-comment-movie"
+        )
+        self.assertEqual(public_response.status_code, 200)
+        comment = public_response.get_json()["comments"][0]
+        self.assertEqual(comment["display_name"], "Google User")
+        self.assertEqual(comment["public_id"], "1234567")
+        self.assertEqual(comment["avatar"], picture_url)
 
     def test_star_rating_is_unique_per_guest_and_can_be_updated(self):
         with zenvio.get_db() as db:

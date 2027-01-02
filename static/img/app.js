@@ -6103,39 +6103,121 @@ async function loadComments(contentId, videoId = '', listId = 'commentList') {
   if (!contentId) return
   const params = new URLSearchParams({content_id: contentId})
   if (videoId) params.set('video_id', videoId)
-  const response = await fetch(`/api/comments?${params.toString()}`)
-  const data = await response.json()
   const list = document.getElementById(listId)
   if (!list) return
-  list.innerHTML = ''
-  ;(data.comments || []).forEach(comment => {
-    const row = document.createElement('div')
-    row.className = 'comment-item'
-    row.innerHTML = `<p>${escapeHtml(comment.text)}</p><small>${escapeHtml(comment.created_at.slice(0, 10))}</small>`
-    list.appendChild(row)
-  })
+  try {
+    const response = await fetch(`/api/comments?${params.toString()}`, {cache: 'no-store'})
+    if (!response.ok) throw new Error('Izohlarni yuklab bo‘lmadi.')
+    const data = await response.json()
+    list.innerHTML = ''
+    ;(data.comments || []).forEach(comment => {
+      const row = document.createElement('div')
+      row.className = 'comment-item'
+      const displayName = String(comment.display_name || 'Mehmon')
+      const avatar = document.createElement('div')
+      avatar.className = 'comment-avatar'
+      const fallback = document.createElement('span')
+      fallback.className = 'comment-avatar-fallback'
+      fallback.setAttribute('aria-hidden', 'true')
+      fallback.textContent = displayName
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map(part => part.charAt(0))
+        .join('')
+        .toLocaleUpperCase() || 'K'
+      const avatarUrl = safeImageUrl(comment.avatar)
+      if (avatarUrl) {
+        const image = document.createElement('img')
+        image.src = avatarUrl
+        image.alt = `${displayName} profil rasmi`
+        image.loading = 'lazy'
+        image.referrerPolicy = 'no-referrer'
+        image.addEventListener('error', () => avatar.replaceChildren(fallback), {once: true})
+        avatar.appendChild(image)
+      } else {
+        avatar.appendChild(fallback)
+      }
+
+      const content = document.createElement('div')
+      content.className = 'comment-content'
+      const header = document.createElement('div')
+      header.className = 'comment-header'
+      const identity = document.createElement('div')
+      identity.className = 'comment-identity'
+      const name = document.createElement('strong')
+      name.className = 'comment-author'
+      name.textContent = displayName
+      identity.appendChild(name)
+      if (comment.public_id) {
+        const handle = document.createElement('span')
+        handle.className = 'comment-handle'
+        handle.textContent = `@${comment.public_id}`
+        identity.appendChild(handle)
+      }
+      const age = document.createElement('time')
+      age.className = 'comment-age'
+      age.dateTime = comment.created_at || ''
+      age.textContent = commentAgeLabel(comment.created_at)
+      if (comment.created_at) age.title = comment.created_at
+      header.append(identity, age)
+
+      const text = document.createElement('p')
+      text.className = 'comment-text'
+      text.textContent = comment.text
+      content.append(header, text)
+      row.append(avatar, content)
+      list.appendChild(row)
+    })
+  } catch {
+    list.textContent = 'Izohlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.'
+  }
+}
+
+function commentAgeLabel(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  const timestamp = new Date(
+    /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw) ? raw : `${raw}Z`
+  ).getTime()
+  if (!Number.isFinite(timestamp)) return ''
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
+  const units = [
+    ['year', 31536000],
+    ['month', 2592000],
+    ['week', 604800],
+    ['day', 86400],
+    ['hour', 3600],
+    ['minute', 60]
+  ]
+  const unit = units.find(([, seconds]) => elapsedSeconds >= seconds) || ['minute', 60]
+  const amount = Math.max(1, Math.floor(elapsedSeconds / unit[1]))
+  return new Intl.RelativeTimeFormat('uz', {numeric: 'auto'}).format(-amount, unit[0])
 }
 
 document.getElementById('commentForm')?.addEventListener('submit', async event => {
   event.preventDefault()
   const input = document.getElementById('commentText')
   const text = input.value.trim()
-  if (!text || !window.currentContentId) return
-  const response = await fetch('/api/comments', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      content_id: window.currentContentId,
-      video_id: window.currentVideoId || window.currentContentId,
-      text
+  const contentId = window.currentContentId
+  const videoId = window.currentVideoId || contentId
+  if (!text || !contentId) return
+  const button = event.currentTarget.querySelector('button[type="submit"], button:not([type])')
+  if (button) button.disabled = true
+  try {
+    const response = await fetch('/api/comments', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({content_id: contentId, video_id: videoId, text})
     })
-  })
-  if (response.ok) {
-    input.value = ''
-    loadComments(window.currentContentId, window.currentVideoId)
-  } else {
     const data = await response.json()
-    alert(data.error)
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Izoh yuborilmadi.')
+    input.value = ''
+    await loadComments(contentId, videoId)
+  } catch (error) {
+    alert(error.message || 'Izoh yuborilmadi. Qayta urinib ko‘ring.')
+  } finally {
+    if (button) button.disabled = false
   }
 })
 
@@ -6145,17 +6227,22 @@ document.getElementById('detailCommentForm')?.addEventListener('submit', async e
   const text = input.value.trim()
   const contentId = window.currentContentId
   if (!text || !contentId) return
-  const response = await fetch('/api/comments', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({content_id: contentId, video_id: contentId, text})
-  })
-  if (response.ok) {
-    input.value = ''
-    loadComments(contentId, contentId, 'detailCommentList')
-  } else {
+  const button = event.currentTarget.querySelector('button[type="submit"], button:not([type])')
+  if (button) button.disabled = true
+  try {
+    const response = await fetch('/api/comments', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({content_id: contentId, video_id: contentId, text})
+    })
     const data = await response.json()
-    alert(data.error)
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Izoh yuborilmadi.')
+    input.value = ''
+    await loadComments(contentId, contentId, 'detailCommentList')
+  } catch (error) {
+    alert(error.message || 'Izoh yuborilmadi. Qayta urinib ko‘ring.')
+  } finally {
+    if (button) button.disabled = false
   }
 })
 

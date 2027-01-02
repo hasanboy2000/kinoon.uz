@@ -2067,7 +2067,11 @@ def account_for_identity(provider, subject, display_name="", link_account_id=Non
         account = db.execute("SELECT * FROM accounts WHERE id=?", (link_account_id,)).fetchone() if link_account_id else None
         if account:
             account_id = account["id"]
-            db.execute("UPDATE accounts SET provider=? WHERE id=?", (provider, account_id))
+            db.execute(
+                """UPDATE accounts SET provider=?,
+                   display_name=COALESCE(NULLIF(display_name,''),NULLIF(?,'')) WHERE id=?""",
+                (provider, display_name[:40], account_id),
+            )
         else:
             account_id = str(uuid.uuid4())
             now = datetime.utcnow()
@@ -5769,18 +5773,33 @@ def list_episodes():
 def list_comments():
     content_id = str(request.args.get("content_id", "")).strip()
     video_id = str(request.args.get("video_id", "")).strip()
+    query = """
+        SELECT cm.text,cm.created_at,
+               CASE WHEN a.id IS NULL THEN 'Mehmon'
+                    ELSE COALESCE(NULLIF(a.display_name,''),NULLIF(a.public_id,''),
+                                  'KINOON foydalanuvchisi')
+               END AS display_name,
+               COALESCE(a.public_id,'') AS public_id,
+               COALESCE(a.avatar,'') AS avatar
+        FROM comments cm
+        LEFT JOIN accounts a ON a.id=cm.account_id
+    """
     with get_db() as db:
         if video_id:
             rows = db.execute(
-                "SELECT text,created_at FROM comments WHERE video_id=? ORDER BY created_at DESC LIMIT 100",
+                query + " WHERE cm.video_id=? ORDER BY cm.created_at DESC LIMIT 100",
                 (video_id,),
             ).fetchall()
         else:
             rows = db.execute(
-                "SELECT text,created_at FROM comments WHERE content_id=? AND (video_id='' OR video_id IS NULL) ORDER BY created_at DESC LIMIT 100",
+                query + """ WHERE cm.content_id=?
+                           AND (cm.video_id='' OR cm.video_id IS NULL)
+                           ORDER BY cm.created_at DESC LIMIT 100""",
                 (content_id,),
             ).fetchall()
-    return jsonify({"ok": True, "comments": [dict(row) for row in rows]})
+    response = jsonify({"ok": True, "comments": [dict(row) for row in rows]})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def current_reaction_key():
