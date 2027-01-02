@@ -1503,9 +1503,9 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('rel="canonical" href="https://kinoonuz.uz/"', page)
         self.assertIn('rel="ard" href="https://kinoonuz.uz/.well-known/ard.json"', page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("player-controls-20270102-v14", page)
-        self.assertIn("img/app.js?v=player-controls-20270102-v14", page)
-        self.assertIn("css/app.css?v=player-controls-20270102-v13", page)
+        self.assertIn("player-controls-20270102-v15", page)
+        self.assertIn("img/app.js?v=player-controls-20270102-v15", page)
+        self.assertIn("css/app.css?v=player-controls-20270102-v14", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -3827,6 +3827,56 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(comment["display_name"], "Google User")
         self.assertEqual(comment["public_id"], "1234567")
         self.assertEqual(comment["avatar"], picture_url)
+
+    def test_comment_author_can_delete_their_comment_but_other_users_cannot(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES ('delete-comment-movie','movie','Izohni o‘chirish',1)"
+            )
+        with self.client.session_transaction() as browser_session:
+            browser_session["authenticated"] = True
+            browser_session["account_id"] = "comment-owner"
+        response = self.client.post("/api/comments", json={
+            "content_id": "delete-comment-movie",
+            "video_id": "delete-comment-movie",
+            "text": "Muallif o‘chira oladigan izoh",
+        })
+        self.assertEqual(response.status_code, 200)
+        owner_list = self.client.get(
+            "/api/comments?content_id=delete-comment-movie&video_id=delete-comment-movie"
+        ).get_json()["comments"]
+        self.assertTrue(owner_list[0]["is_mine"])
+        comment_id = owner_list[0]["id"]
+
+        other_client = zenvio.app.test_client()
+        with other_client.session_transaction() as browser_session:
+            browser_session["authenticated"] = True
+            browser_session["account_id"] = "different-user"
+        denied = other_client.delete(f"/api/comments/{comment_id}")
+        self.assertEqual(denied.status_code, 404)
+
+        deleted = self.client.delete(f"/api/comments/{comment_id}")
+        self.assertEqual(deleted.status_code, 200)
+        remaining = other_client.get(
+            "/api/comments?content_id=delete-comment-movie&video_id=delete-comment-movie"
+        ).get_json()["comments"]
+        self.assertEqual(remaining, [])
+
+        guest_client = zenvio.app.test_client()
+        guest_response = guest_client.post("/api/comments", json={
+            "content_id": "delete-comment-movie",
+            "video_id": "guest-comment-video",
+            "text": "Mehmon izohi",
+        })
+        self.assertEqual(guest_response.status_code, 200)
+        guest_list = guest_client.get(
+            "/api/comments?content_id=delete-comment-movie&video_id=guest-comment-video"
+        ).get_json()["comments"]
+        self.assertTrue(guest_list[0]["is_mine"])
+        self.assertEqual(
+            guest_client.delete(f"/api/comments/{guest_list[0]['id']}").status_code,
+            200,
+        )
 
     def test_star_rating_is_unique_per_guest_and_can_be_updated(self):
         with zenvio.get_db() as db:

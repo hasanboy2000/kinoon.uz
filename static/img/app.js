@@ -6161,6 +6161,17 @@ async function loadComments(contentId, videoId = '', listId = 'commentList') {
       age.textContent = commentAgeLabel(comment.created_at)
       if (comment.created_at) age.title = comment.created_at
       header.append(identity, age)
+      if (comment.is_mine) {
+        const deleteButton = document.createElement('button')
+        deleteButton.type = 'button'
+        deleteButton.className = 'comment-delete'
+        deleteButton.textContent = 'O‘chirish'
+        deleteButton.setAttribute('aria-label', 'O‘z izohingizni o‘chirish')
+        deleteButton.addEventListener('click', () => {
+          deleteComment(comment.id, contentId, videoId, listId, deleteButton)
+        })
+        header.appendChild(deleteButton)
+      }
 
       const text = document.createElement('p')
       text.className = 'comment-text'
@@ -6171,6 +6182,22 @@ async function loadComments(contentId, videoId = '', listId = 'commentList') {
     })
   } catch {
     list.textContent = 'Izohlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.'
+  }
+}
+
+async function deleteComment(commentId, contentId, videoId, listId, button) {
+  if (!commentId || !window.confirm('Izohingizni o‘chirmoqchimisiz?')) return
+  button.disabled = true
+  try {
+    const response = await fetch(`/api/comments/${encodeURIComponent(commentId)}`, {
+      method: 'DELETE'
+    })
+    const data = await response.json()
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Izoh o‘chirilmadi.')
+    await loadComments(contentId, videoId, listId)
+  } catch (error) {
+    window.alert(error.message || 'Izoh o‘chirilmadi. Qayta urinib ko‘ring.')
+    button.disabled = false
   }
 }
 

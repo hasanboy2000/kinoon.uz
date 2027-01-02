@@ -5723,6 +5723,25 @@ def add_comment():
     return jsonify({"ok": True})
 
 
+@app.delete("/api/comments/<comment_id>")
+def delete_comment(comment_id):
+    owner_id = (
+        session.get("account_id")
+        if session.get("authenticated")
+        else session.get("guest_comment_key")
+    )
+    if not owner_id:
+        return jsonify({"ok": False, "error": "Izohni o‘chirish uchun egasi bo‘lishingiz kerak"}), 401
+    with get_db() as db:
+        deleted = db.execute(
+            "DELETE FROM comments WHERE id=? AND account_id=?",
+            (comment_id, str(owner_id)),
+        )
+    if deleted.rowcount == 0:
+        return jsonify({"ok": False, "error": "Izoh topilmadi yoki sizga tegishli emas"}), 404
+    return jsonify({"ok": True})
+
+
 @app.get("/api/episodes")
 def list_episodes():
     content_id = str(request.args.get("content_id", "")).strip()
@@ -5774,7 +5793,7 @@ def list_comments():
     content_id = str(request.args.get("content_id", "")).strip()
     video_id = str(request.args.get("video_id", "")).strip()
     query = """
-        SELECT cm.text,cm.created_at,
+        SELECT cm.id,cm.account_id,cm.text,cm.created_at,
                CASE WHEN a.id IS NULL THEN 'Mehmon'
                     ELSE COALESCE(NULLIF(a.display_name,''),NULLIF(a.public_id,''),
                                   'KINOON foydalanuvchisi')
@@ -5797,7 +5816,18 @@ def list_comments():
                            ORDER BY cm.created_at DESC LIMIT 100""",
                 (content_id,),
             ).fetchall()
-    response = jsonify({"ok": True, "comments": [dict(row) for row in rows]})
+    viewer_id = (
+        session.get("account_id")
+        if session.get("authenticated")
+        else session.get("guest_comment_key")
+    )
+    comments = []
+    for row in rows:
+        comment = dict(row)
+        owner_id = str(comment.pop("account_id") or "")
+        comment["is_mine"] = bool(viewer_id and owner_id == str(viewer_id))
+        comments.append(comment)
+    response = jsonify({"ok": True, "comments": comments})
     response.headers["Cache-Control"] = "no-store"
     return response
 
