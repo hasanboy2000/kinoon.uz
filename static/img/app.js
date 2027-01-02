@@ -1172,6 +1172,7 @@ async function restoreSavedPlayback(item, state) {
 
 function resetDetailInlinePlayer() {
   detailHlsRequest += 1
+  window.clearTimeout(detailInlineControlsHideTimer)
   const video = document.getElementById('detailInlineVideo')
   if (detailInlineHls) {
     detailInlineHls.destroy()
@@ -1196,7 +1197,11 @@ function resetDetailInlinePlayer() {
   if (message) message.hidden = true
   document.getElementById('detailInlineOverlayTitle').textContent = ''
   document.getElementById('detailInlineOverlayDescription').textContent = ''
-  document.getElementById('detailInlineStage')?.classList.remove('is-playing', 'has-custom-video')
+  document.getElementById('detailInlineStage')?.classList.remove(
+    'is-playing',
+    'has-custom-video',
+    'controls-hidden'
+  )
 }
 
 async function playDetailVideo(title, url, contentId, poster = '', episodeId = '', resumeTime = 0) {
@@ -2737,6 +2742,34 @@ function stopWatchPlayer(allowRegistrationPrompt = true) {
 
 document.getElementById('closePlayer').addEventListener('click', () => stopWatchPlayer())
 
+let playerControlsHideTimer = 0
+
+function isPlayerFullscreen() {
+  const player = document.querySelector('.player-modal')
+  return document.fullscreenElement === player || Boolean(player?.classList.contains('is-mobile-fullscreen'))
+}
+
+function schedulePlayerControlsHide() {
+  const player = document.querySelector('.player-modal')
+  window.clearTimeout(playerControlsHideTimer)
+  if (!player || !isPlayerFullscreen()) return
+  player.classList.remove('controls-hidden')
+  playerControlsHideTimer = window.setTimeout(() => {
+    if (isPlayerFullscreen()) player.classList.add('controls-hidden')
+  }, 2000)
+}
+
+function togglePlayerControlsVisibility() {
+  const player = document.querySelector('.player-modal')
+  if (!player || !isPlayerFullscreen()) return
+  if (player.classList.contains('controls-hidden')) {
+    schedulePlayerControlsHide()
+  } else {
+    window.clearTimeout(playerControlsHideTimer)
+    player.classList.add('controls-hidden')
+  }
+}
+
 function syncPlayerLandscape() {
   const player = document.querySelector('.player-modal')
   const isMobileLandscape = !playerModal.hidden &&
@@ -2752,7 +2785,9 @@ async function togglePlayerFullscreen() {
     if (document.fullscreenElement) {
       await document.exitFullscreen()
       screen.orientation?.unlock?.()
+      window.clearTimeout(playerControlsHideTimer)
       player.classList.remove('is-mobile-fullscreen', 'is-mobile-landscape')
+      player.classList.remove('controls-hidden')
       playerModal.classList.remove('is-mobile-landscape')
     } else if (player.requestFullscreen) {
       await player.requestFullscreen()
@@ -2766,16 +2801,19 @@ async function togglePlayerFullscreen() {
           console.info('Qurilma ekran yo‘nalishini avtomatik o‘zgartira olmaydi.', error)
         }
       }
+      schedulePlayerControlsHide()
     } else if (player.webkitRequestFullscreen) {
       player.webkitRequestFullscreen()
       player.classList.add('is-mobile-fullscreen')
       player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
       playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+      schedulePlayerControlsHide()
     } else if (typeof video.webkitEnterFullscreen === 'function') {
       video.webkitEnterFullscreen()
       player.classList.add('is-mobile-fullscreen')
       player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
       playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+      schedulePlayerControlsHide()
     }
   } catch (error) {
     const message = document.getElementById('playerMessage')
@@ -2793,10 +2831,23 @@ document.addEventListener('fullscreenchange', () => {
     player.classList.add('is-mobile-fullscreen')
     player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
     playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+    schedulePlayerControlsHide()
   } else if (!document.fullscreenElement) {
     screen.orientation?.unlock?.()
+    window.clearTimeout(playerControlsHideTimer)
     player.classList.remove('is-mobile-fullscreen', 'is-mobile-landscape')
+    player.classList.remove('controls-hidden')
     playerModal.classList.remove('is-mobile-landscape')
+  }
+})
+document.addEventListener('fullscreenchange', () => {
+  const stage = document.getElementById('detailInlineStage')
+  if (!stage) return
+  if (document.fullscreenElement === stage || document.webkitFullscreenElement === stage) {
+    scheduleDetailInlineControlsHide()
+  } else if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+    window.clearTimeout(detailInlineControlsHideTimer)
+    stage.classList.remove('controls-hidden')
   }
 })
 window.addEventListener('orientationchange', syncPlayerLandscape)
@@ -2995,12 +3046,42 @@ function toggleDetailInlinePlayback() {
   }
 }
 
+let detailInlineControlsHideTimer = 0
+
+function isDetailInlineFullscreen() {
+  const stage = document.getElementById('detailInlineStage')
+  return document.fullscreenElement === stage || document.webkitFullscreenElement === stage
+}
+
+function scheduleDetailInlineControlsHide() {
+  const stage = document.getElementById('detailInlineStage')
+  window.clearTimeout(detailInlineControlsHideTimer)
+  if (!stage || !isDetailInlineFullscreen()) return
+  stage.classList.remove('controls-hidden')
+  detailInlineControlsHideTimer = window.setTimeout(() => {
+    if (isDetailInlineFullscreen()) stage.classList.add('controls-hidden')
+  }, 2000)
+}
+
+function toggleDetailInlineControlsVisibility() {
+  const stage = document.getElementById('detailInlineStage')
+  if (!stage || !isDetailInlineFullscreen()) return
+  if (stage.classList.contains('controls-hidden')) {
+    scheduleDetailInlineControlsHide()
+  } else {
+    window.clearTimeout(detailInlineControlsHideTimer)
+    stage.classList.add('controls-hidden')
+  }
+}
+
 async function toggleDetailInlineFullscreen() {
   const stage = document.getElementById('detailInlineStage')
   const video = detailInlineVideoForControls
   try {
     if (document.fullscreenElement === stage) {
       await document.exitFullscreen()
+      window.clearTimeout(detailInlineControlsHideTimer)
+      stage.classList.remove('controls-hidden')
     } else {
       const requestFullscreen = stage.requestFullscreen || stage.webkitRequestFullscreen
       if (requestFullscreen) {
@@ -3012,6 +3093,7 @@ async function toggleDetailInlineFullscreen() {
             console.info('Qurilma ekran yo‘nalishini avtomatik o‘zgartira olmaydi.', orientationError)
           }
         }
+        scheduleDetailInlineControlsHide()
       } else if (
         window.matchMedia('(max-width: 700px)').matches &&
         typeof video.webkitEnterFullscreen === 'function'
@@ -3058,8 +3140,14 @@ detailInlineVideoForControls.addEventListener('volumechange', () => {
   }
   syncDetailInlineVolumeControls()
 })
-detailInlineVideoForControls.addEventListener('play', syncDetailInlinePlayIcon)
-detailInlineVideoForControls.addEventListener('pause', syncDetailInlinePlayIcon)
+detailInlineVideoForControls.addEventListener('play', () => {
+  syncDetailInlinePlayIcon()
+  scheduleDetailInlineControlsHide()
+})
+detailInlineVideoForControls.addEventListener('pause', () => {
+  syncDetailInlinePlayIcon()
+  scheduleDetailInlineControlsHide()
+})
 document.getElementById('detailInlineCenterPlay')?.addEventListener('click', toggleDetailInlinePlayback)
 document.getElementById('detailInlineOverlayPlay')?.addEventListener('click', toggleDetailInlinePlayback)
 document.getElementById('detailInlineFullscreen')?.addEventListener('click', toggleDetailInlineFullscreen)
@@ -3080,7 +3168,23 @@ document.getElementById('detailInlineSkipForward')?.addEventListener('click', ()
 document.getElementById('detailInlineSpeed')?.addEventListener('change', event => {
   detailInlineVideoForControls.playbackRate = Number(event.currentTarget.value)
 })
-detailInlineVideoForControls.addEventListener('click', toggleDetailInlinePlayback)
+detailInlineVideoForControls.addEventListener('click', event => {
+  if (isDetailInlineFullscreen()) {
+    event.stopPropagation()
+    toggleDetailInlineControlsVisibility()
+  } else {
+    toggleDetailInlinePlayback()
+  }
+})
+document.getElementById('detailInlineStage')?.addEventListener('click', event => {
+  if (!isDetailInlineFullscreen()) return
+  if (event.target.closest?.('button,input,select,.detail-inline-overlay-controls')) {
+    scheduleDetailInlineControlsHide()
+    return
+  }
+  toggleDetailInlineControlsVisibility()
+})
+document.getElementById('detailInlineOverlayControls')?.addEventListener('pointermove', scheduleDetailInlineControlsHide)
 syncDetailInlinePlayIcon()
 detailInlineVolumeSlider?.addEventListener('input', event => {
   const volume = Number(event.currentTarget.value)
@@ -3132,9 +3236,17 @@ document.getElementById('videoVolume')?.addEventListener('input', event => {
   }
   syncPlayerVolumeControls()
 })
-document.getElementById('videoTapZone')?.addEventListener('click', toggleActiveVideo)
+document.getElementById('videoTapZone')?.addEventListener('click', () => {
+  if (isPlayerFullscreen()) {
+    togglePlayerControlsVisibility()
+  } else {
+    toggleActiveVideo()
+  }
+})
 document.getElementById('videoTouchPlay')?.addEventListener('click', toggleActiveVideo)
 document.getElementById('videoTouchMute')?.addEventListener('click', toggleActiveMute)
+document.getElementById('videoTouchControls')?.addEventListener('click', schedulePlayerControlsHide)
+document.getElementById('videoTouchControls')?.addEventListener('pointermove', schedulePlayerControlsHide)
 document.getElementById('videoSkipBack')?.addEventListener('click', () => {
   if (Number.isFinite(playerVideo.duration)) {
     playerVideo.currentTime = Math.max(0, playerVideo.currentTime - 10)
