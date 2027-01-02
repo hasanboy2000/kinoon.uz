@@ -63,11 +63,11 @@
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   {% if media_origin %}<link rel="preconnect" href="{{ media_origin }}" crossorigin>{% endif %}
-  {% set app_js = url_for('static', filename='img/app.js', v='player-controls-20270102-v15') %}
+  {% set app_js = url_for('static', filename='img/app.js', v='player-controls-20270102-v16') %}
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='player-controls-20270102-v14') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='player-controls-20270102-v15') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}

@@ -6161,17 +6161,34 @@ async function loadComments(contentId, videoId = '', listId = 'commentList') {
       age.textContent = commentAgeLabel(comment.created_at)
       if (comment.created_at) age.title = comment.created_at
       header.append(identity, age)
+      const menuWrap = document.createElement('div')
+      menuWrap.className = 'comment-menu-wrap'
+      const menuToggle = document.createElement('button')
+      menuToggle.type = 'button'
+      menuToggle.className = 'comment-menu-toggle'
+      menuToggle.textContent = '⋮'
+      menuToggle.setAttribute('aria-label', 'Izoh amallari')
+      menuToggle.setAttribute('aria-expanded', 'false')
+      const menu = document.createElement('div')
+      menu.className = 'comment-menu'
+      menu.hidden = true
       if (comment.is_mine) {
         const deleteButton = document.createElement('button')
         deleteButton.type = 'button'
-        deleteButton.className = 'comment-delete'
-        deleteButton.textContent = 'O‘chirish'
-        deleteButton.setAttribute('aria-label', 'O‘z izohingizni o‘chirish')
+        deleteButton.className = 'comment-menu-delete'
+        deleteButton.textContent = 'Izohni o‘chirish'
         deleteButton.addEventListener('click', () => {
           deleteComment(comment.id, contentId, videoId, listId, deleteButton)
         })
-        header.appendChild(deleteButton)
+        menu.appendChild(deleteButton)
+      } else {
+        const note = document.createElement('span')
+        note.className = 'comment-menu-note'
+        note.textContent = 'Faqat o‘z izohingizni o‘chira olasiz'
+        menu.appendChild(note)
       }
+      menuWrap.append(menuToggle, menu)
+      header.appendChild(menuWrap)
 
       const text = document.createElement('p')
       text.className = 'comment-text'
@@ -6184,6 +6201,30 @@ async function loadComments(contentId, videoId = '', listId = 'commentList') {
     list.textContent = 'Izohlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.'
   }
 }
+
+function closeCommentMenus() {
+  document.querySelectorAll('.comment-menu').forEach(menu => {
+    menu.hidden = true
+    menu.parentElement?.querySelector('.comment-menu-toggle')?.setAttribute('aria-expanded', 'false')
+  })
+}
+
+document.addEventListener('click', event => {
+  const toggle = event.target.closest('.comment-menu-toggle')
+  if (toggle) {
+    const menu = toggle.parentElement.querySelector('.comment-menu')
+    const shouldOpen = menu.hidden
+    closeCommentMenus()
+    menu.hidden = !shouldOpen
+    toggle.setAttribute('aria-expanded', String(shouldOpen))
+    return
+  }
+  if (!event.target.closest('.comment-menu-wrap')) closeCommentMenus()
+})
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeCommentMenus()
+})
 
 async function deleteComment(commentId, contentId, videoId, listId, button) {
   if (!commentId || !window.confirm('Izohingizni o‘chirmoqchimisiz?')) return

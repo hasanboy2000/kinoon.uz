@@ -870,9 +870,14 @@ header nav button:hover,.section-heading button:hover{color:#f5f7fb}
 .comment-author{color:#f2f6ff;font-size:14px;font-weight:750}
 .comment-handle,.comment-age{color:#9baac0;font-size:12px}
 .comment-age{white-space:nowrap}
-.comment-delete{flex:none;margin-left:auto;padding:5px 8px;border:1px solid rgba(0,142,255,.25);border-radius:8px;background:rgba(0,109,214,.1);color:#89c7ff;font-size:11px}
-.comment-delete:hover{border-color:#168dff;background:rgba(0,109,214,.2);color:#fff}
-.comment-delete:disabled{cursor:wait;opacity:.6}
+.comment-menu-wrap{position:relative;flex:none;margin-left:auto}
+.comment-menu-toggle{display:grid;width:30px;height:30px;place-items:center;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:#a9bad0;font-size:22px;line-height:1}
+.comment-menu-toggle:hover,.comment-menu-toggle[aria-expanded="true"]{border-color:rgba(0,142,255,.32);background:rgba(0,109,214,.16);color:#fff}
+.comment-menu{position:absolute;z-index:5;top:calc(100% + 5px);right:0;min-width:180px;padding:5px;border:1px solid rgba(0,142,255,.38);border-radius:10px;background:#101827;box-shadow:0 12px 30px rgba(0,0,0,.52)}
+.comment-menu[hidden]{display:none}
+.comment-menu-delete{width:100%;padding:9px 10px;border:0;border-radius:7px;background:transparent;color:#ff9eae;text-align:left;font-size:12px}
+.comment-menu-delete:hover{background:rgba(218,59,91,.16);color:#ffd1d8}
+.comment-menu-note{display:block;padding:9px 10px;color:#aab8ca;font-size:11px;white-space:nowrap}
 .comment-text{margin:0;color:#e4e9ef;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .player-comments .comment-item{margin:8px 0}
 @media(max-width:600px){.comment-item{gap:9px;padding:11px 12px}.comment-avatar{width:40px;height:40px;flex-basis:40px}.comment-author,.comment-text{font-size:13px}.comment-handle,.comment-age{font-size:10px}}
