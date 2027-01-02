@@ -1658,6 +1658,42 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('class="episode-delete"', html)
         self.assertIn('id="episodeModalTitle"', html)
 
+    def test_admin_episode_metadata_update_without_video_keeps_existing_video(self):
+        with self.client.session_transaction() as browser_session:
+            browser_session["admin_authenticated"] = True
+        anime_response = self.client.post("/admin/content", json={
+            "type": "anime",
+            "title": "Video saqlanadigan anime",
+            "active": 1,
+        })
+        content_id = anime_response.get_json()["id"]
+        video_url = "https://media.example.com/episode-one.mp4"
+        episode_response = self.client.post("/admin/episode", json={
+            "content_id": content_id,
+            "title": "Birinchi qism",
+            "season": 1,
+            "episode_number": 1,
+            "video_url": video_url,
+        })
+        self.assertEqual(episode_response.status_code, 200)
+
+        update_response = self.client.post("/admin/episode", json={
+            "id": episode_response.get_json()["id"],
+            "content_id": content_id,
+            "title": "Birinchi qism yangilandi",
+            "season": 1,
+            "episode_number": 1,
+            "video_url": "",
+        })
+
+        self.assertEqual(update_response.status_code, 200)
+        with zenvio.get_db() as db:
+            episode = db.execute(
+                "SELECT video_url FROM episodes WHERE id=?",
+                (episode_response.get_json()["id"],),
+            ).fetchone()
+        self.assertEqual(episode["video_url"], video_url)
+
     def test_admin_episode_form_uses_file_upload_instead_of_url_input(self):
         with self.client.session_transaction() as browser_session:
             browser_session["admin_authenticated"] = True

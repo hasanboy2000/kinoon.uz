@@ -5466,7 +5466,8 @@ def admin_episode_save():
                 VALUES (?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET
                     content_id=excluded.content_id,title=excluded.title,season=excluded.season,
-                    episode_number=excluded.episode_number,video_url=excluded.video_url,
+                    episode_number=excluded.episode_number,
+                    video_url=COALESCE(NULLIF(excluded.video_url,''),episodes.video_url),
                     backup_video_url=COALESCE(NULLIF(excluded.backup_video_url,''),episodes.backup_video_url),
                     sort_order=excluded.sort_order
             """, (
