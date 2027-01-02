@@ -34,6 +34,111 @@ test('public catalog loads in desktop web view', async ({page}) => {
   expect(response.ok()).toBeTruthy()
 })
 
+test('comment deletion uses the styled confirmation dialog', async ({page}) => {
+  await page.goto('http://127.0.0.1:5000/', {waitUntil: 'domcontentloaded'})
+  await page.evaluate(() => {
+    window.__commentDeleteConfirmation = kinoonConfirm()
+  })
+
+  const dialog = page.locator('dialog.comment-delete-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('h2')).toHaveText('Izohni o‘chirasizmi?')
+  await expect(dialog.locator('.row button')).toHaveText(['Bekor qilish', 'O‘chirish'])
+  await dialog.locator('.no').click()
+  await expect.poll(() => page.evaluate(() => window.__commentDeleteConfirmation)).toBe(false)
+  await expect(dialog).toHaveCount(0)
+})
+
+test('comments render reactions and let viewers reply', async ({page}) => {
+  await page.goto('http://127.0.0.1:5000/', {waitUntil: 'domcontentloaded'})
+  await page.evaluate(() => {
+    document.getElementById('introScreen')?.remove()
+    const list = document.createElement('div')
+    list.id = 'commentFeatureTestList'
+    Object.assign(list.style, {
+      position: 'fixed',
+      zIndex: '5000',
+      top: '100px',
+      right: '20px',
+      width: '400px'
+    })
+    document.body.appendChild(list)
+    window.__commentFeatureData = [{
+      id: 'root-comment',
+      parent_id: null,
+      display_name: 'Kino tomoshabin',
+      public_id: '1234567',
+      avatar: '',
+      text: 'Asosiy izoh',
+      created_at: new Date().toISOString(),
+      good_count: 0,
+      bad_count: 0,
+      viewer_reaction: '',
+      is_mine: false
+    }]
+    const nativeFetch = window.fetch.bind(window)
+    window.fetch = async (input, options = {}) => {
+      const url = new URL(input, location.href)
+      const method = options.method || 'GET'
+      if (url.pathname === '/api/comments' && method === 'GET') {
+        return new Response(JSON.stringify({ok: true, comments: window.__commentFeatureData}), {
+          headers: {'Content-Type': 'application/json'}
+        })
+      }
+      if (url.pathname === '/api/comments' && method === 'POST') {
+        const reply = JSON.parse(options.body)
+        window.__commentFeatureData.push({
+          id: 'reply-comment',
+          parent_id: reply.parent_id,
+          display_name: 'Mehmon',
+          public_id: '',
+          avatar: '',
+          text: reply.text,
+          created_at: new Date().toISOString(),
+          good_count: 0,
+          bad_count: 0,
+          viewer_reaction: '',
+          is_mine: true
+        })
+        return new Response(JSON.stringify({ok: true}), {
+          headers: {'Content-Type': 'application/json'}
+        })
+      }
+      if (url.pathname.endsWith('/reaction')) {
+        const id = url.pathname.split('/')[3]
+        const comment = window.__commentFeatureData.find(item => item.id === id)
+        const reaction = JSON.parse(options.body).reaction
+        comment.viewer_reaction = comment.viewer_reaction === reaction ? '' : reaction
+        comment.good_count = comment.viewer_reaction === 'good' ? 1 : 0
+        comment.bad_count = comment.viewer_reaction === 'bad' ? 1 : 0
+        return new Response(JSON.stringify({
+          ok: true,
+          selected: comment.viewer_reaction,
+          good: comment.good_count,
+          bad: comment.bad_count
+        }), {headers: {'Content-Type': 'application/json'}})
+      }
+      return nativeFetch(input, options)
+    }
+    return loadComments('feature-movie', 'feature-video', 'commentFeatureTestList')
+  })
+
+  const root = page.locator('[data-comment-id="root-comment"]')
+  await expect(root.locator('.comment-author')).toHaveText('Kino tomoshabin')
+  await expect(root.locator('.comment-action')).toHaveCount(3)
+  await root.locator('.comment-reply-toggle').dispatchEvent('click')
+  await root.locator('.comment-reply-form input').fill('Javob izohi')
+  await root.locator('.comment-reply-form').evaluate(form => form.requestSubmit())
+  await expect(page.locator('#commentFeatureTestList .comment-reply')).toHaveCount(1)
+  await expect(page.locator('#commentFeatureTestList')).toContainText('Javob izohi')
+  await page.locator('[data-comment-id="root-comment"] [data-comment-reaction="good"]')
+    .dispatchEvent('click')
+  await expect(page.locator('[data-comment-id="root-comment"] [data-comment-reaction="good"]'))
+    .toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-comment-id="root-comment"] [data-comment-reaction="good"] .comment-reaction-count'))
+    .toHaveText('1')
+})
+
 test('catalog status uses the event stream instead of frequent polling', async ({page}) => {
   let statusRequests = 0
   page.on('request', request => {

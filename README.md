@@ -88,6 +88,8 @@ Telegram botni ulash uchun `.env` dagi `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_
 
 Bir nechta Telegram botni ulash uchun admin panel → **Telegram botlar** bo‘limida har bir bot uchun username, BotFather tokeni, admin Telegram ID’lari va HTTPS domenini kiriting; saqlagach o‘sha botning **Botni ulash** tugmasini bosing. Tokenlar interfeysda qayta ko‘rsatilmaydi, admin ID’lari har bir botga alohida qo‘llanadi, yashil nuqta webhook faol ekanini bildiradi. Tokenni Git’ga yoki chatga qo‘shmang. Eski bitta-bot konfiguratsiyasi ro‘yxatga avtomatik ko‘chiriladi.
 
+Video sahifasidagi **Telegram bot orqali yuklash** havolasi `/start <video-id>` payload yuboradi. Sozlangan webhook faol kontent yoki qism ID’sini tekshiradi va yuklab olish tugmasini qaytaradi; lokal/R2 fayllar saytning `/download-video/...` endpointi orqali beriladi.
+
 Foydalanuvchi profili, sevimlilar va ko‘rish tarixi server bazasida saqlanadi va provider tasdiqlagan barqaror hisob identifikatoriga bog‘lanadi. Google Drive yoki iCloud’ga nusxa olinmaydi; browser cookie’si o‘chsa ham o‘sha provider hisobiga qayta kirish ma’lumotlarni tiklaydi. ID/parol bilan yangi hisob yaratish mumkin.
 
 ## To‘lovlarni avtomatik tasdiqlash

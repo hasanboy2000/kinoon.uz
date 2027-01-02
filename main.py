@@ -1464,6 +1464,13 @@ def get_db():
 def purge_live_tv_content(db):
     tv_content_ids = "SELECT id FROM content WHERE type='tv'"
     db.execute(
+        f"""DELETE FROM comment_reactions
+            WHERE comment_id IN (
+                SELECT id FROM comments
+                WHERE content_id IN ({tv_content_ids}) OR video_id IN ({tv_content_ids})
+            )"""
+    )
+    db.execute(
         f"DELETE FROM comments WHERE content_id IN ({tv_content_ids}) OR video_id IN ({tv_content_ids})"
     )
     db.execute(f"DELETE FROM video_reactions WHERE video_id IN ({tv_content_ids})")
@@ -1580,8 +1587,17 @@ def init_db():
                 account_id TEXT,
                 content_id TEXT,
                 video_id TEXT DEFAULT '',
+                parent_id TEXT,
                 text TEXT NOT NULL,
                 created_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS comment_reactions (
+                id TEXT PRIMARY KEY,
+                account_key TEXT NOT NULL,
+                comment_id TEXT NOT NULL,
+                reaction TEXT NOT NULL CHECK (reaction IN ('good','bad')),
+                created_at TEXT NOT NULL,
+                UNIQUE(account_key, comment_id)
             );
             CREATE TABLE IF NOT EXISTS video_reactions (
                 id TEXT PRIMARY KEY,
@@ -1783,6 +1799,9 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_comments_content_created ON comments(content_id, created_at)"
         )
         db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_comment_reactions_comment ON comment_reactions(comment_id)"
+        )
+        db.execute(
             "CREATE INDEX IF NOT EXISTS idx_episodes_content_sort ON episodes(content_id, season, episode_number)"
         )
         db.execute(
@@ -1796,7 +1815,12 @@ def init_db():
         comment_columns = {row["name"] for row in db.execute("PRAGMA table_info(comments)").fetchall()}
         if "video_id" not in comment_columns:
             db.execute("ALTER TABLE comments ADD COLUMN video_id TEXT DEFAULT ''")
+        if "parent_id" not in comment_columns:
+            db.execute("ALTER TABLE comments ADD COLUMN parent_id TEXT")
         db.execute("UPDATE comments SET video_id=content_id WHERE video_id='' OR video_id IS NULL")
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_comments_parent_created ON comments(parent_id, created_at)"
+        )
         purge_live_tv_content(db)
 
         count = db.execute("SELECT COUNT(*) FROM plans").fetchone()[0]
@@ -1893,7 +1917,8 @@ def migrate_sqlite_data_to_postgres():
 
     tables = (
         "accounts", "content", "plans", "payments", "account_identities",
-        "episodes", "views", "comments", "video_reactions", "content_ratings",
+        "episodes", "views", "comments", "comment_reactions",
+        "video_reactions", "content_ratings",
         "shorts", "contact_requests", "favorites", "watch_history",
         "balance_transactions", "bank_payment_events", "telegram_bot_updates",
         "telegram_link_codes",
@@ -2059,7 +2084,7 @@ def account_for_identity(provider, subject, display_name="", link_account_id=Non
             if display_name and not identity["display_name"]:
                 db.execute(
                     "UPDATE accounts SET display_name=? WHERE id=?",
-                    (display_name[:40], identity["id"]),
+                    (display_name[:80], identity["id"]),
                 )
                 identity = db.execute("SELECT * FROM accounts WHERE id=?", (identity["id"],)).fetchone()
             return identity
@@ -2070,7 +2095,7 @@ def account_for_identity(provider, subject, display_name="", link_account_id=Non
             db.execute(
                 """UPDATE accounts SET provider=?,
                    display_name=COALESCE(NULLIF(display_name,''),NULLIF(?,'')) WHERE id=?""",
-                (provider, display_name[:40], account_id),
+                (provider, display_name[:80], account_id),
             )
         else:
             account_id = str(uuid.uuid4())
@@ -2083,13 +2108,21 @@ def account_for_identity(provider, subject, display_name="", link_account_id=Non
                     created_at,display_name)
                    VALUES (?,?,?,?,?,?,?,?)""",
                 (account_id, create_unique_public_id(db), provider, "trial",
-                 now.isoformat(), end.isoformat(), now.isoformat(), display_name[:40] or None),
+                 now.isoformat(), end.isoformat(), now.isoformat(), display_name[:80] or None),
             )
         db.execute(
             "INSERT INTO account_identities (provider,subject,account_id,created_at) VALUES (?,?,?,?)",
             (provider, subject, account_id, datetime.utcnow().isoformat()),
         )
         return db.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+
+
+def claim_guest_comments(db, guest_comment_key, account_id):
+    if guest_comment_key and account_id and str(guest_comment_key) != str(account_id):
+        db.execute(
+            "UPDATE comments SET account_id=? WHERE account_id=?",
+            (str(account_id), str(guest_comment_key)),
+        )
 
 
 def begin_provider_login(provider):
@@ -2105,6 +2138,7 @@ def complete_provider_login(provider, subject, display_name="", picture_url=""):
     state_key = {"Google": "google", "iCloud": "apple"}.get(
         provider, provider.casefold()
     )
+    guest_comment_key = session.get("guest_comment_key")
     link_account_id = session.pop(f"{state_key}_link_account_id", None)
     account = account_for_identity(
         provider, subject, display_name, link_account_id=link_account_id
@@ -2124,6 +2158,8 @@ def complete_provider_login(provider, subject, display_name="", picture_url=""):
                     "UPDATE accounts SET avatar=? WHERE id=? AND (avatar IS NULL OR avatar='')",
                     (picture_url, account_id),
                 )
+    with get_db() as db:
+        claim_guest_comments(db, guest_comment_key, account_id)
     session.clear()
     session["authenticated"] = True
     session["account_id"] = account_id
@@ -3992,6 +4028,7 @@ def auth_account_register():
     password = str(data.get("password", "")).strip()
     if len(password) < 4:
         return jsonify({"ok": False, "error": "Parol kamida 4 ta belgidan iborat bo‘lsin"}), 400
+    guest_comment_key = session.get("guest_comment_key")
     with get_db() as db:
         account_id = str(uuid.uuid4())
         public_id = create_unique_public_id(db)
@@ -4006,6 +4043,7 @@ def auth_account_register():
             (account_id, public_id, "ID", hash_password(password), "trial",
              now.isoformat(), end.isoformat(), now.isoformat()),
         )
+        claim_guest_comments(db, guest_comment_key, account_id)
     session.clear()
     session["authenticated"] = True
     session["account_id"] = account_id
@@ -4033,12 +4071,15 @@ def auth_account_login():
         }), 404
     if not verify_password(password, account["password_hash"]):
         return jsonify({"ok": False, "error": "ID yoki parol noto‘g‘ri"}), 401
+    guest_comment_key = session.get("guest_comment_key")
     if not account["password_hash"].startswith(("scrypt:", "pbkdf2:")):
         with get_db() as db:
             db.execute(
                 "UPDATE accounts SET password_hash=? WHERE id=?",
                 (hash_password(password), account["id"]),
             )
+    with get_db() as db:
+        claim_guest_comments(db, guest_comment_key, account["id"])
     session.clear()
     session["authenticated"] = True
     session["account_id"] = account["id"]
@@ -4460,6 +4501,64 @@ def telegram_bot_account_status(subject, public_id):
     return "\n".join(lines)
 
 
+def telegram_bot_download_reply(chat_id, video_id, settings):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(video_id or "")):
+        return None
+
+    with get_db() as db:
+        owner = db.execute(
+            """SELECT id,title,download_url,backup_video_url,video_url
+               FROM content WHERE id=? AND active=1""",
+            (video_id,),
+        ).fetchone()
+        owner_type = "content"
+        title = owner["title"] if owner else ""
+        if not owner:
+            owner = db.execute(
+                """SELECT e.id,e.title,e.backup_video_url,e.video_url,
+                          c.title AS content_title
+                   FROM episodes e JOIN content c ON c.id=e.content_id
+                   WHERE e.id=? AND c.active=1""",
+                (video_id,),
+            ).fetchone()
+            owner_type = "episode"
+            if owner:
+                title = f"{owner['content_title']} — {owner['title']}"
+        if not owner:
+            return chat_id, "Video topilmadi yoki hozir yuklab olish mumkin emas."
+
+        source_url = next(
+            (
+                str(owner[key] or "").strip()
+                for key in ("download_url", "backup_video_url", "video_url")
+                if key in owner.keys()
+                and isinstance(owner[key], str)
+                and is_valid_telegram_video_url(owner[key])
+            ),
+            "",
+        )
+
+    if not source_url:
+        return chat_id, "Bu video uchun yuklab olish manzili mavjud emas."
+
+    if source_url.startswith("/media/") or is_r2_video_url(source_url):
+        base_url = str(
+            settings.get("telegram_webhook_base_url") or TELEGRAM_WEBHOOK_BASE_URL
+        ).strip().rstrip("/")
+        parsed_base_url = urlparse(base_url)
+        if parsed_base_url.scheme != "https" or not parsed_base_url.netloc:
+            return chat_id, "Saytning HTTPS manzili sozlanmagan. Admin paneldan tekshiring."
+        download_url = f"{base_url}/download-video/{owner_type}/{video_id}"
+    else:
+        download_url = source_url
+
+    return (
+        chat_id,
+        f"“{title}” videosini yuklab olish uchun tugmani bosing.",
+        {"inline_keyboard": [[{"text": "⬇️ Videoni yuklab olish", "url": download_url}]]},
+    )
+
+
 def telegram_bot_message_reply(message, settings=None):
     chat = message.get("chat") or {}
     sender = message.get("from") or {}
@@ -4491,6 +4590,8 @@ def telegram_bot_message_reply(message, settings=None):
                 return chat_id, "Ulash havolasi noto‘g‘ri. Sayt profilidan yangi havola oling."
             _, reply = telegram_bot_link_account(subject, code)
             return chat_id, reply
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", argument):
+            return telegram_bot_download_reply(chat_id, argument, settings)
         if not telegram_bot_get_identity_account(subject):
             return chat_id, (
                 "KINOON yordam botiga xush kelibsiz. Hisobingizni himoyalash uchun avval "
@@ -4691,7 +4792,7 @@ def subscription_status():
         "trial": account["subscription_status"] == "trial",
         "public_id": account["public_id"] or "",
         "balance": balance,
-        "display_name": account["display_name"] or "Husanboy",
+        "display_name": account["display_name"] or "",
         "avatar": account["avatar"] or "",
         "provider": account["provider"] or "ID",
         "has_password": bool(account["password_hash"]),
@@ -5704,6 +5805,7 @@ def add_comment():
     text = str(data.get("text", "")).strip()
     content_id = str(data.get("content_id", "")).strip()
     video_id = str(data.get("video_id", "")).strip() or content_id
+    parent_id = str(data.get("parent_id", "")).strip()
     if not text:
         return jsonify({"ok": False, "error": "Izoh bo'sh bo'lishi mumkin emas"}), 400
     if not content_id:
@@ -5715,9 +5817,21 @@ def add_comment():
             account_id = str(uuid.uuid4())
             session["guest_comment_key"] = account_id
     with get_db() as db:
+        if parent_id:
+            parent = db.execute(
+                """SELECT id,parent_id FROM comments
+                   WHERE id=? AND content_id=? AND video_id=?""",
+                (parent_id, content_id, video_id),
+            ).fetchone()
+            if not parent:
+                return jsonify({"ok": False, "error": "Javob beriladigan izoh topilmadi"}), 404
+            if parent["parent_id"]:
+                return jsonify({"ok": False, "error": "Faqat asosiy izohga javob berish mumkin"}), 400
         db.execute(
-            "INSERT INTO comments (id,account_id,content_id,video_id,text,created_at) VALUES (?,?,?,?,?,?)",
-            (str(uuid.uuid4()), account_id, content_id, video_id,
+            """INSERT INTO comments
+               (id,account_id,content_id,video_id,parent_id,text,created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (str(uuid.uuid4()), account_id, content_id, video_id, parent_id or None,
              text, datetime.utcnow().isoformat()),
         )
     return jsonify({"ok": True})
@@ -5733,6 +5847,14 @@ def delete_comment(comment_id):
     if not owner_id:
         return jsonify({"ok": False, "error": "Izohni o‘chirish uchun egasi bo‘lishingiz kerak"}), 401
     with get_db() as db:
+        owned = db.execute(
+            "SELECT id FROM comments WHERE id=? AND account_id=?",
+            (comment_id, str(owner_id)),
+        ).fetchone()
+        if not owned:
+            return jsonify({"ok": False, "error": "Izoh topilmadi yoki sizga tegishli emas"}), 404
+        db.execute("UPDATE comments SET parent_id=NULL WHERE parent_id=?", (comment_id,))
+        db.execute("DELETE FROM comment_reactions WHERE comment_id=?", (comment_id,))
         deleted = db.execute(
             "DELETE FROM comments WHERE id=? AND account_id=?",
             (comment_id, str(owner_id)),
@@ -5740,6 +5862,51 @@ def delete_comment(comment_id):
     if deleted.rowcount == 0:
         return jsonify({"ok": False, "error": "Izoh topilmadi yoki sizga tegishli emas"}), 404
     return jsonify({"ok": True})
+
+
+@app.post("/api/comments/<comment_id>/reaction")
+def toggle_comment_reaction(comment_id):
+    data = request.get_json(silent=True) or {}
+    reaction = str(data.get("reaction", "")).strip()
+    if reaction not in {"good", "bad"}:
+        return jsonify({"ok": False, "error": "Reaksiya turi noto‘g‘ri"}), 400
+    account_key = current_reaction_key()
+    with get_db() as db:
+        if not db.execute("SELECT 1 FROM comments WHERE id=?", (comment_id,)).fetchone():
+            return jsonify({"ok": False, "error": "Izoh topilmadi"}), 404
+        existing = db.execute(
+            "SELECT reaction FROM comment_reactions WHERE account_key=? AND comment_id=?",
+            (account_key, comment_id),
+        ).fetchone()
+        if existing and existing["reaction"] == reaction:
+            db.execute(
+                "DELETE FROM comment_reactions WHERE account_key=? AND comment_id=?",
+                (account_key, comment_id),
+            )
+            selected = ""
+        elif existing:
+            db.execute(
+                """UPDATE comment_reactions SET reaction=?,created_at=?
+                   WHERE account_key=? AND comment_id=?""",
+                (reaction, datetime.utcnow().isoformat(), account_key, comment_id),
+            )
+            selected = reaction
+        else:
+            db.execute(
+                """INSERT INTO comment_reactions
+                   (id,account_key,comment_id,reaction,created_at) VALUES (?,?,?,?,?)""",
+                (str(uuid.uuid4()), account_key, comment_id, reaction, datetime.utcnow().isoformat()),
+            )
+            selected = reaction
+        good = db.execute(
+            "SELECT COUNT(*) FROM comment_reactions WHERE comment_id=? AND reaction='good'",
+            (comment_id,),
+        ).fetchone()[0]
+        bad = db.execute(
+            "SELECT COUNT(*) FROM comment_reactions WHERE comment_id=? AND reaction='bad'",
+            (comment_id,),
+        ).fetchone()[0]
+    return jsonify({"ok": True, "selected": selected, "good": good, "bad": bad})
 
 
 @app.get("/api/episodes")
@@ -5793,28 +5960,35 @@ def list_comments():
     content_id = str(request.args.get("content_id", "")).strip()
     video_id = str(request.args.get("video_id", "")).strip()
     query = """
-        SELECT cm.id,cm.account_id,cm.text,cm.created_at,
+        SELECT cm.id,cm.parent_id,cm.account_id,cm.text,cm.created_at,
                CASE WHEN a.id IS NULL THEN 'Mehmon'
                     ELSE COALESCE(NULLIF(a.display_name,''),NULLIF(a.public_id,''),
                                   'KINOON foydalanuvchisi')
                END AS display_name,
                COALESCE(a.public_id,'') AS public_id,
-               COALESCE(a.avatar,'') AS avatar
+               COALESCE(a.avatar,'') AS avatar,
+               (SELECT COUNT(*) FROM comment_reactions cr
+                WHERE cr.comment_id=cm.id AND cr.reaction='good') AS good_count,
+               (SELECT COUNT(*) FROM comment_reactions cr
+                WHERE cr.comment_id=cm.id AND cr.reaction='bad') AS bad_count,
+               (SELECT reaction FROM comment_reactions cr
+                WHERE cr.comment_id=cm.id AND cr.account_key=?) AS viewer_reaction
         FROM comments cm
         LEFT JOIN accounts a ON a.id=cm.account_id
     """
+    reaction_key = current_reaction_key()
     with get_db() as db:
         if video_id:
             rows = db.execute(
                 query + " WHERE cm.video_id=? ORDER BY cm.created_at DESC LIMIT 100",
-                (video_id,),
+                (reaction_key, video_id),
             ).fetchall()
         else:
             rows = db.execute(
                 query + """ WHERE cm.content_id=?
                            AND (cm.video_id='' OR cm.video_id IS NULL)
                            ORDER BY cm.created_at DESC LIMIT 100""",
-                (content_id,),
+                (reaction_key, content_id),
             ).fetchall()
     viewer_id = (
         session.get("account_id")
@@ -6433,7 +6607,7 @@ def profile_data():
     return jsonify({
         "ok": True,
         "profile": {
-            "display_name": account["display_name"] or "Husanboy",
+            "display_name": account["display_name"] or "",
             "avatar": account["avatar"] or "",
             "public_id": account["public_id"] or "",
             "provider": account["provider"] or "ID",
@@ -6481,13 +6655,17 @@ def profile_update():
         return jsonify({"ok": False, "error": "Avval tizimga kiring"}), 401
     account = get_or_create_account(session.get("provider", ""))
     data = request.get_json(silent=True) or {}
-    display_name = str(data.get("display_name", "")).strip()[:40]
+    first_name = " ".join(str(data.get("first_name", "")).split())[:40]
+    last_name = " ".join(str(data.get("last_name", "")).split())[:40]
+    if not first_name or not last_name:
+        return jsonify({"ok": False, "error": "Ism va familiyani kiriting"}), 400
+    display_name = f"{first_name} {last_name}"
     with get_db() as db:
         db.execute(
             "UPDATE accounts SET display_name=? WHERE id=?",
-            (display_name or "Husanboy", account["id"]),
+            (display_name, account["id"]),
         )
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "display_name": display_name})
 
 
 @app.post("/api/profile/password")

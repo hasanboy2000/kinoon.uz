@@ -286,10 +286,14 @@ function showAccountCreated(publicId) {
     box.style.setProperty('--digit-delay', `${0.28 + index * 0.055}s`)
     accountCreatedId.appendChild(box)
   })
+  document.getElementById('createdFirstName').value = ''
+  document.getElementById('createdLastName').value = ''
+  document.getElementById('createdProfileStatus').textContent = ''
   accountCreatedModal.hidden = false
   requestAnimationFrame(() => accountCreatedModal.classList.add('is-open'))
   authModal.hidden = true
   document.body.style.overflow = 'hidden'
+  window.setTimeout(() => document.getElementById('createdFirstName')?.focus(), 250)
 }
 
 async function copyCreatedAccountId() {
@@ -317,6 +321,36 @@ async function copyCreatedAccountId() {
 }
 
 document.getElementById('copyCreatedId')?.addEventListener('click', copyCreatedAccountId)
+document.getElementById('saveCreatedProfile')?.addEventListener('click', async event => {
+  const firstName = document.getElementById('createdFirstName').value.trim()
+  const lastName = document.getElementById('createdLastName').value.trim()
+  const button = event.currentTarget
+  const status = document.getElementById('createdProfileStatus')
+  if (!firstName || !lastName) {
+    status.textContent = 'Ism va familiyani kiriting.'
+    return
+  }
+  button.disabled = true
+  status.textContent = 'Saqlanmoqda...'
+  try {
+    const response = await fetch('/api/profile/update', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({first_name: firstName, last_name: lastName})
+    })
+    const data = await response.json()
+    if (!response.ok || !data.ok) {
+      throw new Error(data.error || 'Ism va familiyani saqlab bo‘lmadi.')
+    }
+    updateAccountProfile({...currentAccountProfile, display_name: data.display_name})
+    status.textContent = 'Ism va familiya saqlandi.'
+    showSuccessToast('Profil saqlandi')
+  } catch (error) {
+    status.textContent = error.message || 'Ism va familiyani saqlab bo‘lmadi.'
+  } finally {
+    button.disabled = false
+  }
+})
 document.getElementById('closeCreatedModal')?.addEventListener('click', () => {
   accountCreatedModal.classList.remove('is-open')
   window.setTimeout(() => {
@@ -578,7 +612,9 @@ function renderAccountAvatar(target, avatarUrl, displayName) {
 
 function updateAccountProfile(profile) {
   currentAccountProfile = {...currentAccountProfile, ...profile}
-  const displayName = currentAccountProfile.display_name || 'Husanboy'
+  const displayName = currentAccountProfile.display_name ||
+    currentAccountProfile.public_id ||
+    'Ism va familiyani kiriting'
   const avatar = currentAccountProfile.avatar || ''
   renderAccountAvatar(profileToggle, avatar, displayName)
   renderAccountAvatar(document.getElementById('profilePanelAvatar'), avatar, displayName)
@@ -608,6 +644,13 @@ async function refreshProfileAccount() {
     const data = await fetch('/api/subscription').then(response => response.json())
     if (!data.ok) return
     updateAccountProfile(data)
+    if (!String(data.display_name || '').trim() && !registrationPromptShown) {
+      registrationPromptShown = true
+      window.setTimeout(() => {
+        const modal = document.getElementById('accountModal')
+        if (modal?.hidden) openAccountModal('settings')
+      }, 0)
+    }
   } catch (_) {}
 }
 refreshProfileAccount()
@@ -649,7 +692,9 @@ async function openAccountModal(tab = 'favorites') {
     const data = await response.json()
     if (!response.ok || !data.ok) throw new Error(data.error || 'Profil ma’lumotlarini yuklab bo‘lmadi.')
     updateAccountProfile(data.profile)
-    document.getElementById('profileNameInput').value = data.profile.display_name || ''
+    const nameParts = String(data.profile.display_name || '').trim().split(/\s+/).filter(Boolean)
+    document.getElementById('profileFirstNameInput').value = nameParts[0] || ''
+    document.getElementById('profileLastNameInput').value = nameParts.slice(1).join(' ')
     const hasPassword = Boolean(data.profile.has_password)
     document.getElementById('currentPasswordField').hidden = !hasPassword
     document.getElementById('currentAccountPassword').required = hasPassword
@@ -720,7 +765,8 @@ document.getElementById('accountModal')?.addEventListener('click', event => {
 })
 
 document.getElementById('saveProfileSettings')?.addEventListener('click', async () => {
-  const name = document.getElementById('profileNameInput').value.trim()
+  const firstName = document.getElementById('profileFirstNameInput').value.trim()
+  const lastName = document.getElementById('profileLastNameInput').value.trim()
   const button = document.getElementById('saveProfileSettings')
   const status = document.getElementById('profileSettingsStatus')
   button.disabled = true
@@ -729,7 +775,7 @@ document.getElementById('saveProfileSettings')?.addEventListener('click', async 
     const profileResponse = await fetch('/api/profile/update', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({display_name: name})
+      body: JSON.stringify({first_name: firstName, last_name: lastName})
     })
     const profileData = await profileResponse.json()
     if (!profileResponse.ok || !profileData.ok) {
@@ -747,7 +793,7 @@ document.getElementById('saveProfileSettings')?.addEventListener('click', async 
       }
       avatar = avatarData.avatar
     }
-    updateAccountProfile({...currentAccountProfile, display_name: name || 'Husanboy', avatar})
+    updateAccountProfile({...currentAccountProfile, display_name: profileData.display_name, avatar})
     document.getElementById('profileAvatarInput').value = ''
     document.getElementById('profileAvatarFileName').textContent = avatar
       ? 'Joriy profil rasmi'
@@ -772,7 +818,7 @@ document.getElementById('profileAvatarInput')?.addEventListener('change', event 
   renderAccountAvatar(
     document.getElementById('profileAvatarPreview'),
     profileAvatarObjectUrl,
-    document.getElementById('profileNameInput').value
+    document.getElementById('profileFirstNameInput').value
   )
   document.getElementById('profileAvatarFileName').textContent = file.name
 })
@@ -1669,6 +1715,31 @@ function configureVideoDownloadLink(link, rawUrl, ownerType, ownerId) {
   if (isLocalMedia || downloadEndpoint) link.download = ''
 }
 
+function telegramBotStartUrl(videoId) {
+  const payload = String(videoId || '').trim()
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(payload)) return ''
+  return `https://t.me/kinoonuz_bot?start=${encodeURIComponent(payload)}`
+}
+
+function createTelegramDownloadLink(videoId, customUrl = '') {
+  const href = String(customUrl || '').trim() || telegramBotStartUrl(videoId)
+  if (!/^https?:\/\//i.test(href)) return null
+  const link = document.createElement('a')
+  link.className = 'detail-download-link telegram tg-download'
+  link.href = href
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.setAttribute('aria-label', 'Telegram bot orqali yuklash')
+  link.innerHTML = `
+    <span class="detail-download-link-icon" aria-hidden="true">✈</span>
+    <span class="detail-download-link-copy">
+      <b>Telegram bot orqali yuklash</b>
+      <small>Botni ochib, video yuklab olishni bosing</small>
+    </span>
+  `
+  return link
+}
+
 function renderDetailDownloadLinks(button, episodes = []) {
   const section = document.getElementById('detailDownloadSection')
   const container = document.getElementById('detailDownloadLinks')
@@ -1705,6 +1776,8 @@ function renderDetailDownloadLinks(button, episodes = []) {
       </span>
     `
     container.appendChild(link)
+    const telegramLink = createTelegramDownloadLink(activeEpisode.id)
+    if (telegramLink) container.appendChild(telegramLink)
     section.hidden = false
     if (downloadAction) downloadAction.hidden = false
   } else {
@@ -1717,12 +1790,19 @@ function renderDetailDownloadLinks(button, episodes = []) {
         ? ''
         : (/^https?:\/\/|^\/media\//i.test(directVideoUrl) ? directVideoUrl : '')
     ), 'download', '↓'],
-    ['Telegram bot orqali yuklash', button.dataset.telegramDownloadUrl, 'telegram', '✈']
+    ['Telegram bot orqali yuklash',
+      button.dataset.telegramDownloadUrl || telegramBotStartUrl(button.dataset.contentId),
+      'telegram', '✈']
   ].filter(([, url]) => /^https?:\/\/|^\/media\//i.test(String(url || '').trim()))
   if (!links.length && /^https?:\/\/|^\/media\//i.test(directVideoUrl)) {
     links.push(['Videoni yuklab olish', directVideoUrl, 'download', '↓'])
   }
   links.forEach(([label, url, className, icon]) => {
+    if (className === 'telegram') {
+      const telegramLink = createTelegramDownloadLink(button.dataset.contentId, url)
+      if (telegramLink) container.appendChild(telegramLink)
+      return
+    }
     const link = document.createElement('a')
     link.className = `detail-download-link ${className}`
     configureVideoDownloadLink(link, url, 'content', button.dataset.contentId)
@@ -2208,8 +2288,7 @@ function renderWatchTelegramBanner(content) {
   if (!section || !link) return
 
   const telegramUrl = String(content?.dataset.telegramDownloadUrl || '').trim()
-  const downloadUrl = String(content?.dataset.downloadUrl || '').trim()
-  const url = telegramUrl || downloadUrl
+  const url = telegramUrl || telegramBotStartUrl(content?.dataset.contentId)
   if (!/^https?:\/\//i.test(url)) {
     section.hidden = true
     link.removeAttribute('href')
@@ -2217,7 +2296,7 @@ function renderWatchTelegramBanner(content) {
   }
 
   link.href = url
-  link.textContent = telegramUrl ? 'Telegramga ulash' : 'Yuklab olish'
+  link.textContent = 'Telegram bot orqali yuklash'
   section.hidden = false
 }
 
@@ -6110,95 +6189,240 @@ async function loadComments(contentId, videoId = '', listId = 'commentList') {
     if (!response.ok) throw new Error('Izohlarni yuklab bo‘lmadi.')
     const data = await response.json()
     list.innerHTML = ''
-    ;(data.comments || []).forEach(comment => {
-      const row = document.createElement('div')
-      row.className = 'comment-item'
-      const displayName = String(comment.display_name || 'Mehmon')
-      const avatar = document.createElement('div')
-      avatar.className = 'comment-avatar'
-      const fallback = document.createElement('span')
-      fallback.className = 'comment-avatar-fallback'
-      fallback.setAttribute('aria-hidden', 'true')
-      fallback.textContent = displayName
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map(part => part.charAt(0))
-        .join('')
-        .toLocaleUpperCase() || 'K'
-      const avatarUrl = safeImageUrl(comment.avatar)
-      if (avatarUrl) {
-        const image = document.createElement('img')
-        image.src = avatarUrl
-        image.alt = `${displayName} profil rasmi`
-        image.loading = 'lazy'
-        image.referrerPolicy = 'no-referrer'
-        image.addEventListener('error', () => avatar.replaceChildren(fallback), {once: true})
-        avatar.appendChild(image)
+    const comments = data.comments || []
+    const commentById = new Map(comments.map(comment => [comment.id, comment]))
+    const repliesByParent = new Map()
+    const roots = []
+    for (const comment of comments) {
+      const parent = comment.parent_id && commentById.get(comment.parent_id)
+      if (parent && !parent.parent_id) {
+        const replies = repliesByParent.get(parent.id) || []
+        replies.push(comment)
+        repliesByParent.set(parent.id, replies)
       } else {
-        avatar.appendChild(fallback)
+        roots.push(comment)
       }
+    }
 
-      const content = document.createElement('div')
-      content.className = 'comment-content'
-      const header = document.createElement('div')
-      header.className = 'comment-header'
-      const identity = document.createElement('div')
-      identity.className = 'comment-identity'
-      const name = document.createElement('strong')
-      name.className = 'comment-author'
-      name.textContent = displayName
-      identity.appendChild(name)
-      if (comment.public_id) {
-        const handle = document.createElement('span')
-        handle.className = 'comment-handle'
-        handle.textContent = `@${comment.public_id}`
-        identity.appendChild(handle)
+    roots.forEach(comment => {
+      const thread = document.createElement('div')
+      thread.className = 'comment-thread'
+      thread.appendChild(createCommentElement(comment, false, {contentId, videoId, listId}))
+      const replies = repliesByParent.get(comment.id)
+      if (replies?.length) {
+        const replyList = document.createElement('div')
+        replyList.className = 'comment-replies'
+        replies.forEach(reply => replyList.appendChild(
+          createCommentElement(reply, true, {contentId, videoId, listId})
+        ))
+        thread.appendChild(replyList)
       }
-      const age = document.createElement('time')
-      age.className = 'comment-age'
-      age.dateTime = comment.created_at || ''
-      age.textContent = commentAgeLabel(comment.created_at)
-      if (comment.created_at) age.title = comment.created_at
-      header.append(identity, age)
-      const menuWrap = document.createElement('div')
-      menuWrap.className = 'comment-menu-wrap'
-      const menuToggle = document.createElement('button')
-      menuToggle.type = 'button'
-      menuToggle.className = 'comment-menu-toggle'
-      menuToggle.textContent = '⋮'
-      menuToggle.setAttribute('aria-label', 'Izoh amallari')
-      menuToggle.setAttribute('aria-expanded', 'false')
-      const menu = document.createElement('div')
-      menu.className = 'comment-menu'
-      menu.hidden = true
-      if (comment.is_mine) {
-        const deleteButton = document.createElement('button')
-        deleteButton.type = 'button'
-        deleteButton.className = 'comment-menu-delete'
-        deleteButton.textContent = 'Izohni o‘chirish'
-        deleteButton.addEventListener('click', () => {
-          deleteComment(comment.id, contentId, videoId, listId, deleteButton)
-        })
-        menu.appendChild(deleteButton)
-      } else {
-        const note = document.createElement('span')
-        note.className = 'comment-menu-note'
-        note.textContent = 'Faqat o‘z izohingizni o‘chira olasiz'
-        menu.appendChild(note)
-      }
-      menuWrap.append(menuToggle, menu)
-      header.appendChild(menuWrap)
-
-      const text = document.createElement('p')
-      text.className = 'comment-text'
-      text.textContent = comment.text
-      content.append(header, text)
-      row.append(avatar, content)
-      list.appendChild(row)
+      list.appendChild(thread)
     })
   } catch {
     list.textContent = 'Izohlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.'
+  }
+}
+
+function createCommentElement(comment, isReply, context) {
+  const row = document.createElement('article')
+  row.className = `comment-item${isReply ? ' comment-reply' : ''}`
+  row.dataset.commentId = comment.id
+  const displayName = String(comment.display_name || 'Mehmon')
+  const avatar = document.createElement('div')
+  avatar.className = 'comment-avatar'
+  const fallback = document.createElement('span')
+  fallback.className = 'comment-avatar-fallback'
+  fallback.setAttribute('aria-hidden', 'true')
+  fallback.textContent = displayName
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part.charAt(0))
+    .join('')
+    .toLocaleUpperCase() || 'K'
+  const avatarUrl = safeImageUrl(comment.avatar)
+  if (avatarUrl) {
+    const image = document.createElement('img')
+    image.src = avatarUrl
+    image.alt = `${displayName} profil rasmi`
+    image.loading = 'lazy'
+    image.referrerPolicy = 'no-referrer'
+    image.addEventListener('error', () => avatar.replaceChildren(fallback), {once: true})
+    avatar.appendChild(image)
+  } else {
+    avatar.appendChild(fallback)
+  }
+
+  const content = document.createElement('div')
+  content.className = 'comment-content'
+  const header = document.createElement('div')
+  header.className = 'comment-header'
+  const identity = document.createElement('div')
+  identity.className = 'comment-identity'
+  const name = document.createElement('strong')
+  name.className = 'comment-author'
+  name.textContent = displayName
+  identity.appendChild(name)
+  if (comment.public_id) {
+    const handle = document.createElement('span')
+    handle.className = 'comment-handle'
+    handle.textContent = `@${comment.public_id}`
+    identity.appendChild(handle)
+  }
+  const age = document.createElement('time')
+  age.className = 'comment-age'
+  age.dateTime = comment.created_at || ''
+  age.textContent = commentAgeLabel(comment.created_at)
+  if (comment.created_at) age.title = comment.created_at
+  header.append(identity, age)
+
+  const menuWrap = document.createElement('div')
+  menuWrap.className = 'comment-menu-wrap'
+  const menuToggle = document.createElement('button')
+  menuToggle.type = 'button'
+  menuToggle.className = 'comment-menu-toggle'
+  menuToggle.textContent = '⋮'
+  menuToggle.setAttribute('aria-label', 'Izoh amallari')
+  menuToggle.setAttribute('aria-expanded', 'false')
+  const menu = document.createElement('div')
+  menu.className = 'comment-menu'
+  menu.hidden = true
+  if (comment.is_mine) {
+    const deleteButton = document.createElement('button')
+    deleteButton.type = 'button'
+    deleteButton.className = 'comment-menu-delete'
+    deleteButton.textContent = 'Izohni o‘chirish'
+    deleteButton.addEventListener('click', () => {
+      deleteComment(comment.id, context.contentId, context.videoId, context.listId, deleteButton)
+    })
+    menu.appendChild(deleteButton)
+  } else {
+    const note = document.createElement('span')
+    note.className = 'comment-menu-note'
+    note.textContent = 'Faqat o‘z izohingizni o‘chira olasiz'
+    menu.appendChild(note)
+  }
+  menuWrap.append(menuToggle, menu)
+  header.appendChild(menuWrap)
+
+  const text = document.createElement('p')
+  text.className = 'comment-text'
+  text.textContent = comment.text
+  const actions = document.createElement('div')
+  actions.className = 'comment-actions'
+  const reactionButton = (reaction, label, icon, count) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `comment-action comment-vote${comment.viewer_reaction === reaction ? ' active' : ''}`
+    button.dataset.commentReaction = reaction
+    button.setAttribute('aria-label', `${label}: ${count}`)
+    button.setAttribute('aria-pressed', String(comment.viewer_reaction === reaction))
+    button.innerHTML = icon
+    const amount = document.createElement('span')
+    amount.className = 'comment-reaction-count'
+    amount.textContent = String(count)
+    button.appendChild(amount)
+    button.addEventListener('click', () => toggleCommentReaction(comment.id, reaction, button))
+    return button
+  }
+  actions.append(
+    reactionButton('good', 'Yaxshi', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Zm0 0 5-8a3 3 0 0 1 2 3v4h4a3 3 0 0 1 3 3l-1 6a3 3 0 0 1-3 3H7"/></svg>', Number(comment.good_count || 0)),
+    reactionButton('bad', 'Yomon', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14V3H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3Zm0 0 5 8a3 3 0 0 0 2-3v-4h4a3 3 0 0 0 3-3l-1-6a3 3 0 0 0-3-3H7"/></svg>', Number(comment.bad_count || 0))
+  )
+
+  let replyForm
+  if (!isReply) {
+    const replyButton = document.createElement('button')
+    replyButton.type = 'button'
+    replyButton.className = 'comment-action comment-reply-toggle'
+    replyButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 10 4 15l5 5v-4c7 0 9 2 11 5-1-7-4-11-11-11v-4Z"/></svg><span>Javob berish</span>'
+    actions.appendChild(replyButton)
+
+    replyForm = document.createElement('form')
+    replyForm.className = 'comment-reply-form'
+    replyForm.hidden = true
+    const replyInput = document.createElement('input')
+    replyInput.type = 'text'
+    replyInput.maxLength = 500
+    replyInput.required = true
+    replyInput.placeholder = `${displayName} ga javob yozing`
+    replyInput.setAttribute('aria-label', `${displayName} izohiga javob`)
+    const submit = document.createElement('button')
+    submit.type = 'submit'
+    submit.textContent = 'Yuborish'
+    const cancel = document.createElement('button')
+    cancel.type = 'button'
+    cancel.className = 'comment-reply-cancel'
+    cancel.textContent = 'Bekor qilish'
+    replyForm.append(replyInput, submit, cancel)
+    replyButton.addEventListener('click', () => {
+      replyForm.hidden = !replyForm.hidden
+      if (!replyForm.hidden) replyInput.focus()
+    })
+    cancel.addEventListener('click', () => {
+      replyForm.reset()
+      replyForm.hidden = true
+    })
+    replyForm.addEventListener('submit', event => {
+      event.preventDefault()
+      submitCommentReply(
+        comment.id, context.contentId, context.videoId, context.listId,
+        replyInput, submit
+      )
+    })
+  }
+
+  content.append(header, text, actions)
+  if (replyForm) content.appendChild(replyForm)
+  row.append(avatar, content)
+  return row
+}
+
+async function toggleCommentReaction(commentId, reaction, button) {
+  const comment = button.closest('.comment-item')
+  const buttons = comment.querySelectorAll('[data-comment-reaction]')
+  buttons.forEach(item => { item.disabled = true })
+  try {
+    const response = await fetch(`/api/comments/${encodeURIComponent(commentId)}/reaction`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({reaction})
+    })
+    const data = await response.json()
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Reaksiya saqlanmadi.')
+    for (const item of buttons) {
+      const selected = item.dataset.commentReaction === data.selected
+      item.classList.toggle('active', selected)
+      item.setAttribute('aria-pressed', String(selected))
+      const count = item.querySelector('.comment-reaction-count')
+      count.textContent = String(item.dataset.commentReaction === 'good' ? data.good : data.bad)
+      item.setAttribute('aria-label', `${item.dataset.commentReaction === 'good' ? 'Yaxshi' : 'Yomon'}: ${count.textContent}`)
+    }
+  } catch (error) {
+    window.alert(error.message || 'Reaksiya saqlanmadi.')
+  } finally {
+    buttons.forEach(item => { item.disabled = false })
+  }
+}
+
+async function submitCommentReply(commentId, contentId, videoId, listId, input, button) {
+  const text = input.value.trim()
+  if (!text) return
+  button.disabled = true
+  try {
+    const response = await fetch('/api/comments', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({content_id: contentId, video_id: videoId || contentId, parent_id: commentId, text})
+    })
+    const data = await response.json()
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Javob yuborilmadi.')
+    await loadComments(contentId, videoId, listId)
+  } catch (error) {
+    window.alert(error.message || 'Javob yuborilmadi.')
+  } finally {
+    button.disabled = false
   }
 }
 
@@ -6227,7 +6451,9 @@ document.addEventListener('keydown', event => {
 })
 
 async function deleteComment(commentId, contentId, videoId, listId, button) {
-  if (!commentId || !window.confirm('Izohingizni o‘chirmoqchimisiz?')) return
+  if (!commentId) return
+  closeCommentMenus()
+  if (!(await kinoonConfirm())) return
   button.disabled = true
   try {
     const response = await fetch(`/api/comments/${encodeURIComponent(commentId)}`, {
@@ -6240,6 +6466,80 @@ async function deleteComment(commentId, contentId, videoId, listId, button) {
     window.alert(error.message || 'Izoh o‘chirilmadi. Qayta urinib ko‘ring.')
     button.disabled = false
   }
+}
+
+function kinoonConfirm() {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog')
+    dialog.className = 'comment-delete-dialog'
+    dialog.setAttribute('aria-labelledby', 'commentDeleteTitle')
+    dialog.innerHTML = `<canvas aria-hidden="true"></canvas>
+      <div class="box">
+        <div class="icon" aria-hidden="true">🗑️</div>
+        <h2 id="commentDeleteTitle">Izohni o‘chirasizmi?</h2>
+        <p>O‘chirilgan izohni qaytarib bo‘lmaydi.</p>
+        <div class="row">
+          <button type="button" class="no" autofocus>Bekor qilish</button>
+          <button type="button" class="yes">O‘chirish</button>
+        </div>
+      </div>`
+    document.body.append(dialog)
+    dialog.showModal()
+
+    const canvas = dialog.querySelector('canvas')
+    const context = canvas.getContext('2d')
+    const resizeCanvas = () => {
+      canvas.width = window.innerWidth
+      canvas.height = window.innerHeight
+    }
+    resizeCanvas()
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const drops = Array.from({length: still ? 0 : 90}, (_, index) => ({
+      side: index % 2,
+      off: Math.random() ** 1.5 * 0.22,
+      y: Math.random() * canvas.height,
+      speed: 2 + Math.random() * 5,
+      color: index % 3 === 1 ? '#f0625a' : '#22c7d9'
+    }))
+    let frame
+    if (context && drops.length) {
+      const draw = () => {
+        context.clearRect(0, 0, canvas.width, canvas.height)
+        context.globalAlpha = 0.75
+        for (const drop of drops) {
+          drop.y = (drop.y + drop.speed) % canvas.height
+          context.fillStyle = drop.color
+          context.fillRect(canvas.width * (drop.side ? 1 - drop.off : drop.off), drop.y, 2, drop.speed * 6)
+        }
+        frame = requestAnimationFrame(draw)
+      }
+      frame = requestAnimationFrame(draw)
+    }
+
+    let done = false
+    const close = result => {
+      if (done) return
+      done = true
+      dialog.querySelector('.box').classList.add('bye')
+      window.setTimeout(() => {
+        cancelAnimationFrame(frame)
+        dialog.close()
+        dialog.remove()
+        resolve(result)
+      }, still ? 0 : 350)
+    }
+    dialog.querySelector('.yes').addEventListener('click', () => close(true))
+    dialog.querySelector('.no').addEventListener('click', () => close(false))
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault()
+      close(false)
+    })
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) close(false)
+    })
+    window.addEventListener('resize', resizeCanvas)
+    dialog.addEventListener('close', () => window.removeEventListener('resize', resizeCanvas), {once: true})
+  })
 }
 
 function commentAgeLabel(value) {

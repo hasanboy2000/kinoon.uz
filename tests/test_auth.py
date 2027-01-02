@@ -131,8 +131,17 @@ class AuthenticationTests(unittest.TestCase):
                     account_id TEXT,
                     content_id TEXT,
                     video_id TEXT DEFAULT '',
+                    parent_id TEXT,
                     text TEXT NOT NULL,
                     created_at TEXT
+                );
+                CREATE TABLE comment_reactions (
+                    id TEXT PRIMARY KEY,
+                    account_key TEXT NOT NULL,
+                    comment_id TEXT NOT NULL,
+                    reaction TEXT NOT NULL CHECK (reaction IN ('good','bad')),
+                    created_at TEXT NOT NULL,
+                    UNIQUE(account_key, comment_id)
                 );
                 CREATE TABLE watch_history (
                     id TEXT PRIMARY KEY,
@@ -1503,9 +1512,8 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('rel="canonical" href="https://kinoonuz.uz/"', page)
         self.assertIn('rel="ard" href="https://kinoonuz.uz/.well-known/ard.json"', page)
         self.assertIn('class="brand-mark"', page)
-        self.assertIn("player-controls-20270102-v16", page)
-        self.assertIn("img/app.js?v=player-controls-20270102-v16", page)
-        self.assertIn("css/app.css?v=player-controls-20270102-v15", page)
+        self.assertIn("img/app.js?v=player-controls-20270102-v20", page)
+        self.assertIn("css/app.css?v=player-controls-20270102-v19", page)
         self.assertIn('id="searchPanelFormHost"', page)
         self.assertEqual(page.count('id="searchForm"'), 1)
         self.assertEqual(page.count('id="catalogSearch"'), 1)
@@ -3082,6 +3090,44 @@ class AuthenticationTests(unittest.TestCase):
             )
             self.assertEqual(unauthorized.status_code, 403)
 
+    def test_telegram_start_payload_returns_download_links_for_content_and_episodes(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                """INSERT INTO content
+                   (id,type,title,video_url,active)
+                   VALUES ('telegram-video','movie','Telegram video','/media/videos/movie.mp4',1)"""
+            )
+            db.execute(
+                """INSERT INTO content
+                   (id,type,title,active)
+                   VALUES ('telegram-show','anime','Telegram show',1)"""
+            )
+            db.execute(
+                """INSERT INTO episodes
+                   (id,content_id,title,video_url)
+                   VALUES ('telegram-episode','telegram-show','1-qism','/media/videos/episode.mp4')"""
+            )
+
+        settings = {
+            "telegram_admin_ids": [],
+            "telegram_webhook_base_url": "https://kinoonuz.uz",
+        }
+        for video_id, expected_url in (
+            ("telegram-video", "https://kinoonuz.uz/download-video/content/telegram-video"),
+            ("telegram-episode", "https://kinoonuz.uz/download-video/episode/telegram-episode"),
+        ):
+            reply = zenvio.telegram_bot_message_reply({
+                "chat": {"id": 123456789, "type": "private"},
+                "from": {"id": 987654321},
+                "text": f"/start {video_id}",
+            }, settings)
+            self.assertEqual(reply[0], 123456789)
+            self.assertIn("yuklab olish", reply[1].lower())
+            self.assertEqual(
+                reply[2]["inline_keyboard"][0][0]["url"],
+                expected_url,
+            )
+
     def test_telegram_admin_menu_requires_configured_id_and_exposes_management_actions(self):
         message = {
             "chat": {"id": 123456789, "type": "private"},
@@ -3788,6 +3834,77 @@ class AuthenticationTests(unittest.TestCase):
         comments = public_response.get_json()["comments"]
         self.assertEqual([comment["text"] for comment in comments], ["Yaxshi kino"])
 
+    def test_comments_support_one_level_replies_for_the_same_video(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES ('thread-movie','movie','Javoblar',1)"
+            )
+        root_response = self.client.post("/api/comments", json={
+            "content_id": "thread-movie",
+            "video_id": "thread-video",
+            "text": "Asosiy izoh",
+        })
+        self.assertEqual(root_response.status_code, 200)
+        root = self.client.get(
+            "/api/comments?content_id=thread-movie&video_id=thread-video"
+        ).get_json()["comments"][0]
+        self.assertIsNone(root["parent_id"])
+
+        reply_response = self.client.post("/api/comments", json={
+            "content_id": "thread-movie",
+            "video_id": "thread-video",
+            "parent_id": root["id"],
+            "text": "Javob izohi",
+        })
+        self.assertEqual(reply_response.status_code, 200)
+        comments = self.client.get(
+            "/api/comments?content_id=thread-movie&video_id=thread-video"
+        ).get_json()["comments"]
+        reply = next(comment for comment in comments if comment["text"] == "Javob izohi")
+        self.assertEqual(reply["parent_id"], root["id"])
+
+        nested_reply = self.client.post("/api/comments", json={
+            "content_id": "thread-movie",
+            "video_id": "thread-video",
+            "parent_id": reply["id"],
+            "text": "Chuqur javob",
+        })
+        wrong_video_reply = self.client.post("/api/comments", json={
+            "content_id": "thread-movie",
+            "video_id": "other-video",
+            "parent_id": root["id"],
+            "text": "Boshqa videodagi javob",
+        })
+        self.assertEqual(nested_reply.status_code, 400)
+        self.assertEqual(wrong_video_reply.status_code, 404)
+
+    def test_comment_reactions_toggle_and_are_unique_per_visitor(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES ('reaction-movie','movie','Reaksiyalar',1)"
+            )
+        self.client.post("/api/comments", json={
+            "content_id": "reaction-movie",
+            "video_id": "reaction-video",
+            "text": "Baho beriladigan izoh",
+        })
+        comment = self.client.get(
+            "/api/comments?content_id=reaction-movie&video_id=reaction-video"
+        ).get_json()["comments"][0]
+        reaction_url = f"/api/comments/{comment['id']}/reaction"
+
+        liked = self.client.post(reaction_url, json={"reaction": "good"}).get_json()
+        self.assertEqual((liked["selected"], liked["good"], liked["bad"]), ("good", 1, 0))
+        switched = self.client.post(reaction_url, json={"reaction": "bad"}).get_json()
+        self.assertEqual((switched["selected"], switched["good"], switched["bad"]), ("bad", 0, 1))
+        removed = self.client.post(reaction_url, json={"reaction": "bad"}).get_json()
+        self.assertEqual((removed["selected"], removed["good"], removed["bad"]), ("", 0, 0))
+
+        invalid = self.client.post(reaction_url, json={"reaction": "other"})
+        missing = self.client.post("/api/comments/missing/reaction", json={"reaction": "good"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(missing.status_code, 404)
+
     def test_video_comments_include_registered_commenter_profile_for_everyone(self):
         picture_url = "https://lh3.googleusercontent.com/a/commenter-profile"
         with zenvio.get_db() as db:
@@ -3827,6 +3944,53 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(comment["display_name"], "Google User")
         self.assertEqual(comment["public_id"], "1234567")
         self.assertEqual(comment["avatar"], picture_url)
+
+    def test_guest_comment_follows_new_account_and_saved_full_name(self):
+        with zenvio.get_db() as db:
+            db.execute(
+                "INSERT INTO content (id,type,title,active) VALUES ('claim-comment-movie','movie','Izoh egasini aniqlash',1)"
+            )
+        guest_comment = self.client.post("/api/comments", json={
+            "content_id": "claim-comment-movie",
+            "video_id": "claim-comment-movie",
+            "text": "Ro‘yxatdan oldingi izoh",
+        })
+        self.assertEqual(guest_comment.status_code, 200)
+
+        registration = self.client.post(
+            "/api/auth/account/register",
+            json={"password": "valid-password"},
+        )
+        self.assertEqual(registration.status_code, 200)
+        subscription = self.client.get("/api/subscription").get_json()
+        self.assertEqual(subscription["display_name"], "")
+        missing_last_name = self.client.post("/api/profile/update", json={
+            "first_name": "Hasanboy",
+            "last_name": "",
+        })
+        self.assertEqual(missing_last_name.status_code, 400)
+        profile_update = self.client.post("/api/profile/update", json={
+            "first_name": "Hasanboy",
+            "last_name": "Mamadov",
+        })
+        self.assertEqual(profile_update.status_code, 200)
+        self.assertEqual(profile_update.get_json()["display_name"], "Hasanboy Mamadov")
+
+        owner_comments = self.client.get(
+            "/api/comments?content_id=claim-comment-movie&video_id=claim-comment-movie"
+        ).get_json()["comments"]
+        self.assertEqual(owner_comments[0]["display_name"], "Hasanboy Mamadov")
+        self.assertTrue(owner_comments[0]["is_mine"])
+
+        public_comments = zenvio.app.test_client().get(
+            "/api/comments?content_id=claim-comment-movie&video_id=claim-comment-movie"
+        ).get_json()["comments"]
+        self.assertEqual(public_comments[0]["display_name"], "Hasanboy Mamadov")
+        self.assertFalse(public_comments[0]["is_mine"])
+        self.assertEqual(
+            self.client.delete(f"/api/comments/{owner_comments[0]['id']}").status_code,
+            200,
+        )
 
     def test_comment_author_can_delete_their_comment_but_other_users_cannot(self):
         with zenvio.get_db() as db:
@@ -4087,6 +4251,10 @@ class AuthenticationTests(unittest.TestCase):
         self.assertIn('id="introScreen"', html)
         self.assertIn('class="intro-wordmark">KINOON</div>', html)
         self.assertIn('id="skipIntro"', html)
+        self.assertIn('id="createdFirstName"', html)
+        self.assertIn('id="createdLastName"', html)
+        self.assertIn('id="profileFirstNameInput"', html)
+        self.assertIn('id="profileLastNameInput"', html)
 
     def test_guest_view_is_recorded_without_account_watch_history(self):
         with zenvio.get_db() as db:
