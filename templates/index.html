@@ -63,11 +63,11 @@
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   {% if media_origin %}<link rel="preconnect" href="{{ media_origin }}" crossorigin>{% endif %}
-  {% set app_js = url_for('static', filename='img/app.js', v='player-controls-20261231-v9') %}
+  {% set app_js = url_for('static', filename='img/app.js', v='player-controls-20270102-v10') %}
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='player-controls-20261231-v8') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='player-controls-20270102-v9') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}
@@ -762,8 +762,12 @@
         </form>
         <strong id="playerTitle" class="player-title">Film</strong>
       </div>
-      <video id="videoPlayer" controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture playsinline preload="metadata"></video>
+      <video id="videoPlayer" controlslist="nodownload noplaybackrate noremoteplayback" playsinline preload="metadata"></video>
       <div id="videoEmbedHost" class="video-embed-host" hidden></div>
+      <div class="video-title-overlay" aria-live="polite">
+        <strong id="videoOverlayTitle"></strong>
+        <span id="videoOverlayDescription"></span>
+      </div>
       <button id="videoTapZone" class="video-tap-zone" type="button" aria-label="Pauza yoki davom ettirish" hidden>
         <span id="videoTapIcon">Ⅱ</span>
       </button>
@@ -774,12 +778,23 @@
           <span id="videoDuration">0:00</span>
         </div>
         <div class="video-control-actions">
+          <button id="videoSkipBack" type="button" aria-label="10 soniya orqaga">↶<small>10</small></button>
+          <button id="videoTouchPlay" type="button" aria-label="Pauza yoki davom ettirish">Ⅱ</button>
+          <button id="videoSkipForward" type="button" aria-label="10 soniya oldinga">↷<small>10</small></button>
           <label class="video-volume-control" for="videoVolume" aria-label="Video ovozi">
             <span aria-hidden="true">🔊</span>
             <input id="videoVolume" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Video ovoz balandligi">
           </label>
-          <button id="videoTouchPlay" type="button" aria-label="Pauza yoki davom ettirish">Ⅱ</button>
           <button id="videoTouchMute" type="button" aria-label="Ovozni o‘chirish">🔊</button>
+          <select id="videoSpeed" aria-label="Ijro tezligi">
+            <option value="0.5">0.5x</option>
+            <option value="0.75">0.75x</option>
+            <option value="1" selected>1x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2x</option>
+          </select>
+          <button id="videoPictureInPicture" type="button" aria-label="Kichik oynada ko‘rish" hidden>▣</button>
           <button id="videoTouchFullscreen" type="button" aria-label="To‘liq ekran">⛶</button>
         </div>
       </div>

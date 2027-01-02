@@ -145,12 +145,18 @@ function setVideoPageTitle(title) {
   document.title = normalizedTitle || defaultPageTitle
   const playerTitle = document.getElementById('playerTitle')
   if (playerTitle) playerTitle.textContent = normalizedTitle || 'Film'
+  const overlayTitle = document.getElementById('videoOverlayTitle')
+  if (overlayTitle) overlayTitle.textContent = normalizedTitle || 'Film'
 }
 
 function resetVideoPageTitle() {
   document.title = defaultPageTitle
   const playerTitle = document.getElementById('playerTitle')
   if (playerTitle) playerTitle.textContent = 'Film'
+  const overlayTitle = document.getElementById('videoOverlayTitle')
+  if (overlayTitle) overlayTitle.textContent = ''
+  const overlayDescription = document.getElementById('videoOverlayDescription')
+  if (overlayDescription) overlayDescription.textContent = ''
 }
 
 function clearPlaybackResume() {
@@ -2411,6 +2417,7 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
     ? contentTypeName
     : genre
   const videoSummary = String(watchContent?.dataset.summary || '').trim()
+  document.getElementById('videoOverlayDescription').textContent = videoSummary
   if (watchContent && contentId) {
     const watchHash = `#watch/${encodeURIComponent(contentId)}`
     if (location.hash !== watchHash) {
@@ -2458,6 +2465,8 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
     loadComments(contentId, window.currentVideoId)
   }
   video.pause()
+  video.playbackRate = 1
+  document.getElementById('videoSpeed').value = '1'
   if (hlsInstance) {
     hlsInstance.destroy()
     hlsInstance = null
@@ -2471,9 +2480,14 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
   video.load()
   playerPanel.scrollTop = 0
   playerModal.hidden = false
+  syncPlayerLandscape()
   requestAnimationFrame(() => updateWatchSimilarCarousel())
   document.getElementById('videoTapZone').hidden = false
   document.getElementById('videoTouchControls').hidden = false
+  document.getElementById('videoPictureInPicture').hidden = !document.pictureInPictureEnabled
+  document.getElementById('videoSkipBack').hidden = false
+  document.getElementById('videoSkipForward').hidden = false
+  document.getElementById('videoSpeed').hidden = false
   syncTouchPlayIcon()
   syncTouchMuteIcon()
   if (embedUrl) {
@@ -2495,6 +2509,10 @@ async function playContent(title, url, contentId, poster = '', episodeId = '', r
       youtubePlayerPaused = true
       youtubePlayerMuted = false
       youtubePlayerVolume = lastUnmutedPlayerVolume
+      document.getElementById('videoSkipBack').hidden = true
+      document.getElementById('videoSkipForward').hidden = true
+      document.getElementById('videoSpeed').hidden = true
+      document.getElementById('videoPictureInPicture').hidden = true
       syncPlayerVolumeControls()
     } else {
       document.getElementById('videoTapZone').hidden = true
@@ -2710,12 +2728,21 @@ function stopWatchPlayer(allowRegistrationPrompt = true) {
 
 document.getElementById('closePlayer').addEventListener('click', () => stopWatchPlayer())
 
+function syncPlayerLandscape() {
+  const player = document.querySelector('.player-modal')
+  const isMobileLandscape = !playerModal.hidden &&
+    window.matchMedia('(max-width: 1024px) and (orientation: landscape)').matches
+  player?.classList.toggle('is-mobile-landscape', isMobileLandscape)
+  playerModal.classList.toggle('is-mobile-landscape', isMobileLandscape)
+}
+
 async function togglePlayerFullscreen() {
   const player = document.querySelector('.player-modal')
   const video = document.getElementById('videoPlayer')
   try {
     if (document.fullscreenElement) {
       await document.exitFullscreen()
+      screen.orientation?.unlock?.()
       player.classList.remove('is-mobile-fullscreen', 'is-mobile-landscape')
       playerModal.classList.remove('is-mobile-landscape')
     } else if (player.requestFullscreen) {
@@ -2723,6 +2750,13 @@ async function togglePlayerFullscreen() {
       player.classList.add('is-mobile-fullscreen')
       player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
       playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
+      if (window.matchMedia('(max-width: 1024px)').matches) {
+        try {
+          await screen.orientation?.lock?.('landscape')
+        } catch (error) {
+          console.info('Qurilma ekran yo‘nalishini avtomatik o‘zgartira olmaydi.', error)
+        }
+      }
     } else if (player.webkitRequestFullscreen) {
       player.webkitRequestFullscreen()
       player.classList.add('is-mobile-fullscreen')
@@ -2734,7 +2768,12 @@ async function togglePlayerFullscreen() {
       player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
       playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
     }
-  } catch (_) {}
+  } catch (error) {
+    const message = document.getElementById('playerMessage')
+    message.textContent = 'To‘liq ekran rejimini ochib bo‘lmadi.'
+    message.hidden = false
+    console.error('Video fullscreen request failed.', error)
+  }
 }
 
 document.getElementById('expandPlayer').addEventListener('click', togglePlayerFullscreen)
@@ -2746,10 +2785,13 @@ document.addEventListener('fullscreenchange', () => {
     player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
     playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
   } else {
+    screen.orientation?.unlock?.()
     player.classList.remove('is-mobile-fullscreen', 'is-mobile-landscape')
     playerModal.classList.remove('is-mobile-landscape')
   }
 })
+window.addEventListener('orientationchange', syncPlayerLandscape)
+window.addEventListener('resize', syncPlayerLandscape)
 const playerVideo = document.getElementById('videoPlayer')
 const detailInlineVideoForControls = document.getElementById('detailInlineVideo')
 const detailInlineVolumeSlider = document.getElementById('detailInlineVolume')
@@ -2777,9 +2819,11 @@ function syncTouchPlayIcon() {
   const icon = isPaused ? '▶' : 'Ⅱ'
   const button = document.getElementById('videoTouchPlay')
   const tapIcon = document.getElementById('videoTapIcon')
+  const tapZone = document.getElementById('videoTapZone')
   if (button) button.textContent = icon
   if (button) button.setAttribute('aria-label', isPaused ? 'Videoni davom ettirish' : 'Videoni to‘xtatish')
   if (tapIcon) tapIcon.textContent = icon
+  tapZone?.classList.toggle('is-paused', isPaused)
 }
 
 function toggleActiveVideo() {
@@ -2954,7 +2998,6 @@ async function toggleDetailInlineFullscreen() {
 }
 
 playerVideo.setAttribute('controlslist', 'nodownload noplaybackrate noremoteplayback')
-playerVideo.disablePictureInPicture = true
 playerVideo.controls = false
 detailInlineVideoForControls.setAttribute('controlslist', 'nodownload noplaybackrate noremoteplayback')
 detailInlineVideoForControls.disablePictureInPicture = true
@@ -3027,6 +3070,33 @@ document.getElementById('videoVolume')?.addEventListener('input', event => {
 document.getElementById('videoTapZone')?.addEventListener('click', toggleActiveVideo)
 document.getElementById('videoTouchPlay')?.addEventListener('click', toggleActiveVideo)
 document.getElementById('videoTouchMute')?.addEventListener('click', toggleActiveMute)
+document.getElementById('videoSkipBack')?.addEventListener('click', () => {
+  if (Number.isFinite(playerVideo.duration)) {
+    playerVideo.currentTime = Math.max(0, playerVideo.currentTime - 10)
+  }
+})
+document.getElementById('videoSkipForward')?.addEventListener('click', () => {
+  if (Number.isFinite(playerVideo.duration)) {
+    playerVideo.currentTime = Math.min(playerVideo.duration, playerVideo.currentTime + 10)
+  }
+})
+document.getElementById('videoSpeed')?.addEventListener('change', event => {
+  playerVideo.playbackRate = Number(event.currentTarget.value)
+})
+document.getElementById('videoPictureInPicture')?.addEventListener('click', async () => {
+  try {
+    if (document.pictureInPictureElement === playerVideo) {
+      await document.exitPictureInPicture()
+    } else {
+      await playerVideo.requestPictureInPicture()
+    }
+  } catch (error) {
+    const message = document.getElementById('playerMessage')
+    message.textContent = 'Kichik oynada ko‘rish rejimi mavjud emas.'
+    message.hidden = false
+    console.error('Picture-in-picture request failed.', error)
+  }
+})
 document.getElementById('videoTouchFullscreen')?.addEventListener('click', togglePlayerFullscreen)
 
 document.querySelector('.player-backdrop').addEventListener('click', event => {

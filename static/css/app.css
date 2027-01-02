@@ -3986,6 +3986,114 @@ body.light-theme .poster-meta small{color:#64717e}
   .content-section[data-view="home"] .home-shelf .poster-image img{transition:none!important}
 }
 
+/* Custom watch controls */
+.video-title-overlay{
+  z-index:11;
+  grid-column:1;
+  grid-row:2;
+  align-self:start;
+  justify-self:start;
+  display:grid;
+  gap:5px;
+  width:min(520px,calc(100% - 44px));
+  margin:clamp(18px,3vw,34px) 22px;
+  padding:0 12px;
+  border-left:4px solid #e5093b;
+  color:#fff;
+  text-shadow:0 2px 12px #000;
+  pointer-events:none;
+}
+.video-title-overlay strong:empty,.video-title-overlay span:empty{display:none}
+.video-title-overlay strong{overflow:hidden;font-size:clamp(16px,2.1vw,25px);font-weight:800;text-overflow:ellipsis;white-space:nowrap}
+.video-title-overlay span{display:-webkit-box;overflow:hidden;color:rgba(255,255,255,.82);font-size:clamp(12px,1.5vw,17px);line-height:1.35;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.video-touch-controls{gap:9px;margin:0 clamp(16px,3vw,30px) max(16px,env(safe-area-inset-bottom))}
+.video-progress-control{min-height:36px;border:0;border-radius:0;background:linear-gradient(90deg,rgba(0,0,0,.7),rgba(0,0,0,.36));font-size:12px}
+.video-progress-control input{height:5px;accent-color:#e5093b}
+.video-control-actions{justify-content:flex-start;gap:clamp(7px,1.5vw,17px)}
+.video-touch-controls button{
+  position:relative;
+  display:inline-grid;
+  flex:0 0 auto;
+  place-items:center;
+  width:40px;
+  height:40px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  box-shadow:none;
+  font-size:20px;
+}
+.video-touch-controls button:hover{background:rgba(255,255,255,.12);color:#fff}
+.video-touch-controls button small{position:absolute;top:21px;font-size:8px;font-weight:800}
+.video-tap-zone.is-paused span{
+  width:72px;
+  height:72px;
+  border-color:rgba(255,255,255,.75);
+  background:rgba(255,255,255,.94);
+  color:#121212;
+  box-shadow:0 6px 26px rgba(0,0,0,.42);
+  font-size:26px;
+}
+.video-tap-zone.is-paused span,.video-tap-zone.show-icon span{opacity:1;transform:scale(1)}
+.video-volume-control{border:0;border-radius:8px;background:transparent}
+.video-volume-control input{accent-color:#e5093b}
+.video-control-actions select{
+  min-width:58px;
+  height:36px;
+  padding:0 7px;
+  border:1px solid rgba(255,255,255,.2);
+  border-radius:7px;
+  background:rgba(8,8,8,.78);
+  color:white;
+  pointer-events:auto;
+}
+.video-control-actions select[hidden],.video-touch-controls button[hidden]{display:none}
+.player-modal:fullscreen,
+.player-modal.is-mobile-fullscreen{
+  grid-template-rows:minmax(0,1fr);
+  overflow:hidden;
+}
+.player-modal:fullscreen .player-topbar,
+.player-modal.is-mobile-fullscreen .player-topbar{display:none}
+.player-modal:fullscreen video,.player-modal:fullscreen .video-embed-host,
+.player-modal:fullscreen .video-tap-zone,.player-modal:fullscreen .video-title-overlay,
+.player-modal:fullscreen .video-touch-controls,
+.player-modal.is-mobile-fullscreen video,.player-modal.is-mobile-fullscreen .video-embed-host,
+.player-modal.is-mobile-fullscreen .video-tap-zone,.player-modal.is-mobile-fullscreen .video-title-overlay,
+.player-modal.is-mobile-fullscreen .video-touch-controls{grid-row:1}
+.player-modal:fullscreen video,.player-modal:fullscreen .video-embed-host,
+.player-modal.is-mobile-fullscreen video,.player-modal.is-mobile-fullscreen .video-embed-host{
+  width:100%;
+  height:100%;
+  max-width:none;
+  max-height:none;
+  align-self:stretch;
+  justify-self:stretch;
+}
+.player-modal:fullscreen video,.player-modal.is-mobile-fullscreen video{object-fit:contain}
+@media(max-width:600px){
+  .video-title-overlay{width:calc(100% - 32px);margin:18px 16px;padding-left:9px;border-left-width:3px}
+  .video-title-overlay strong{font-size:16px}
+  .video-title-overlay span{font-size:12px}
+  .video-touch-controls{gap:7px;margin:0 10px max(10px,env(safe-area-inset-bottom))}
+  .video-progress-control{gap:5px;min-height:30px;padding:0 5px;font-size:10px}
+  .video-progress-control span{min-width:31px}
+  .video-control-actions{justify-content:space-between;gap:4px}
+  .video-touch-controls button{width:36px;height:36px;font-size:18px}
+  .video-volume-control{display:none}
+  #videoSkipBack,#videoSkipForward,#videoPictureInPicture{display:none}
+  .video-control-actions select{min-width:52px;height:32px;padding:0 4px;font-size:11px}
+  .player-modal:fullscreen .video-touch-controls,
+  .player-modal.is-mobile-fullscreen .video-touch-controls{margin-right:12px;margin-left:12px}
+}
+@media screen and (max-width:1024px) and (orientation:landscape){
+  .player-backdrop.is-mobile-landscape:not([hidden]) .video-title-overlay{
+    grid-row:1;
+    width:min(420px,60vw);
+    margin:54px 22px 0;
+  }
+}
+
 /* Keep the storefront palette consistent with the violet KINOON design. */
 :root{
   --red:#8b5cf6;

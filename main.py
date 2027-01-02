@@ -6678,17 +6678,4 @@ if __name__ == "__main__":
         port=5000,
         debug=os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"},
         use_reloader=False,
-    )
-    import os
-from flask_sqlalchemy import SQLAlchemy
-
-app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL")
-
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
-    "pool_pre_ping": True,
-    "pool_recycle": 300
-}
-
-db = SQLAlchemy(app)
+    ) 
