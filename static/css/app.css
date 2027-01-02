@@ -4094,6 +4094,125 @@ body.light-theme .poster-meta small{color:#64717e}
   }
 }
 
+.detail-inline-title-overlay,.detail-inline-overlay-controls{display:none}
+.detail-inline-stage:fullscreen,.detail-inline-stage:-webkit-full-screen{
+  position:fixed;
+  z-index:9999;
+  inset:0;
+  width:100vw;
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  aspect-ratio:auto;
+  border:0;
+  border-radius:0;
+  background:#000;
+}
+.detail-inline-stage:fullscreen video,.detail-inline-stage:-webkit-full-screen video,
+.detail-inline-stage:fullscreen .detail-inline-embed,.detail-inline-stage:-webkit-full-screen .detail-inline-embed{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  border:0;
+  border-radius:0;
+}
+.detail-inline-stage:fullscreen .detail-inline-title-overlay,
+.detail-inline-stage:-webkit-full-screen .detail-inline-title-overlay{
+  position:absolute;
+  z-index:7;
+  inset:22px auto auto 22px;
+  display:grid;
+  gap:5px;
+  width:min(520px,calc(100% - 44px));
+  padding:0 12px;
+  border-left:4px solid #e5093b;
+  color:#fff;
+  text-shadow:0 2px 12px #000;
+  pointer-events:none;
+}
+.detail-inline-title-overlay strong{overflow:hidden;font-size:clamp(16px,2.1vw,25px);text-overflow:ellipsis;white-space:nowrap}
+.detail-inline-title-overlay span{display:-webkit-box;overflow:hidden;color:rgba(255,255,255,.82);font-size:clamp(12px,1.5vw,17px);line-height:1.35;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.detail-inline-stage:fullscreen .detail-inline-overlay-controls,
+.detail-inline-stage:-webkit-full-screen .detail-inline-overlay-controls{
+  position:absolute;
+  z-index:8;
+  right:clamp(14px,3vw,32px);
+  bottom:max(14px,env(safe-area-inset-bottom));
+  left:clamp(14px,3vw,32px);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  pointer-events:none;
+}
+.detail-inline-overlay-progress{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  min-height:36px;
+  padding:0 8px;
+  background:linear-gradient(90deg,rgba(0,0,0,.68),rgba(0,0,0,.28));
+  color:#fff;
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+}
+.detail-inline-overlay-progress span{min-width:42px;text-align:center}
+.detail-inline-overlay-progress input{flex:1;min-width:0;height:5px;margin:0;accent-color:#e5093b;cursor:pointer}
+.detail-inline-overlay-actions{display:flex;align-items:center;gap:clamp(7px,1.5vw,18px);pointer-events:none}
+.detail-inline-overlay-actions button{
+  position:relative;
+  display:grid;
+  flex:0 0 auto;
+  width:42px;
+  height:42px;
+  place-items:center;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:#fff;
+  font-size:21px;
+  cursor:pointer;
+  pointer-events:auto;
+}
+.detail-inline-overlay-actions button:hover{background:rgba(255,255,255,.14)}
+.detail-inline-overlay-actions button small{position:absolute;top:22px;font-size:8px;font-weight:800}
+.detail-inline-overlay-actions input{width:78px;margin:0;accent-color:#e5093b;pointer-events:auto}
+.detail-inline-overlay-actions select{
+  min-width:58px;
+  height:36px;
+  padding:0 7px;
+  border:1px solid rgba(255,255,255,.25);
+  border-radius:7px;
+  background:rgba(8,8,8,.82);
+  color:#fff;
+  pointer-events:auto;
+}
+.detail-inline-stage:fullscreen .detail-inline-center-play,
+.detail-inline-stage:-webkit-full-screen .detail-inline-center-play{
+  z-index:6;
+  width:78px;
+  height:78px;
+  border:0;
+  background:rgba(255,255,255,.94);
+  color:#121212;
+  font-size:30px;
+}
+.detail-inline-stage:fullscreen .detail-inline-fullscreen,
+.detail-inline-stage:-webkit-full-screen .detail-inline-fullscreen{display:none}
+@media(max-width:600px){
+  .detail-inline-stage:fullscreen .detail-inline-title-overlay,
+  .detail-inline-stage:-webkit-full-screen .detail-inline-title-overlay{inset:18px auto auto 16px;width:calc(100% - 32px);padding-left:9px;border-left-width:3px}
+  .detail-inline-title-overlay strong{font-size:16px}
+  .detail-inline-title-overlay span{font-size:12px}
+  .detail-inline-stage:fullscreen .detail-inline-overlay-controls,
+  .detail-inline-stage:-webkit-full-screen .detail-inline-overlay-controls{right:10px;left:10px;gap:7px}
+  .detail-inline-overlay-progress{gap:5px;min-height:30px;padding:0 4px;font-size:10px}
+  .detail-inline-overlay-progress span{min-width:34px}
+  .detail-inline-overlay-actions{justify-content:space-between;gap:3px}
+  .detail-inline-overlay-actions button{width:35px;height:36px;font-size:18px}
+  .detail-inline-overlay-actions input{display:none}
+  .detail-inline-overlay-actions select{min-width:50px;height:32px;padding:0 4px;font-size:11px}
+}
+
 /* Keep the storefront palette consistent with the violet KINOON design. */
 :root{
   --red:#8b5cf6;

@@ -1194,6 +1194,8 @@ function resetDetailInlinePlayer() {
   if (fullscreenButton) fullscreenButton.hidden = true
   const message = document.getElementById('detailInlineMessage')
   if (message) message.hidden = true
+  document.getElementById('detailInlineOverlayTitle').textContent = ''
+  document.getElementById('detailInlineOverlayDescription').textContent = ''
   document.getElementById('detailInlineStage')?.classList.remove('is-playing', 'has-custom-video')
 }
 
@@ -1219,6 +1221,13 @@ async function playDetailVideo(title, url, contentId, poster = '', episodeId = '
   startButton.hidden = true
   stage.classList.add('is-playing')
   video.poster = poster
+  const episodeLabel = document.getElementById('detailEpisodeCount').textContent.trim()
+  document.getElementById('detailInlineOverlayTitle').textContent =
+    episodeLabel ? `${title} — ${episodeLabel}` : title
+  document.getElementById('detailInlineOverlayDescription').textContent =
+    document.getElementById('detailSummary').textContent.trim()
+  video.playbackRate = 1
+  document.getElementById('detailInlineSpeed').value = '1'
   window.currentContentId = contentId
   window.currentVideoId = episodeId || contentId
   activePlaybackMode = 'detail'
@@ -2784,7 +2793,7 @@ document.addEventListener('fullscreenchange', () => {
     player.classList.add('is-mobile-fullscreen')
     player.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
     playerModal.classList.toggle('is-mobile-landscape', window.matchMedia('(orientation:landscape)').matches)
-  } else {
+  } else if (!document.fullscreenElement) {
     screen.orientation?.unlock?.()
     player.classList.remove('is-mobile-fullscreen', 'is-mobile-landscape')
     playerModal.classList.remove('is-mobile-landscape')
@@ -2796,6 +2805,8 @@ const playerVideo = document.getElementById('videoPlayer')
 const detailInlineVideoForControls = document.getElementById('detailInlineVideo')
 const detailInlineVolumeSlider = document.getElementById('detailInlineVolume')
 const detailInlineMuteButton = document.getElementById('detailInlineMute')
+const detailInlineOverlayVolumeSlider = document.getElementById('detailInlineOverlayVolume')
+const detailInlineOverlayMuteButton = document.getElementById('detailInlineOverlayMute')
 let youtubePlayerPaused = false
 let youtubePlayerMuted = false
 let youtubePlayerVolume = 0.7
@@ -2900,14 +2911,20 @@ function syncPlayerVolumeControls() {
 function syncDetailInlineVolumeControls() {
   const muted = detailInlineVideoForControls.muted || detailInlineVideoForControls.volume === 0
   const volume = detailInlineVideoForControls.volume
-  if (detailInlineVolumeSlider) {
-    detailInlineVolumeSlider.value = muted ? '0' : String(volume)
-    detailInlineVolumeSlider.setAttribute('aria-valuetext', `${Math.round((muted ? 0 : volume) * 100)}%`)
-  }
-  if (detailInlineMuteButton) {
-    detailInlineMuteButton.textContent = muted ? '🔇' : '🔊'
-    detailInlineMuteButton.setAttribute('aria-label', muted ? 'Ovozni yoqish' : 'Ovozni o‘chirish')
-  }
+  const volumeValue = muted ? '0' : String(volume)
+  const volumeLabel = `${Math.round((muted ? 0 : volume) * 100)}%`
+  const sliders = [detailInlineVolumeSlider, detailInlineOverlayVolumeSlider]
+  sliders.forEach(slider => {
+    if (!slider) return
+    slider.value = volumeValue
+    slider.setAttribute('aria-valuetext', volumeLabel)
+  })
+  const muteButtons = [detailInlineMuteButton, detailInlineOverlayMuteButton]
+  muteButtons.forEach(button => {
+    if (!button) return
+    button.textContent = muted ? '🔇' : '🔊'
+    button.setAttribute('aria-label', muted ? 'Ovozni yoqish' : 'Ovozni o‘chirish')
+  })
 }
 
 function formatPlayerTime(value) {
@@ -2952,12 +2969,17 @@ function bindPlayerProgress(video, range, currentLabel, durationLabel) {
 function syncDetailInlinePlayIcon() {
   const isPaused = detailInlineVideoForControls.paused
   const centerButton = document.getElementById('detailInlineCenterPlay')
+  const overlayPlayButton = document.getElementById('detailInlineOverlayPlay')
   const stage = document.getElementById('detailInlineStage')
   const label = isPaused ? 'Videoni davom ettirish' : 'Videoni to‘xtatish'
   if (centerButton) {
     centerButton.textContent = isPaused ? '▶' : 'Ⅱ'
     centerButton.setAttribute('aria-label', label)
     centerButton.hidden = !isPaused || !stage?.classList.contains('has-custom-video')
+  }
+  if (overlayPlayButton) {
+    overlayPlayButton.textContent = isPaused ? '▶' : 'Ⅱ'
+    overlayPlayButton.setAttribute('aria-label', label)
   }
 }
 
@@ -2979,15 +3001,25 @@ async function toggleDetailInlineFullscreen() {
   try {
     if (document.fullscreenElement === stage) {
       await document.exitFullscreen()
-    } else if (
-      window.matchMedia('(max-width: 700px)').matches &&
-      typeof video.webkitEnterFullscreen === 'function'
-    ) {
-      video.webkitEnterFullscreen()
     } else {
       const requestFullscreen = stage.requestFullscreen || stage.webkitRequestFullscreen
-      if (!requestFullscreen) throw new Error('Fullscreen API is not supported')
-      await requestFullscreen.call(stage)
+      if (requestFullscreen) {
+        await requestFullscreen.call(stage)
+        if (window.matchMedia('(max-width: 1024px)').matches) {
+          try {
+            await screen.orientation?.lock?.('landscape')
+          } catch (orientationError) {
+            console.info('Qurilma ekran yo‘nalishini avtomatik o‘zgartira olmaydi.', orientationError)
+          }
+        }
+      } else if (
+        window.matchMedia('(max-width: 700px)').matches &&
+        typeof video.webkitEnterFullscreen === 'function'
+      ) {
+        video.webkitEnterFullscreen()
+      } else {
+        throw new Error('Fullscreen API is not supported')
+      }
     }
   } catch (error) {
     const message = document.getElementById('detailInlineMessage')
@@ -3014,6 +3046,12 @@ bindPlayerProgress(
   document.getElementById('detailInlineCurrentTime'),
   document.getElementById('detailInlineDuration')
 )
+bindPlayerProgress(
+  detailInlineVideoForControls,
+  document.getElementById('detailInlineOverlaySeek'),
+  document.getElementById('detailInlineOverlayCurrentTime'),
+  document.getElementById('detailInlineOverlayDuration')
+)
 detailInlineVideoForControls.addEventListener('volumechange', () => {
   if (!detailInlineVideoForControls.muted && detailInlineVideoForControls.volume > 0) {
     lastUnmutedDetailVolume = detailInlineVideoForControls.volume
@@ -3023,7 +3061,25 @@ detailInlineVideoForControls.addEventListener('volumechange', () => {
 detailInlineVideoForControls.addEventListener('play', syncDetailInlinePlayIcon)
 detailInlineVideoForControls.addEventListener('pause', syncDetailInlinePlayIcon)
 document.getElementById('detailInlineCenterPlay')?.addEventListener('click', toggleDetailInlinePlayback)
+document.getElementById('detailInlineOverlayPlay')?.addEventListener('click', toggleDetailInlinePlayback)
 document.getElementById('detailInlineFullscreen')?.addEventListener('click', toggleDetailInlineFullscreen)
+document.getElementById('detailInlineExitFullscreen')?.addEventListener('click', toggleDetailInlineFullscreen)
+document.getElementById('detailInlineSkipBack')?.addEventListener('click', () => {
+  if (Number.isFinite(detailInlineVideoForControls.duration)) {
+    detailInlineVideoForControls.currentTime = Math.max(0, detailInlineVideoForControls.currentTime - 10)
+  }
+})
+document.getElementById('detailInlineSkipForward')?.addEventListener('click', () => {
+  if (Number.isFinite(detailInlineVideoForControls.duration)) {
+    detailInlineVideoForControls.currentTime = Math.min(
+      detailInlineVideoForControls.duration,
+      detailInlineVideoForControls.currentTime + 10
+    )
+  }
+})
+document.getElementById('detailInlineSpeed')?.addEventListener('change', event => {
+  detailInlineVideoForControls.playbackRate = Number(event.currentTarget.value)
+})
 detailInlineVideoForControls.addEventListener('click', toggleDetailInlinePlayback)
 syncDetailInlinePlayIcon()
 detailInlineVolumeSlider?.addEventListener('input', event => {
@@ -3033,7 +3089,14 @@ detailInlineVolumeSlider?.addEventListener('input', event => {
   detailInlineVideoForControls.muted = volume === 0
   syncDetailInlineVolumeControls()
 })
-detailInlineMuteButton?.addEventListener('click', () => {
+detailInlineOverlayVolumeSlider?.addEventListener('input', event => {
+  const volume = Number(event.currentTarget.value)
+  if (volume > 0) lastUnmutedDetailVolume = volume
+  detailInlineVideoForControls.volume = volume
+  detailInlineVideoForControls.muted = volume === 0
+  syncDetailInlineVolumeControls()
+})
+function toggleDetailInlineMute() {
   if (detailInlineVideoForControls.muted || detailInlineVideoForControls.volume === 0) {
     detailInlineVideoForControls.muted = false
     if (detailInlineVideoForControls.volume === 0) {
@@ -3044,7 +3107,9 @@ detailInlineMuteButton?.addEventListener('click', () => {
     detailInlineVideoForControls.muted = true
   }
   syncDetailInlineVolumeControls()
-})
+}
+detailInlineMuteButton?.addEventListener('click', toggleDetailInlineMute)
+detailInlineOverlayMuteButton?.addEventListener('click', toggleDetailInlineMute)
 syncDetailInlineVolumeControls()
 playerVideo.addEventListener('volumechange', () => {
   if (!playerVideo.muted && playerVideo.volume > 0) lastUnmutedPlayerVolume = playerVideo.volume

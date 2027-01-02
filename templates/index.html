@@ -63,11 +63,11 @@
   {% endif %}
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   {% if media_origin %}<link rel="preconnect" href="{{ media_origin }}" crossorigin>{% endif %}
-  {% set app_js = url_for('static', filename='img/app.js', v='player-controls-20270102-v10') %}
+  {% set app_js = url_for('static', filename='img/app.js', v='player-controls-20270102-v11') %}
   {% if homepage_media and homepage_media[0].poster %}
   <link rel="preload" as="image" href="{{ homepage_media[0].poster }}" fetchpriority="high">
   {% endif %}
-  {% set app_css = url_for('static', filename='css/app.css', v='player-controls-20270102-v9') %}
+  {% set app_css = url_for('static', filename='css/app.css', v='player-controls-20270102-v10') %}
   <style>
     :root{color-scheme:dark;--red:#00D0CF;--cyan:#00D0CF}
     *{box-sizing:border-box}
@@ -941,8 +941,35 @@
             <div class="detail-inline-stage" id="detailInlineStage">
               <video id="detailInlineVideo" controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture playsinline preload="metadata" hidden></video>
               <div id="detailInlineEmbed" class="detail-inline-embed" hidden></div>
+              <div class="detail-inline-title-overlay">
+                <strong id="detailInlineOverlayTitle"></strong>
+                <span id="detailInlineOverlayDescription"></span>
+              </div>
               <button id="detailInlineCenterPlay" class="detail-inline-center-play" type="button" aria-label="Videoni davom ettirish" hidden>▶</button>
               <button id="detailInlineFullscreen" class="detail-inline-fullscreen" type="button" aria-label="To‘liq ekran" hidden>⛶</button>
+              <div class="detail-inline-overlay-controls">
+                <div class="detail-inline-overlay-progress">
+                  <span id="detailInlineOverlayCurrentTime">0:00</span>
+                  <input id="detailInlineOverlaySeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Video vaqtini o‘zgartirish" disabled>
+                  <span id="detailInlineOverlayDuration">0:00</span>
+                </div>
+                <div class="detail-inline-overlay-actions">
+                  <button id="detailInlineSkipBack" type="button" aria-label="10 soniya orqaga">↶<small>10</small></button>
+                  <button id="detailInlineOverlayPlay" type="button" aria-label="Videoni davom ettirish">▶</button>
+                  <button id="detailInlineSkipForward" type="button" aria-label="10 soniya oldinga">↷<small>10</small></button>
+                  <button id="detailInlineOverlayMute" type="button" aria-label="Ovozni o‘chirish">🔊</button>
+                  <input id="detailInlineOverlayVolume" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Video ovoz balandligi">
+                  <select id="detailInlineSpeed" aria-label="Ijro tezligi">
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2x</option>
+                  </select>
+                  <button id="detailInlineExitFullscreen" type="button" aria-label="To‘liq ekrandan chiqish">⛶</button>
+                </div>
+              </div>
               <button id="detailInlineStart" class="detail-inline-start" type="button">
                 <img id="detailInlinePoster" alt="" hidden>
                 <span class="detail-inline-play-icon" aria-hidden="true">▶</span>
